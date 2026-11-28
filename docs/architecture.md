@@ -1363,6 +1363,28 @@ Two controls with similar names therefore remain separate:
   sound, the picture still plays and the Audio row names the failure. Measured,
   Chrome and Safari's native decoders, desktop and mobile, decode the stream
   picture for picture and unit for unit; Firefox's native decoders take neither.
+  Safari's may hand each picture back with its colour halved all the same.
+  Safari 27.2's `VideoDecoder` gives an NV12 frame, 4:2:0, a byte and a half a
+  pixel, of a stream that is 4:4:4, and no answer or error says so: WebKit
+  asked VideoToolbox for a 4:2:0 buffer whatever the stream's chroma, until
+  [327385@main](https://commits.webkit.org/327385@main) of 2026-11-20
+  ([bug 331764](https://bugs.webkit.org/show_bug.cgi?id=331764)), which asks
+  for the stream's own and which no Safari measured here has. Measured on
+  2026-11-28 on Safari 27.2 on an M2 Max, with ten pictures of a capture of the
+  stream, coloured text at 2880×464 a strip, read back through a Display P3
+  canvas against FFmpeg's of the same frame: 33.6 dB, where a 4:2:0 copy of
+  that frame is 34.1 from it, Safari's own `<video>` element playing the same
+  pictures from an MP4 is 55.5, and Chrome's `VideoDecoder` 49.9; and on an
+  iPhone's Safari 27.2 a picture of one-pixel stripes of colour came back NV12
+  and flat, as on the Mac
+  ([wlshare's measurements](https://github.com/andrewtheguy/wlshare/blob/main/docs/video-performance.md#hevc-at-444-in-software)
+  have the page and the other paths). The page does not look at what a decoder
+  hands back, so nothing here tells one Safari from another: the picker's note
+  on the HEVC says in every browser that Safari may halve its colour, and that
+  Chrome and Edge on a desktop keep it where they decode this HEVC. The page's
+  software decoder below, whose pictures are 4:4:4, decodes only where the
+  browser's own refuses the stream, which Safari's does not. The Mac's H.264
+  is 4:2:0 wherever it is decoded.
   Chrome on Windows decodes HEVC only in hardware, through D3D11. `FFmpegVideoDecoder`
   refuses HEVC, so there is no software fallback. It decodes this stream only where
   the GPU driver reports HEVC Range Extensions 8-bit 4:4:4 as a decoder profile. An
@@ -2466,6 +2488,7 @@ and `GET /api/targets` carries it:
   passed, `apple-media` for a High Performance Mac's HEVC or `apple-h264` for its H.264
   (`Passthrough` in `src/config.rs`). The picker's Picture group shows them as
   radios in that order, HEVC passed through, recommended for the best quality,
+  its note saying that Safari may halve its colour,
   and H.264 (beta) passed through, for compatibility, and
   takes the first that is not greyed until somebody chooses another (`pictureOptions`
   in `frontend/src/targetChoices.ts`). A `connect` that names neither is

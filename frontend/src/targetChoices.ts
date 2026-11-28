@@ -431,7 +431,7 @@ function pictureOptions(
       value: "apple-media",
       label: "HEVC, passed through",
       note: hevc
-        ? "The Mac's own picture in 4:4:4. Recommended, for the best quality."
+        ? "The Mac's own picture in 4:4:4. Recommended, for the best quality. Safari may show its colour halved, as 4:2:0, which Chrome and Edge on a desktop keep whole where they decode this HEVC."
         : noHevc(target),
       disabled: !hevc,
     },
