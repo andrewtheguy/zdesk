@@ -142,7 +142,7 @@ What each server and browser does and does not do, in one place.
 
 | | Chrome, Edge | Safari | Firefox |
 |---|---|---|---|
-| A High Performance Mac's HEVC | ✅ native; on Windows only where the GPU decodes HEVC 4:4:4, else hevc-wasm | ✅ native | ⚠️ hevc-wasm only |
+| A High Performance Mac's HEVC | ✅ native; on Windows only where the GPU decodes HEVC 4:4:4, else hevc-wasm | ⚠️ native, and may halve its colour to 4:2:0 | ⚠️ hevc-wasm only |
 | A High Performance Mac's sound (AAC-ELD) | ✅ | ✅ except 16.4 to 18, which play no sound at all | ❌ |
 | Lossless FLAC sound | ✅ | ❌ Opus only | ✅ |
 | Key chords the browser keeps for itself (⌘W, ⌘T, ⌘N) | ✅ in an app window or Immersive full screen | ❌ | ❌ |
@@ -152,6 +152,14 @@ its release archive in its install's `share/zdesk`, or where `[hevc_wasm]`
 names one kept elsewhere. Where neither it nor the browser decodes the HEVC, the
 picker offers the Mac's H.264 (beta) if the browser has `VideoDecoder`; without it,
 neither picture is offered and the target cannot start.
+
+The Mac's HEVC is 4:4:4, a colour sample for every pixel, which is what keeps
+coloured text crisp. Safari may show it at 4:2:0, a colour sample for every
+four pixels: Safari 27.2 does, on a Mac and on an iPhone, its decoder handing
+the page the picture that way, and a later one may not, WebKit having fixed it
+on 2026-11-20. Chrome and Edge on a desktop keep the colour whole where they
+decode this HEVC, and so does hevc-wasm. This is the HEVC's alone: the Mac's
+H.264 is 4:2:0 in every browser.
 
 An app window is the page installed from the browser's menu: in Chrome, ⋮ →
 *Cast, save and share* → *Install page as app*; in Edge, ⋯ → *Apps* → *Install
