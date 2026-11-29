@@ -191,8 +191,9 @@ interface Painter {
 }
 
 /// Have every paint worker of `page` keep a record of the configurations its
-/// `VideoDecoder`s were given and of every decoded picture, a `VideoFrame`, drawn
-/// on a canvas of its own, which is where the painter puts the desktop's stream.
+/// `VideoDecoder`s were given and of every decoded picture, a `VideoFrame`, the
+/// canvas took in a draw that returned, on a canvas of its own, which is where
+/// the painter puts the desktop's stream.
 /// Registered before navigation. Nothing of the worker is changed: its decoder
 /// and its canvas are called through as they were.
 async function observePainter(page: Page): Promise<Painter> {
@@ -208,10 +209,12 @@ async function observePainter(page: Page): Promise<Painter> {
       };
       const drawImage = OffscreenCanvasRenderingContext2D.prototype.drawImage;
       OffscreenCanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
+        // Recorded once the canvas has taken it: a draw that throws drew nothing.
+        const done = drawImage.call(this, image, ...rest);
         if (image instanceof VideoFrame) {
           drawn.push({ format: image.format, w: image.displayWidth, h: image.displayHeight });
         }
-        return drawImage.call(this, image, ...rest);
+        return done;
       };
       globalThis.decodersConfigured = () => configured;
       globalThis.picturesDrawn = () => drawn;
