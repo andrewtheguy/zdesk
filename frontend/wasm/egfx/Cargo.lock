@@ -207,6 +207,7 @@ dependencies = [
 [[package]]
 name = "wlshare-proto"
 version = "15.0.0"
+source = "git+https://github.com/andrewtheguy/wlshare?tag=proto-v15#3fc64b1665e43c62eefb20e30a9de55fce4c5996"
 dependencies = [
  "thiserror",
 ]
