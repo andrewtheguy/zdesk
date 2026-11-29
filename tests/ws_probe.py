@@ -179,13 +179,14 @@ async def main() -> int:
         "--passthrough",
         nargs="?",
         const="apple-media",
-        choices=["apple-media", "apple-h264", "apple-adaptive", "wlshare-video", "wlshare-tiles-motion", "wlshare-tiles-progressive", "wlshare-tiles-lossless"],
+        choices=["apple-media", "apple-h264", "apple-adaptive", "wlshare-video", "wlshare-vp9", "wlshare-tiles-motion", "wlshare-tiles-progressive", "wlshare-tiles-lossless"],
         help="start the session with the target's own stream passed, by its name: a "
         "High Performance Mac's HEVC (apple-media, the default, to a client that states "
         "--apple-media) or its H.264 (apple-h264), one of which such a target's session "
         "has to name, or a Standard Mac's Adaptive picture (apple-adaptive); a Standard "
         "session that names none is the gateway's tiles of the Mac's Full quality, or a "
         "wlshare target's H.264 video (wlshare-video, what a session that names none is sent), "
+        "that video as VP9 at 4:4:4 (wlshare-vp9), "
         "its tiles with motion (wlshare-tiles-motion), its progressive tiles "
         "(wlshare-tiles-progressive) or its lossless tiles (wlshare-tiles-lossless). "
         "An RDP host's graphics pipeline "
