@@ -128,6 +128,76 @@ struct Size {
     scale: f64,
 }
 
+/// Which of a desktop's pixels the browser has been sent a tile over, so a test
+/// can tell when the whole desktop has been painted.
+///
+/// By the pixel and not by the 64×64 tile, as [`common::Coverage`] counts the
+/// gateway's own: a WebP, a still or a median rectangle of wlshare's is whatever
+/// rectangle of the desktop changed, the part of each tile a window covers
+/// among them, and only its progressive tiles, and the tiles the gateway codes
+/// of a plain target, lie on the grid.
+struct Drawn {
+    w: u16,
+    h: u16,
+    pixels: Vec<bool>,
+    /// How many pixels no tile has been sent over yet.
+    left: usize,
+}
+
+impl Drawn {
+    fn new(w: u16, h: u16) -> Self {
+        let count = usize::from(w) * usize::from(h);
+        Self {
+            w,
+            h,
+            pixels: vec![false; count],
+            left: count,
+        }
+    }
+
+    /// A tile record sent, which must lie inside the desktop, and on the tile
+    /// grid unless it is one of wlshare's rectangles that are on none.
+    fn add(&mut self, tile: &common::BatchTile) {
+        use zdesk::protocol::batch;
+        const TILE: u16 = zdesk::tiles::TILE;
+        let free = matches!(
+            tile.format,
+            batch::TILE_WEBP | batch::TILE_STILL | batch::TILE_MEDIAN
+        );
+        assert!(
+            free || tile.x.is_multiple_of(TILE) && tile.y.is_multiple_of(TILE),
+            "a tile of format {:#x} at ({}, {}) off the {TILE}-pixel grid",
+            tile.format,
+            tile.x,
+            tile.y
+        );
+        assert!(
+            tile.w > 0
+                && tile.h > 0
+                && u32::from(tile.x) + u32::from(tile.w) <= u32::from(self.w)
+                && u32::from(tile.y) + u32::from(tile.h) <= u32::from(self.h),
+            "a {}x{} tile at ({}, {}) not inside the {}x{} desktop",
+            tile.w,
+            tile.h,
+            tile.x,
+            tile.y,
+            self.w,
+            self.h
+        );
+        for row in usize::from(tile.y)..usize::from(tile.y) + usize::from(tile.h) {
+            let at = row * usize::from(self.w) + usize::from(tile.x);
+            for pixel in &mut self.pixels[at..at + usize::from(tile.w)] {
+                self.left -= usize::from(!std::mem::replace(pixel, true));
+            }
+        }
+    }
+
+    /// Whether every pixel of the desktop has been sent.
+    fn whole(&self) -> bool {
+        self.left == 0
+    }
+}
+
 /// What the browser has been told so far on one socket.
 struct View {
     /// The last announced size; every access unit is of it.
@@ -145,7 +215,7 @@ struct View {
     /// Every `regionMark`, by its stream, with why wlshare made a region of it.
     marks: Vec<(u64, String)>,
     /// The tiles of the last announced size sent so far.
-    coverage: Option<common::Coverage>,
+    coverage: Option<Drawn>,
     /// Whether a keyframe of the last announced size, or every tile of it, has
     /// arrived.
     painted: bool,
@@ -209,7 +279,7 @@ impl View {
                 };
                 self.size = Some(size);
                 self.sizes.push(size);
-                self.coverage = Some(common::Coverage::new(size.w as u16, size.h as u16));
+                self.coverage = Some(Drawn::new(size.w as u16, size.h as u16));
                 self.painted = false;
             }
             Some("displays") => {
@@ -425,7 +495,7 @@ async fn wlshare_follows_the_browsers_density_size_and_output() {
     // desktop may never be shown at that size. Its picture is painted afresh,
     // none of HEADLESS-1's tiles counting towards it.
     view.painted = false;
-    view.coverage = Some(common::Coverage::new(window.w as u16, window.h as u16));
+    view.coverage = Some(Drawn::new(window.w as u16, window.h as u16));
     ws.send(Message::text(format!(
         r#"{{"type":"selectDisplay","id":{second}}}"#
     )))
@@ -788,7 +858,7 @@ async fn picture_of(
     .unwrap();
     let (mut size, mut picture, mut formats) =
         ((0u16, 0u16), Vec::new(), std::collections::BTreeSet::new());
-    let mut coverage: Option<common::Coverage> = None;
+    let mut coverage: Option<Drawn> = None;
     let mut decoder = zdesk_rdp_graphics::proto::progressive::Progressive::new();
     let mut still: Option<ruzstd_decompress::decoding::FrameDecoder> = None;
     let mut frame_no = 0;
@@ -806,7 +876,7 @@ async fn picture_of(
                             msg["h"].as_u64().unwrap() as u16,
                         );
                         picture = vec![0u8; usize::from(size.0) * usize::from(size.1) * 3];
-                        coverage = Some(common::Coverage::new(size.0, size.1));
+                        coverage = Some(Drawn::new(size.0, size.1));
                     }
                     _ => {}
                 }
@@ -971,7 +1041,7 @@ async fn picture_of(
             _ => {}
         }
     }
-    let whole = coverage.as_ref().is_some_and(common::Coverage::whole);
+    let whole = coverage.as_ref().is_some_and(Drawn::whole);
     (size.0, size.1, picture, formats, whole)
 }
 
