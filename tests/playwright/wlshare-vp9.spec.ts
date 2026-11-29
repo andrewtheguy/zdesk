@@ -5,11 +5,16 @@
 //
 // Everything asserted is decided by the system and not by a machine's timing: the
 // picture the gateway says the session passes, the stream's announcement, the
-// records' own framing and keyframe flags against each frame's own header, the
-// acknowledgments the page sends once its paint worker has painted a batch, and
-// the DOM's account of an error. Nothing here looks at a pixel. A VIDEO record is
-// parsed here for itself, from src/protocol.rs's layout, and a VP9 frame's first
-// byte from the bitstream's.
+// records' own framing and keyframe flags against each frame's own header, what
+// the paint worker's decoder was configured with and the pictures of it that the
+// painter drew on the desktop's canvas, and the DOM's account of an error.
+// Nothing here looks at a pixel. A VIDEO record is parsed here for itself, from
+// src/protocol.rs's layout, and a VP9 frame's first byte from the bitstream's.
+//
+// An acknowledgment is not what says a frame was painted: the paint worker
+// acknowledges every batch it was handed, one that drew nothing among them,
+// since the acknowledgment is the gateway's send window. So the paint worker is
+// asked itself, of the draws it made (`observePainter`).
 //
 // It needs a gateway whose local config names a `wlshare` target, on a browser
 // whose decoder takes VP9 at 4:4:4, which Chromium's does. Nothing has to move
@@ -17,7 +22,7 @@
 //
 //     ZDESK_PLAYWRIGHT_WLSHARE_TARGET=sway \
 //     bunx playwright test '/wlshare-vp9\.spec\.ts$'
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type Worker } from "@playwright/test";
 
 import { leaveSession, logInAndConnectTo, returnToPicker } from "./support";
 
@@ -26,6 +31,9 @@ const TARGET = process.env.ZDESK_PLAYWRIGHT_WLSHARE_TARGET;
 
 /// What every session here is started with.
 const VP9 = { passthrough: "wlshare-vp9" } as const;
+
+/// The paint worker's script, as the build names it (desktopPainter.ts).
+const PAINT_WORKER = "**/desktopPainter.worker-*.js";
 
 /// The wire, copied from src/protocol.rs rather than imported from the SPA.
 const BATCH_FRAME_KIND = 0x02;
@@ -95,6 +103,8 @@ interface Seen {
   batches: Batch[];
   /** How many of `batches` had come when the stream was last announced. */
   formatAt: number | null;
+  /** The size of every unit this page was sent, as `WxH`: a resize brings another. */
+  sizes: Set<string>;
   acknowledged: number[];
 }
 
@@ -105,6 +115,7 @@ function watch(page: Page): Seen {
     formats: [],
     batches: [],
     formatAt: null,
+    sizes: new Set(),
     acknowledged: [],
   };
   const control = (text: string) => {
@@ -154,19 +165,127 @@ function watch(page: Page): Seen {
         return;
       }
       if (payload.readUInt8(0) === BATCH_FRAME_KIND) {
-        seen.batches.push(parseBatch(payload));
+        const batch = parseBatch(payload);
+        seen.batches.push(batch);
+        for (const unit of batch.units) {
+          seen.sizes.add(`${unit.w}x${unit.h}`);
+        }
       }
     });
   });
   return seen;
 }
 
+/// A decoded picture the painter drew on the desktop's canvas, as the paint
+/// worker saw it: its layout, and the size it is shown at.
+interface Drawn {
+  format: string | null;
+  w: number;
+  h: number;
+}
+
+/// What a paint worker says of itself.
+interface Painter {
+  /** The paint worker of the page as it is now: a reload makes another. */
+  worker: Worker | undefined;
+}
+
+/// Have every paint worker of `page` keep a record of the configurations its
+/// `VideoDecoder`s were given and of every decoded picture, a `VideoFrame`, drawn
+/// on a canvas of its own, which is where the painter puts the desktop's stream.
+/// Registered before navigation. Nothing of the worker is changed: its decoder
+/// and its canvas are called through as they were.
+async function observePainter(page: Page): Promise<Painter> {
+  await page.context().route(PAINT_WORKER, async (route) => {
+    const response = await route.fetch();
+    const observing = `{
+      const configured = [];
+      const drawn = [];
+      const configure = VideoDecoder.prototype.configure;
+      VideoDecoder.prototype.configure = function (config) {
+        configured.push(config.codec);
+        return configure.call(this, config);
+      };
+      const drawImage = OffscreenCanvasRenderingContext2D.prototype.drawImage;
+      OffscreenCanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
+        if (image instanceof VideoFrame) {
+          drawn.push({ format: image.format, w: image.displayWidth, h: image.displayHeight });
+        }
+        return drawImage.call(this, image, ...rest);
+      };
+      globalThis.decodersConfigured = () => configured;
+      globalThis.picturesDrawn = () => drawn;
+    }\n`;
+    await route.fulfill({
+      response,
+      body: observing + (await response.text()),
+    });
+  });
+  const painter: Painter = { worker: undefined };
+  page.on("worker", (made) => {
+    if (/desktopPainter\.worker/.test(made.url())) {
+      painter.worker = made;
+    }
+  });
+  return painter;
+}
+
+/// The decoded pictures `worker` has drawn, or none where it has gone.
+async function picturesDrawn(worker: Worker | undefined): Promise<Drawn[]> {
+  try {
+    return (
+      (await worker?.evaluate(() =>
+        (globalThis as { picturesDrawn?: () => Drawn[] }).picturesDrawn?.(),
+      )) ?? []
+    );
+  } catch {
+    return [];
+  }
+}
+
+/// Wait for a decoded picture of the stream as last announced to reach the
+/// painter, on `painter`'s worker as it is now, and hold what that worker decoded
+/// and drew to the VP9 the session passes: every decoder configured for profile
+/// 1 at 4:4:4, and every picture drawn a 4:4:4 one the size of a unit the page
+/// was sent, the desktop's as it opened or as the session then sized it.
+async function expectVp9Painted(painter: Painter, seen: Seen) {
+  const current = () => {
+    const [unit] = units(seen);
+    return unit ? `${unit.w}x${unit.h}` : null;
+  };
+  await expect
+    .poll(
+      async () =>
+        (await picturesDrawn(painter.worker)).some(
+          (picture) =>
+            picture.format === "I444" &&
+            `${picture.w}x${picture.h}` === current(),
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  const configured = await painter.worker?.evaluate(() =>
+    (
+      globalThis as { decodersConfigured?: () => string[] }
+    ).decodersConfigured?.(),
+  );
+  expect(configured?.length).toBeGreaterThan(0);
+  for (const codec of configured ?? []) {
+    expect(codec).toMatch(/^vp09\.01\.\d\d\.08\.03\.06\.06\.06\.00$/);
+  }
+  for (const picture of await picturesDrawn(painter.worker)) {
+    expect(picture.format).toBe("I444");
+    expect([...seen.sizes]).toContain(`${picture.w}x${picture.h}`);
+  }
+}
+
 /// The batches since the stream was last announced.
 const announced = (seen: Seen): Batch[] =>
   seen.formatAt === null ? [] : seen.batches.slice(seen.formatAt);
 const units = (seen: Seen): Unit[] => announced(seen).flatMap((b) => b.units);
-/// Whether the page has painted a batch of the stream as last announced.
-const paintsAnnounced = (seen: Seen): boolean =>
+/// Whether the page has acknowledged a batch of the stream as last announced,
+/// which says its paint worker was handed one, not that it drew anything.
+const acknowledgesAnnounced = (seen: Seen): boolean =>
   announced(seen).some((batch) => seen.acknowledged.includes(batch.sequence));
 
 /// Whether every unit is what the page was promised: a VP9 frame of profile 1
@@ -205,12 +324,14 @@ test.describe("a wlshare target started with VP9 4:4:4", () => {
   );
 
   test.afterEach(async ({ page }) => {
+    await page.context().unrouteAll();
     await leaveSession(page);
   });
 
   test("is sent wlshare's video as VP9, and paints it with the browser's own decoder", async ({
     page,
   }) => {
+    const painter = await observePainter(page);
     const seen = watch(page);
     await logInAndConnectTo(page, TARGET ?? "", "", VP9);
 
@@ -219,8 +340,11 @@ test.describe("a wlshare target started with VP9 4:4:4", () => {
       .toBe("wlshare-vp9");
     expect(seen.render).toBe("VP9 video at 4:4:4");
     await expect
-      .poll(() => paintsAnnounced(seen), { timeout: 20_000 })
+      .poll(() => acknowledgesAnnounced(seen), { timeout: 20_000 })
       .toBe(true);
+    // The browser's own decoder made a picture of the stream, and the painter
+    // drew it.
+    await expectVp9Painted(painter, seen);
 
     // Announced as the keyframe's header says: profile 1, a level, eight bits
     // at 4:4:4, BT.601 at studio swing. Never tiles, and never H.264.
@@ -236,15 +360,16 @@ test.describe("a wlshare target started with VP9 4:4:4", () => {
   });
 
   test("resumes a page that comes back, from a keyframe", async ({ page }) => {
+    const painter = await observePainter(page);
     const seen = watch(page);
     await logInAndConnectTo(page, TARGET ?? "", "", VP9);
-    await expect
-      .poll(() => paintsAnnounced(seen), { timeout: 20_000 })
-      .toBe(true);
+    await expectVp9Painted(painter, seen);
 
     // The same session, reattached: the stream announced again and started
-    // again at a keyframe, which wlshare was asked for.
+    // again at a keyframe, which wlshare was asked for, and painted by the
+    // paint worker of the page that came back, which has drawn nothing yet.
     const before = seen.controlTypes.length;
+    const left = painter.worker;
     seen.batches = [];
     seen.formatAt = null;
     seen.acknowledged = [];
@@ -253,8 +378,11 @@ test.describe("a wlshare target started with VP9 4:4:4", () => {
       timeout: 20_000,
     });
     await expect
-      .poll(() => paintsAnnounced(seen), { timeout: 20_000 })
+      .poll(() => painter.worker !== left && acknowledgesAnnounced(seen), {
+        timeout: 20_000,
+      })
       .toBe(true);
+    await expectVp9Painted(painter, seen);
     const after = seen.controlTypes.slice(before);
     expect(after).toContain("connected");
     expect(after).toContain("videoFormat");
