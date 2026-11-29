@@ -31,15 +31,17 @@
 //   no passthrough: see `pictureOptions`. The Adaptive one until the other is
 //   chosen, and neither greyed. Combined Display is the tiles of every screen, so
 //   the Adaptive picture is greyed under it.
-// - A `wlshare` target's picture is one of four, all wlshare's own and passed
+// - A `wlshare` target's picture is one of five, all wlshare's own and passed
 //   through, which their labels leave unsaid, chosen in two kinds: adaptive, its
-//   H.264 of the whole desktop or its progressive tiles, both paced to the link;
+//   H.264 of the whole desktop, that video as VP9 at 4:4:4 or its progressive
+//   tiles, all paced to the link;
 //   or lossless, its tiles with motion, which settle to lossless, for Wi-Fi or
 //   better, or its lossless tiles, exact throughout, for a wired connection,
 //   neither for a phone or tablet: see
 //   `pictureOptions` and `PICTURE_KINDS`. The video until another is chosen, each
 //   greyed in a browser that cannot decode it: the video and the tiles' H.264
-//   where there is no `VideoDecoder`, the progressive and lossless tiles where the
+//   where there is no `VideoDecoder`, the VP9 where that decoder refuses it,
+//   as Safari's does, the progressive and lossless tiles where the
 //   page cannot compose an RDP host's pipeline.
 // - Sound is ticked or not where the target offers it, and a ticked one is Opus
 //   or lossless: see `soundRow`. Ticking takes Opus. A browser with no audio
@@ -60,7 +62,7 @@
 // - A target that can only be passed, in a browser that cannot take it, cannot
 //   start, and Start says so before the remote is dialled: an RDP host's
 //   pipeline in a page that cannot compose it, and a `wlshare` target's pictures,
-//   all three, in a browser with no `VideoDecoder` and no compositor.
+//   every one, in a browser with no `VideoDecoder` and no compositor.
 // - Which decoder takes the picture is no choice: the browser's own decodes the
 //   H.264, and the page a Mac's passed HEVC where the gateway serves the decoder
 //   for it, in WebAssembly wherever the browser's own decoder does not take it
@@ -73,6 +75,7 @@ export type Passthrough =
   | "apple-h264"
   | "apple-adaptive"
   | "wlshare-video"
+  | "wlshare-vp9"
   | "wlshare-tiles-motion"
   | "wlshare-tiles-progressive"
   | "wlshare-tiles-lossless";
@@ -108,7 +111,7 @@ export interface TargetInfo {
   /**
    * The streams this target can pass, in the picker's order: none, an RDP host's
    * graphics pipeline, a High Performance Mac's HEVC and its H.264, a Standard
-   * Mac's Adaptive picture, or wlshare's video and its three tiles.
+   * Mac's Adaptive picture, or wlshare's video, its VP9 and its three tiles.
    */
   passthroughs: Passthrough[];
   /** Whether where the second virtual display sits is a choice. */
@@ -170,7 +173,8 @@ export interface Choices {
   audio: Sound;
   /**
    * The stream of the target's to pass, where which is a choice: a Mac's HEVC,
-   * its H.264 or its Adaptive picture, or wlshare's video or one of its tiles.
+   * its H.264 or its Adaptive picture, or wlshare's video, its VP9 or one of
+   * its tiles.
    * Null where none is passed: a target whose picture the gateway codes, a
    * Standard Mac's whose tiles were chosen over its Adaptive picture, or one that
    * passes a stream in every session, which is not named.
@@ -213,6 +217,11 @@ export interface Abilities {
    * moving regions, at High profile, which wlshare codes (videoCodecs.ts).
    */
   wlshareH264: boolean;
+  /**
+   * Whether its `VideoDecoder` takes wlshare's video as VP9 at 4:4:4, profile 1,
+   * which Safari's does not (videoCodecs.ts).
+   */
+  wlshareVp9: boolean;
   /** Whether this browser has an audio decoder, which every sound needs. */
   audio: boolean;
   /**
@@ -383,7 +392,7 @@ const NO_LOSSLESS =
 
 // Why a `wlshare` target cannot start in a browser that takes neither picture.
 const NO_WLSHARE_PICTURE =
-  "This browser decodes none of wlshare's pictures: its H.264 video, its progressive or lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.";
+  "This browser decodes none of wlshare's pictures: its H.264 video, its VP9 at 4:4:4, its progressive or lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.";
 
 // Why a High Performance Mac cannot start in a browser that takes neither picture.
 const NO_APPLE_PICTURE =
@@ -404,9 +413,9 @@ function noHevc(target: TargetInfo): string {
  * The ways a Mac's or a wlshare desktop's picture can reach this browser, in the
  * order the picker shows them: a High Performance Mac's HEVC passed through, and
  * its H.264; a Standard Mac's Adaptive picture passed through, and the gateway's
- * tiles of its Full quality; wlshare's video, its progressive tiles, its tiles
- * with motion and its lossless tiles, all passed through and labelled without
- * saying so.
+ * tiles of its Full quality; wlshare's video, that video as VP9 at 4:4:4, its
+ * progressive tiles, its tiles with motion and its lossless tiles, all passed
+ * through and labelled without saying so.
  *
  * - The HEVC is greyed in a browser whose own decoder does not take it, unless
  *   the page decodes it itself, which it then does (softwareDecoder.ts). The
@@ -418,6 +427,8 @@ function noHevc(target: TargetInfo): string {
  *   (standardPicture.ts), nor the gateway's tiles, images every page decodes.
  * - wlshare's video and its tiles with motion, whose regions are H.264, are
  *   greyed in a browser with no `VideoDecoder`, as the Mac's H.264 is; its
+ *   VP9 in one whose decoder refuses profile 1, as Safari's does, with no page
+ *   decoder to stand in; its
  *   progressive and lossless tiles in one that cannot compose an RDP host's
  *   pipeline, whose module decodes them.
  */
@@ -456,6 +467,14 @@ function pictureOptions(
         ? "wlshare's H.264 of the whole desktop, fitted to this browser's link: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Light on the host's processor, and coded by its hardware encoder where it has one, but text can be less crisp. For any link; never lossless."
         : "This browser has no video decoder for the H.264 of wlshare's video.",
       disabled: !abilities.wlshareH264,
+    },
+    "wlshare-vp9": {
+      value: "wlshare-vp9",
+      label: "VP9 4:4:4 (alpha)",
+      note: abilities.wlshareVp9
+        ? "wlshare's video as VP9 at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video, and finer while the desktop moves than the tiles for fewer bytes, at about three times the tiles' share of the host's processor, coded in software. For a host with processor to spare; never lossless."
+        : "This browser's video decoder does not take VP9 at 4:4:4, as Safari's does not.",
+      disabled: !abilities.wlshareVp9,
     },
     "wlshare-tiles-progressive": {
       value: "wlshare-tiles-progressive",
@@ -501,8 +520,8 @@ const PICTURE_KINDS: {
 }[] = [
   {
     label: "Adaptive",
-    note: "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, or its tiles. Never lossless.",
-    pictures: ["wlshare-video", "wlshare-tiles-progressive"],
+    note: "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, in H.264 or in VP9 at 4:4:4, or its tiles. Never lossless.",
+    pictures: ["wlshare-video", "wlshare-vp9", "wlshare-tiles-progressive"],
   },
   {
     label: "Lossless (requires high bandwidth)",

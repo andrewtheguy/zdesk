@@ -687,6 +687,48 @@ async fn a_session_started_with_tiles_with_motion_is_sent_wlshares_own_tiles() {
     );
 }
 
+/// A session started with wlshare's VP9 is sent its video as VP9 at 4:4:4:
+/// wlshare is asked for the video in that codec, and the stream is announced by
+/// what its keyframe's header says of it, profile 1 at eight bits and 4:4:4,
+/// BT.601 at studio swing, and no H.264.
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn a_session_started_with_vp9_is_sent_wlshares_video_as_vp9() {
+    common::init_logging();
+    let (container, vnc_port) = start_wlshare().await;
+
+    let addr = spawn_app(vnc_port).await;
+    let cookie = common::login(addr).await;
+    let token = common::claim_session(addr, &cookie).await;
+    let mut ws = common::connect_ws(addr, &token, &cookie).await;
+    let mut view = View::new();
+    ws.send(Message::text(format!(
+        r#"{{"type":"connect","target":"{TARGET}","display":{{"w":1280,"h":800,"scale":100}},"choices":{{"size":"target","passthrough":"wlshare-vp9"}}}}"#
+    )))
+    .await
+    .unwrap();
+    view.until(&mut ws, "a keyframe of wlshare's VP9", |v| {
+        v.decode.is_some()
+    })
+    .await;
+
+    let decode = view.decode.as_deref().expect("waited for");
+    assert!(
+        decode.starts_with("vp09.01.") && decode.ends_with(".08.03.06.06.06.00"),
+        "the stream was announced as {decode}"
+    );
+    assert!(!view.tiles, "a session on the VP9 was sent tiles");
+    let logs = container.logs();
+    assert!(
+        logs.contains("asked for video, VP9 at 4:4:4"),
+        "wlshare was not asked for its video as VP9:\n{logs}"
+    );
+    assert!(
+        !logs.contains("asked for video, H.264"),
+        "wlshare was asked for its H.264 as well:\n{logs}"
+    );
+}
+
 /// A wlshare set to mark its regions, as the image's is, says where each moves and
 /// why, and the gateway passes each as a `regionMark` of a stream the page holds:
 /// a video started on the desktop of a session on the tiles with motion becomes a

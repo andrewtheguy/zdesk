@@ -300,6 +300,21 @@ ZDESK_PLAYWRIGHT_EGFX_H264_TARGET='win-h264' \
 bunx playwright test '/rdp-h264-full-screen\.spec\.ts$'
 ```
 
+`wlshare-vp9.spec.ts` is a `wlshare` target started with VP9 4:4:4 (alpha),
+read from the same sockets: that the session says it passes wlshare's VP9, that
+the stream is announced as profile 1 at eight bits and 4:4:4, that every record
+is a VP9 frame whose keyframe flag agrees with the frame's own header, and that
+the page paints it with the browser's own decoder and raises no alert, again
+after a reload. It needs a gateway whose config names a `wlshare` target, named
+by `ZDESK_PLAYWRIGHT_WLSHARE_TARGET`, and a browser whose decoder takes VP9 at
+4:4:4, as Chromium's does. The image `tests/wlshare-dummy` builds is enough,
+and nothing has to move on its desktop:
+
+```sh
+ZDESK_PLAYWRIGHT_WLSHARE_TARGET='sway' \
+bunx playwright test '/wlshare-vp9\.spec\.ts$'
+```
+
 The Standard passthrough spec needs a live Mac in an `ard` target, named by
 `ZDESK_PLAYWRIGHT_STANDARD_TARGET`. Its resize case needs one whose
 desktop follows the window, an `ard` target with `virtual_display = true`, named

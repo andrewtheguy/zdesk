@@ -49,6 +49,8 @@ pub mod vnc_encodings;
 pub mod vnc_mic;
 pub mod vnc_record;
 pub mod vnc_rsa_aes;
+#[cfg(feature = "wlshare")]
+pub mod vp9;
 pub mod wire;
 #[cfg(feature = "tui")]
 pub mod worker;

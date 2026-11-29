@@ -22,6 +22,7 @@ const ABLE: Abilities = {
   rdpVideo: true,
   appleH264: true,
   wlshareH264: true,
+  wlshareVp9: true,
   audio: true,
   lossless: true,
   runsHevc: true,
@@ -34,6 +35,7 @@ const UNABLE: Abilities = {
   rdpVideo: false,
   appleH264: false,
   wlshareH264: false,
+  wlshareVp9: false,
   audio: false,
   lossless: false,
   runsHevc: false,
@@ -88,14 +90,16 @@ const STANDARD = target({
   standardView: true,
 });
 
-// As the gateway lists a `wlshare` target: its video, its progressive tiles, its
-// tiles with motion and its lossless tiles, all wlshare's own, passed.
+// As the gateway lists a `wlshare` target: its video, that video as VP9, its
+// progressive tiles, its tiles with motion and its lossless tiles, all wlshare's
+// own, passed.
 const WLSHARE = target({
   subtype: "wlshare",
   resize: true,
   audio: true,
   passthroughs: [
     "wlshare-video",
+    "wlshare-vp9",
     "wlshare-tiles-progressive",
     "wlshare-tiles-motion",
     "wlshare-tiles-lossless",
@@ -208,10 +212,11 @@ test("only what the target's type offers has a row", () => {
   const plain = targetOptions(target({}), undefined, ABLE);
   assert.equal(plain.pictures, null);
   assert.equal(plain.soundRow, null);
-  // wlshare's picture is one of its four, its video first, and its sound a choice.
+  // wlshare's picture is one of its five, its video first, and its sound a choice.
   const wlshare = targetOptions(WLSHARE, undefined, ABLE);
   assert.deepEqual(pictures(wlshare), [
     ["wlshare-video", false],
+    ["wlshare-vp9", false],
     ["wlshare-tiles-progressive", false],
     ["wlshare-tiles-motion", false],
     ["wlshare-tiles-lossless", false],
@@ -532,17 +537,21 @@ test("a Mac neither of whose pictures this browser takes cannot start", () => {
   assert.match(options.blocked ?? "", /neither of the Mac's pictures/);
 });
 
-test("a wlshare target's picture is its video or either of its tiles, passed", () => {
-  // The video until the tiles are chosen, and the choice is remembered; none is
+test("a wlshare target's picture is its video, its VP9 or any of its tiles, passed", () => {
+  // The video until another is chosen, and the choice is remembered; none is
   // greyed in a browser that decodes them all.
   const options = targetOptions(WLSHARE, undefined, ABLE);
   assert.deepEqual(pictures(options), [
     ["wlshare-video", false],
+    ["wlshare-vp9", false],
     ["wlshare-tiles-progressive", false],
     ["wlshare-tiles-motion", false],
     ["wlshare-tiles-lossless", false],
   ]);
   assert.equal(options.choices.passthrough, "wlshare-video", "the first");
+  const vp9 = targetOptions(WLSHARE, { passthrough: "wlshare-vp9" }, ABLE);
+  assert.equal(vp9.choices.passthrough, "wlshare-vp9");
+  assert.equal(vp9.blocked, null);
   const tiles = targetOptions(
     WLSHARE,
     { passthrough: "wlshare-tiles-motion" },
@@ -581,7 +590,11 @@ test("a wlshare target's pictures are chosen kind first: adaptive, then lossless
     ]);
   const options = targetOptions(WLSHARE, undefined, ABLE);
   assert.deepEqual(kinds(options), [
-    ["Adaptive", false, ["wlshare-video", "wlshare-tiles-progressive"]],
+    [
+      "Adaptive",
+      false,
+      ["wlshare-video", "wlshare-vp9", "wlshare-tiles-progressive"],
+    ],
     [
       "Lossless (requires high bandwidth)",
       false,
@@ -591,7 +604,7 @@ test("a wlshare target's pictures are chosen kind first: adaptive, then lossless
   const [adaptive, lossless] = options.pictureKinds ?? [];
   assert.deepEqual(
     adaptive?.pictures.map((picture) => picture.label),
-    ["Video", "Tiles (alpha)"],
+    ["Video", "VP9 4:4:4 (alpha)", "Tiles (alpha)"],
   );
   assert.deepEqual(
     lossless?.pictures.map((picture) => picture.label),
@@ -626,6 +639,7 @@ test("a wlshare target's pictures are chosen kind first: adaptive, then lossless
   const unable = targetOptions(WLSHARE, undefined, {
     ...ABLE,
     wlshareH264: false,
+    wlshareVp9: false,
     rdpGraphics: false,
   });
   assert.deepEqual(
@@ -684,16 +698,17 @@ test("the camera and the microphone are offered where the remote can take them, 
 
 test("a wlshare target needs a browser that decodes one of its pictures", () => {
   assert.equal(targetOptions(WLSHARE, undefined, ABLE).blocked, null);
-  // With no decoder of wlshare's H.264, neither the video nor the tiles with motion, both
-  // H.264: the progressive tiles, which this page decodes, are the picture,
-  // whatever was remembered.
+  // With no decoder of wlshare's H.264 or its VP9, neither the videos nor the
+  // tiles with motion: the progressive tiles, which this page decodes, are the
+  // picture, whatever was remembered.
   const videoless = targetOptions(
     WLSHARE,
     { passthrough: "wlshare-video" },
-    { ...ABLE, wlshareH264: false },
+    { ...ABLE, wlshareH264: false, wlshareVp9: false },
   );
   assert.deepEqual(pictures(videoless), [
     ["wlshare-video", true],
+    ["wlshare-vp9", true],
     ["wlshare-tiles-progressive", false],
     ["wlshare-tiles-motion", true],
     ["wlshare-tiles-lossless", false],
@@ -704,14 +719,37 @@ test("a wlshare target needs a browser that decodes one of its pictures", () => 
   );
   assert.equal(videoless.choices.passthrough, "wlshare-tiles-progressive");
   assert.equal(videoless.blocked, null);
+  // A browser whose decoder refuses VP9 at 4:4:4, as Safari's does, has it
+  // greyed with the reason and every other picture as it was: one remembered
+  // from a browser that takes it is not sent, and the video is.
+  const safari = targetOptions(
+    WLSHARE,
+    { passthrough: "wlshare-vp9" },
+    { ...ABLE, wlshareVp9: false },
+  );
+  assert.deepEqual(pictures(safari), [
+    ["wlshare-video", false],
+    ["wlshare-vp9", true],
+    ["wlshare-tiles-progressive", false],
+    ["wlshare-tiles-motion", false],
+    ["wlshare-tiles-lossless", false],
+  ]);
+  assert.match(
+    safari.pictures?.[1].note ?? "",
+    /does not take VP9 at 4:4:4, as Safari's does not/,
+  );
+  assert.equal(safari.choices.passthrough, "wlshare-video");
+  assert.equal(safari.blocked, null);
   // And with no module to decode those either, nothing.
   const unable = targetOptions(WLSHARE, undefined, {
     ...ABLE,
     wlshareH264: false,
+    wlshareVp9: false,
     rdpGraphics: false,
   });
   assert.deepEqual(pictures(unable), [
     ["wlshare-video", true],
+    ["wlshare-vp9", true],
     ["wlshare-tiles-progressive", true],
     ["wlshare-tiles-motion", true],
     ["wlshare-tiles-lossless", true],
