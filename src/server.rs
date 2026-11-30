@@ -40,6 +40,8 @@ pub struct AppState {
     pub throughput: Throughput,
     /// The software HEVC decoder, read at start-up.
     pub hevc_decoder: Option<HevcDecoder>,
+    /// The page, its `<base href>` naming `[server].base_path`.
+    pub document: crate::assets::Document,
 }
 
 /// A [`tokio::net::TcpListener`] whose accepted sockets have `TCP_NODELAY` set.
@@ -207,6 +209,7 @@ fn bind_one(socket: std::net::SocketAddr) -> std::io::Result<std::net::TcpListen
 /// - `/ws/audio` — the dedicated remote-audio WebSocket.
 /// - `/ws/camera` — the browser camera's H.264 uplink.
 /// - `/ws/mic` — the browser microphone's Opus uplink.
+/// - all of it under `[server].base_path` when one is set, and nothing outside it.
 /// - fallback — the built SPA, compiled into the binary ([`crate::assets`]). A
 ///   real file is served as itself; any unknown path returns `index.html` with a
 ///   200 so client-side routes resolve (matching an SPA's expectations). The
@@ -264,7 +267,9 @@ pub fn router_with_sessions(
         .route("/auth/logout", post(logout_handler))
         .route("/auth/status", get(status_handler));
 
+    let base_path = config.base_path.clone();
     let state = AppState {
+        document: crate::assets::Document::new(&base_path),
         config,
         sessions,
         auth: Arc::new(AuthSessions::default()),
@@ -325,15 +330,24 @@ pub fn router_with_sessions(
                 .route_layer(require_auth),
         );
 
-    routed
+    let routed = routed
         // `.fallback` returns the SPA's response as-is, where `.not_found_service`
         // would force a 404 onto the index a client-side route is answered with.
         .fallback(
             |State(state): State<AppState>, request: Request| async move {
-                crate::assets::serve(state.hevc_decoder.as_ref(), &request)
+                crate::assets::serve(&state.document, state.hevc_decoder.as_ref(), &request)
             },
         )
-        .with_state(state)
+        .with_state(state);
+    if base_path.is_empty() {
+        routed
+    } else {
+        // Everything under the base path, which the routes above see taken off
+        // (`/zdesk/api/targets` is `/api/targets`), and `/zdesk` itself is the page
+        // as `/zdesk/` is. Any other path is a 404: the proxy sends this gateway
+        // only its own, and the page is never anywhere else.
+        Router::new().nest_service(&base_path, routed)
+    }
 }
 
 /// Middleware guarding everything session-related: whatever this gateway's
@@ -387,15 +401,16 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> bool {
 /// Chrome), so the flag is only added when the request actually arrived over
 /// HTTPS — which, since this server only speaks HTTP, means via a
 /// TLS-terminating proxy setting `x-forwarded-proto`.
-fn cookie_flags(headers: &HeaderMap) -> &'static str {
+///
+/// Its `Path` is the gateway's base path, so a gateway a proxy serves under
+/// `/zdesk` keeps its login to itself, apart from whatever else the origin serves.
+fn cookie_flags(headers: &HeaderMap, base_path: &str) -> String {
     let https = headers
         .get("x-forwarded-proto")
         .is_some_and(|proto| proto.as_bytes() == b"https");
-    if https {
-        "HttpOnly; SameSite=Strict; Path=/; Secure"
-    } else {
-        "HttpOnly; SameSite=Strict; Path=/"
-    }
+    let path = if base_path.is_empty() { "/" } else { base_path };
+    let secure = if https { "; Secure" } else { "" };
+    format!("HttpOnly; SameSite=Strict; Path={path}{secure}")
 }
 
 #[derive(Deserialize)]
@@ -445,7 +460,11 @@ async fn login_handler(
         return Err(AppError::Unauthorized);
     }
     let token = state.auth.create();
-    let cookie = format!("{}={token}; {}", auth::COOKIE_NAME, cookie_flags(&headers));
+    let cookie = format!(
+        "{}={token}; {}",
+        auth::COOKIE_NAME,
+        cookie_flags(&headers, &state.config.base_path)
+    );
     Ok((
         [(header::SET_COOKIE, cookie)],
         Json(OkResponse { ok: true }),
@@ -473,7 +492,7 @@ async fn logout_handler(State(state): State<AppState>, headers: HeaderMap) -> im
     let cookie = format!(
         "{}=; {}; Max-Age=0",
         auth::COOKIE_NAME,
-        cookie_flags(&headers)
+        cookie_flags(&headers, &state.config.base_path)
     );
     (
         [(header::SET_COOKIE, cookie)],
@@ -1020,6 +1039,7 @@ mod tests {
             },
             meter: None,
             hevc_wasm: None,
+            base_path: String::new(),
         }
     }
 
@@ -1181,6 +1201,73 @@ mod tests {
                 "{uri}"
             );
         }
+    }
+
+    /// Under a base path, everything is answered there and nothing anywhere else:
+    /// the API, the page whose `<base>` names it, and the login whose cookie is
+    /// scoped to it, which the routes under it take.
+    #[tokio::test]
+    async fn a_base_path_serves_everything_under_it() {
+        use tower::ServiceExt as _;
+
+        let mut config = router_config();
+        config.base_path = "/zdesk".to_owned();
+        let app = router(config, Throughput::default(), None);
+        let send = |method: &str, uri: &str, cookie: Option<&str>, body: &'static str| {
+            let mut request = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(cookie) = cookie {
+                request = request.header(header::COOKIE, cookie);
+            }
+            app.clone()
+                .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+        };
+        let text = |response: Response| async move {
+            let body = axum::body::to_bytes(response.into_body(), 1 << 24)
+                .await
+                .unwrap();
+            String::from_utf8(body.to_vec()).unwrap()
+        };
+
+        let health = send("GET", "/zdesk/api/health", None, "").await.unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+        for uri in ["/zdesk", "/zdesk/", "/zdesk/display/2"] {
+            let page = send("GET", uri, None, "").await.unwrap();
+            assert_eq!(page.status(), StatusCode::OK, "{uri}");
+            let page = text(page).await;
+            assert!(page.contains(r#"<base href="/zdesk/" />"#), "{uri}: {page}");
+        }
+        for uri in ["/", "/api/health", "/display/2", "/zdeskx/api/health"] {
+            let outside = send("GET", uri, None, "").await.unwrap();
+            assert_eq!(outside.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+        assert_eq!(
+            send("GET", "/zdesk/api/nothing", None, "")
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        let login = r#"{"username":"admin","password":"hunter22"}"#;
+        let response = send("POST", "/zdesk/api/auth/login", None, login)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(set_cookie.contains("; Path=/zdesk"), "{set_cookie}");
+        let cookie = set_cookie.split(';').next().unwrap().to_owned();
+        let targets = send("GET", "/zdesk/api/targets", Some(&cookie), "")
+            .await
+            .unwrap();
+        assert_eq!(targets.status(), StatusCode::OK);
+        let logout = send("POST", "/zdesk/api/auth/logout", Some(&cookie), "")
+            .await
+            .unwrap();
+        let cleared = logout.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(cleared.contains("; Path=/zdesk"), "{cleared}");
     }
 
     /// `/api/throughput` is behind the login, reads back from the gateway's clock, and is a 404

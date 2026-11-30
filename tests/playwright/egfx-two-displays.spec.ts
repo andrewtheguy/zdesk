@@ -25,6 +25,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   BASE_URL,
   chooseDisplay,
+  gatewayUrl,
   leaveSession,
   logInAndConnectTo,
   returnToPicker,
@@ -55,7 +56,7 @@ function watchDisplays(page: Page): Displays {
     binary: new Map(),
   };
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname !== "/ws/display") {
       return;
     }
@@ -183,7 +184,7 @@ test.describe("a target that passes its pipeline over two virtual displays", () 
     // this tab keeps the display through its own reload. Asked to, the other
     // takes it, and this one says so and does not take it back by itself.
     const other = await context.newPage();
-    await other.goto(new URL("/display/2", BASE_URL).toString());
+    await other.goto(new URL("display/2", BASE_URL).toString());
     await expect(other.getByText("Display in use")).toBeVisible({
       timeout: 10_000,
     });

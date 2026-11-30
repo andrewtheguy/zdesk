@@ -246,11 +246,14 @@ whose bitmap updates are sent as tiles by the gateway.
   to try out a use case; one stays maintained only while its benefits justify a
   separate client.
 - There is one frontend build, compiled from Cargo's `OUT_DIR` into the gateway
-  binary (`src/assets.rs`) and served from its origin root. A standalone build
+  binary (`src/assets.rs`) and served from its origin root, or from under a
+  served gateway's `[server].base_path`. A standalone build
   and the release artifact use `frontend/dist`; a Cargo build produces the same
   bundle privately or stages that artifact. Do not add a web root, a
   `static_dir`, or any run-time path the SPA is read from. Every URL the page
-  uses goes through `frontend/src/gateway.ts`.
+  uses goes through `frontend/src/gateway.ts`, which takes the gateway's root
+  from where the bundle's scripts are, and every URL the bundle holds is
+  relative: the document's to its `<base href>`, a script's to the script.
 - The bundle holds two WebAssembly modules, each a directory of its own under
   `frontend/wasm`, all built by the frontend's build for
   `wasm32-unknown-unknown`. `frontend/wasm/egfx` is the compositor, around
@@ -4310,6 +4313,16 @@ private endpoint — `<instance>/gateway.sock`, or a named pipe on Windows — a
 never on TCP, and the thing terminating the proxy is the TUI master, which the
 browser reaches over loopback TCP and which forwards each connection to that
 endpoint.
+
+A reverse proxy can serve a gateway under a path of a site rather than an origin
+of its own, `https://example.com/zdesk/`, with `[server].base_path = "/zdesk"`.
+The gateway then answers every route, the page and its sockets under that path
+and nothing outside it, so the proxy passes the path through as it is rather than
+stripping it (Caddy's `handle /zdesk*`, not `handle_path`). The page is the same
+bundle: the gateway writes the path into the document's `<base href>`, which the
+bundle's relative URLs resolve against, and scopes the login cookie's `Path` to
+it, so the gateway's login is its own on a shared origin. A managed instance has
+no `[server]` block, and the TUI gives each its own origin.
 
 ### Target passwords
 

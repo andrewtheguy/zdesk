@@ -12,7 +12,7 @@
 // engine, and what the remote makes of them is not read here.
 import { expect, type Page, test } from "@playwright/test";
 
-import { leaveSession, logInAndConnect } from "./support";
+import { gatewayUrl, leaveSession, logInAndConnect } from "./support";
 
 interface Key {
   code: string;
@@ -27,7 +27,7 @@ const up = (code: string): Key => ({ code, pressed: false });
 function watchKeys(page: Page): Key[] {
   const keys: Key[] = [];
   page.on("websocket", (ws) => {
-    if (new URL(ws.url()).pathname !== "/ws") {
+    if (gatewayUrl(ws.url()).pathname !== "/ws") {
       return;
     }
     ws.on("framesent", ({ payload }) => {

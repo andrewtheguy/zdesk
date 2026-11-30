@@ -9,6 +9,20 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 export const BASE_URL =
   process.env.ZDESK_PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:52380/";
+
+/// The path the gateway is served under, `/zdesk` for a base URL of
+/// `http://host/zdesk/`, or empty for one at the root of its origin.
+const BASE_PATH = new URL(BASE_URL).pathname.replace(/\/$/, "");
+
+/// A URL the page asked for, its path as the gateway names it: the base path
+/// taken off, so `/zdesk/ws` is `/ws` for a gateway served under `/zdesk`.
+export function gatewayUrl(raw: string): URL {
+  const url = new URL(raw);
+  if (BASE_PATH && url.pathname.startsWith(`${BASE_PATH}/`)) {
+    url.pathname = url.pathname.slice(BASE_PATH.length);
+  }
+  return url;
+}
 export const TARGET = process.env.ZDESK_PLAYWRIGHT_TARGET ?? "mac";
 const USERNAME = process.env.ZDESK_PLAYWRIGHT_USERNAME;
 const PASSWORD = process.env.ZDESK_PLAYWRIGHT_PASSWORD;

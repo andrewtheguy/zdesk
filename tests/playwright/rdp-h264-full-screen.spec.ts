@@ -18,7 +18,12 @@
 //     bunx playwright test '/rdp-h264-full-screen\.spec\.ts$'
 import { expect, type Page, test, type Worker } from "@playwright/test";
 
-import { leaveSession, logInAndConnectTo, returnToPicker } from "./support";
+import {
+  gatewayUrl,
+  leaveSession,
+  logInAndConnectTo,
+  returnToPicker,
+} from "./support";
 
 /// The opt-in, and the target's name in one.
 const TARGET = process.env.ZDESK_PLAYWRIGHT_EGFX_H264_TARGET;
@@ -134,7 +139,7 @@ function watch(page: Page): Seen {
   };
   page.on("request", (request) => {
     if (request.url().endsWith(".wasm")) {
-      seen.wasm.push(new URL(request.url()).pathname);
+      seen.wasm.push(gatewayUrl(request.url()).pathname);
     }
   });
   const control = (text: string) => {
@@ -152,7 +157,7 @@ function watch(page: Page): Seen {
     }
   };
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname === "/ws") {
       seen.decodesVideo = url.searchParams.get("rdp_video");
       ws.on("framereceived", ({ payload }) => {

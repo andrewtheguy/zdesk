@@ -2,21 +2,42 @@
 ///
 /// The page is served by its gateway, so every request is same-origin. Keeping URL
 /// construction here gives fetches, WebSockets, and assets one spelling of that
-/// origin.
+/// origin and of the path the gateway is served under.
 ///
-/// The document's own origin — in one of the page's workers, the origin its script
-/// was served from, which is the same one — or an empty string outside a browser.
+/// The gateway's root: the directory above this module's script, since every
+/// script of the bundle is a file of its `assets/` directory and that directory is
+/// at the root — `https://host/`, or `https://host/zdesk/` for a gateway a reverse
+/// proxy serves under `[server].base_path`. The same in the page and in each of
+/// its workers, whose scripts are there too. Null outside a browser.
 ///
 /// Guarded because this module is imported by tests that run outside a browser,
 /// and one that throws on the way in cannot be tested at all.
-const DOCUMENT_ORIGIN = globalThis.location?.origin ?? "";
+const GATEWAY_ROOT = globalThis.location
+  ? new URL("../", import.meta.url)
+  : null;
 
-/// The gateway's origin, with no trailing slash.
-export const GATEWAY_ORIGIN = DOCUMENT_ORIGIN.replace(/\/$/, "");
+/// The gateway's origin, with no trailing slash, or empty outside a browser.
+export const GATEWAY_ORIGIN = GATEWAY_ROOT?.origin ?? "";
+
+/// The path the gateway is served under, with no trailing slash: `/zdesk`, or
+/// empty at the root of its origin.
+export const GATEWAY_BASE = GATEWAY_ROOT?.pathname.replace(/\/$/, "") ?? "";
 
 /// An absolute URL for a gateway path (`/api/targets`).
 export function gatewayUrl(path: string): string {
-  return `${GATEWAY_ORIGIN}${path}`;
+  return `${GATEWAY_ORIGIN}${GATEWAY_BASE}${path}`;
+}
+
+/// The gateway path a page at `pathname` is at, the base path taken off
+/// (`/zdesk/display/2` is `/display/2`), or null for a path outside it.
+export function gatewayPath(
+  pathname: string,
+  base: string = GATEWAY_BASE,
+): string | null {
+  if (pathname === base) {
+    return "/";
+  }
+  return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : null;
 }
 
 /// `fetch` against the gateway.

@@ -26,6 +26,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import {
   FOLLOWS_WINDOW,
+  gatewayUrl,
   leaveSession,
   logIn,
   logInAndConnectTo,
@@ -54,7 +55,7 @@ interface Session {
 function watchSession(page: Page): Session {
   const seen: Session = { connects: [], statuses: [] };
   page.on("websocket", (ws) => {
-    if (new URL(ws.url()).pathname !== "/ws") {
+    if (gatewayUrl(ws.url()).pathname !== "/ws") {
       return;
     }
     ws.on("framesent", ({ payload }) => {
@@ -267,7 +268,7 @@ test.describe("the picker's options", () => {
 function watchAudioFormats(page: Page): string[] {
   const formats: string[] = [];
   page.on("websocket", (ws) => {
-    if (new URL(ws.url()).pathname !== "/ws/audio") {
+    if (gatewayUrl(ws.url()).pathname !== "/ws/audio") {
       return;
     }
     ws.on("framereceived", ({ payload }) => {

@@ -35,6 +35,7 @@
 import { expect, type Page, test, type Worker } from "@playwright/test";
 
 import {
+  gatewayUrl,
   leaveSession,
   logIn,
   logInAndConnectTo,
@@ -219,7 +220,7 @@ function watchSession(page: Page): Session {
     acknowledged: [],
   };
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname === "/ws") {
       seen.decodesH264 = url.searchParams.get("rdp_h264");
       ws.on("framereceived", ({ payload }) => {

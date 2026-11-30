@@ -24,7 +24,12 @@
 //     bunx playwright test '/wlshare-vp9\.spec\.ts$'
 import { expect, type Page, test, type Worker } from "@playwright/test";
 
-import { leaveSession, logInAndConnectTo, returnToPicker } from "./support";
+import {
+  gatewayUrl,
+  leaveSession,
+  logInAndConnectTo,
+  returnToPicker,
+} from "./support";
 
 /// The opt-in, and the target's name in one.
 const TARGET = process.env.ZDESK_PLAYWRIGHT_WLSHARE_TARGET;
@@ -134,7 +139,7 @@ function watch(page: Page): Seen {
     }
   };
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname === "/ws") {
       ws.on("framereceived", ({ payload }) => {
         if (typeof payload === "string") {

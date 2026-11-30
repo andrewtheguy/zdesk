@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { standAlone } from "./displayTab.ts";
-import { gatewayFetch, gatewayUrl } from "./gateway.ts";
+import { gatewayFetch, gatewayPath, gatewayUrl } from "./gateway.ts";
 import { gatewayConfig } from "./gatewayConfig.ts";
 import Instances from "./Instances.tsx";
 import Login from "./Login.tsx";
@@ -12,11 +12,13 @@ import { MUTED_KEY, SESSION_KEY } from "./useRemoteDesktop.ts";
 // another tab of this browser holds; null for every other path, which is the page
 // that holds the session. Two is the only one: a session lays out two displays at
 // most, and the first is the one on the session's own page.
-function tabDisplayOf(path: string): number | null {
-  return /^\/display\/2\/?$/.test(path) ? 2 : null;
+function tabDisplayOf(path: string | null): number | null {
+  return path !== null && /^\/display\/2\/?$/.test(path) ? 2 : null;
 }
 
-const TAB_DISPLAY = tabDisplayOf(globalThis.location?.pathname ?? "/");
+const TAB_DISPLAY = tabDisplayOf(
+  gatewayPath(globalThis.location?.pathname ?? "/"),
+);
 
 // A display's tab opened from the session's page starts with a copy of that
 // page's storage (displayTab.ts). What is the session's goes before anything
