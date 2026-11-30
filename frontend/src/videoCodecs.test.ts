@@ -1,8 +1,8 @@
 // What the page reads of the browser's video decoding: any `VideoDecoder` is
 // offered the Mac's H.264 unasked, wlshare's only where its decoder takes both
-// profiles wlshare codes, an RDP host's as video only where its decoder takes it,
-// and a browser with none is offered none; and the answers are read once, and not
-// before they are asked.
+// profiles wlshare codes, its VP9 at 4:4:4 only where its decoder takes that, an
+// RDP host's as video only where its decoder takes it, and a browser with none is
+// offered none; and the answers are read once, and not before they are asked.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -21,6 +21,7 @@ const {
   decodesAppleH264,
   decodesRdpVideo,
   decodesWlshareH264,
+  decodesWlshareVp9,
   resetVideoCodecsForTests,
 } = await import("./videoCodecs.ts");
 
@@ -41,11 +42,16 @@ function decoder(takes: (codec: string) => boolean | "throws"): string[] {
   return asked;
 }
 
-test("wlshare's H.264 is asked in its profile, and an RDP host's", async () => {
+test("wlshare's H.264 and its VP9 are asked in their profiles, and an RDP host's", async () => {
   const asked = decoder(() => true);
   await askVideoCodecs();
-  assert.deepEqual(asked.sort(), ["avc1.4d4020", "avc1.64002A"]);
+  assert.deepEqual(asked.sort(), [
+    "avc1.4d4020",
+    "avc1.64002A",
+    "vp09.01.41.08.03.06.06.06.00",
+  ]);
   assert.equal(decodesWlshareH264(), true);
+  assert.equal(decodesWlshareVp9(), true);
   assert.equal(decodesAppleH264(), true);
   assert.equal(decodesRdpVideo(), true);
 });
@@ -67,12 +73,23 @@ test("a decoder that refuses wlshare's profile, or doubts it, is offered no wlsh
   assert.equal(decodesWlshareH264(), false);
 });
 
-test("a browser with no VideoDecoder is offered no H.264", async () => {
+test("a decoder that refuses VP9 at 4:4:4, as Safari's does, is offered wlshare's H.264 alone", async () => {
+  decoder((codec) => !codec.startsWith("vp09."));
+  await askVideoCodecs();
+  assert.equal(decodesWlshareVp9(), false);
+  assert.equal(decodesWlshareH264(), true);
+  decoder((codec) => (codec.startsWith("vp09.") ? "throws" : true));
+  await askVideoCodecs();
+  assert.equal(decodesWlshareVp9(), false, "a doubt reads as no");
+});
+
+test("a browser with no VideoDecoder is offered no H.264 and no VP9", async () => {
   resetVideoCodecsForTests();
   globals.VideoDecoder = undefined;
   await askVideoCodecs();
   assert.equal(decodesAppleH264(), false);
   assert.equal(decodesWlshareH264(), false);
+  assert.equal(decodesWlshareVp9(), false);
   assert.equal(decodesRdpVideo(), false);
 });
 

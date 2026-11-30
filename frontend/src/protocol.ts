@@ -236,8 +236,8 @@ export type ControlMsg =
       resize: boolean;
       audio: boolean;
       // The remote's own stream this session passes untouched — "rdp-graphics",
-      // "apple-media", "apple-h264", "apple-adaptive", "wlshare-video" or
-      // "wlshare-tiles-motion", "wlshare-tiles-progressive",
+      // "apple-media", "apple-h264", "apple-adaptive", "wlshare-video",
+      // "wlshare-vp9", "wlshare-tiles-motion", "wlshare-tiles-progressive" or
       // "wlshare-tiles-lossless" — or null for a desktop the gateway encodes.
       passthrough: string | null;
       // Whether this session offers the remote the browser's camera, as it was

@@ -540,6 +540,10 @@ struct Shared {
     /// parameter set named, which a frame without one is decoded by
     /// ([`crate::h264::Whole`]).
     whole: Mutex<crate::h264::Whole>,
+    /// The same of wlshare's video where it is VP9: the decoder its last keyframe
+    /// named ([`crate::vp9::Whole`]).
+    #[cfg(feature = "wlshare")]
+    whole_vp9: Mutex<crate::vp9::Whole>,
     /// The same for an RDP host's surface, whose picture is coded in whole
     /// macroblocks ([`VideoSink::pass_rdp`]).
     surface: Mutex<crate::h264::Whole>,
@@ -638,6 +642,8 @@ impl Shared {
             restart_owed: AtomicBool::new(false),
             feedback: Arc::clone(&feedback),
             whole: Mutex::default(),
+            #[cfg(feature = "wlshare")]
+            whole_vp9: Mutex::default(),
             surface: Mutex::new(crate::h264::Whole::macroblocks()),
             units: AtomicU64::new(0),
             passed_bytes: AtomicU64::new(0),
@@ -916,6 +922,18 @@ impl VideoSink {
     /// that falls behind gives up is frames.
     pub async fn pass(&self, w: u16, h: u16, frame: Vec<u8>) -> anyhow::Result<()> {
         let passed = self.shared.whole.lock().unwrap().pass(w, h, &frame)?;
+        self.forward(w, h, frame, passed, None, Painted::default())
+            .await
+            .map(drop)
+    }
+
+    /// Queue a `w`×`h` frame of wlshare's video stream where the session asked for
+    /// it as VP9 at 4:4:4, as the next unit, untouched ([`crate::vp9::Whole`]):
+    /// [`Self::pass`] in everything but the stream's codec, which is what names
+    /// its decoder and says where one can start.
+    #[cfg(feature = "wlshare")]
+    pub async fn pass_vp9(&self, w: u16, h: u16, frame: Vec<u8>) -> anyhow::Result<()> {
+        let passed = self.shared.whole_vp9.lock().unwrap().pass(w, h, &frame)?;
         self.forward(w, h, frame, passed, None, Painted::default())
             .await
             .map(drop)

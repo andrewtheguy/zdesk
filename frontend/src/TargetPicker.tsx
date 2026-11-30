@@ -30,6 +30,7 @@ import {
   decodesAppleH264,
   decodesRdpVideo,
   decodesWlshareH264,
+  decodesWlshareVp9,
 } from "./videoCodecs.ts";
 
 // The post-login target picker: the state where the user is authenticated and
@@ -156,6 +157,7 @@ export default function TargetPicker({
     rdpVideo: decodesRdpVideo(),
     appleH264: decodesAppleH264(),
     wlshareH264: decodesWlshareH264(),
+    wlshareVp9: decodesWlshareVp9(),
     audio: decodesAudio(),
     lossless: decodesFlac(),
     runsHevc: runnableDecoders().hevc,
