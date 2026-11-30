@@ -691,7 +691,7 @@ impl Configure {
         })
     }
 
-    /// The password row's list: keep or change the one named, a new one, any
+    /// The password ref row's list: keep or change the one named, a new one, any
     /// other the file has, or none where the kind needs none.
     fn choices(&self, draft: &TargetDraft, field: Field) -> Vec<Choice> {
         let current = draft.reference(field).map(str::to_owned);
@@ -1716,7 +1716,9 @@ impl Configure {
             }
         }
         if document.file.passwords.is_empty() {
-            body.push(vec![dim("  none yet; a target's password row adds one")]);
+            body.push(vec![dim(
+                "  none yet; a target's password ref row adds one",
+            )]);
         }
         body.push(Vec::new());
         body.push(vec![dim(

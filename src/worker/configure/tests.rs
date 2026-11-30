@@ -231,12 +231,12 @@ fn a_target_added_on_the_screens_is_written_with_its_password() {
     // Saving without the password says it is needed.
     rig.press(KeyCode::Char('s'));
     assert!(
-        rig.screen().contains("password is required"),
+        rig.screen().contains("password ref is required"),
         "{}",
         rig.screen()
     );
 
-    // The password row: a new one, typed twice.
+    // The password ref row: a new one, typed twice.
     rig.keys(&[KeyCode::Up]);
     rig.press(KeyCode::Enter);
     let screen = rig.screen();
@@ -266,7 +266,7 @@ fn a_target_added_on_the_screens_is_written_with_its_password() {
     rig.type_text("2");
     rig.press(KeyCode::Enter);
     let screen = rig.screen();
-    assert!(screen.contains("password          office"), "{screen}");
+    assert!(screen.contains("password ref      office"), "{screen}");
     assert!(!screen.contains("hunter"), "{screen}");
 
     rig.press(KeyCode::Char('s'));
@@ -305,17 +305,17 @@ fn a_target_added_on_the_screens_is_written_with_its_password() {
     assert!(rig.configure.take_written());
 }
 
-/// The password row offers the passwords the file already has, with who uses
+/// The password ref row offers the passwords the file already has, with who uses
 /// them, and choosing one writes only the name.
 #[test]
 fn a_password_another_target_names_is_reused_not_typed() {
     let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
-    // Configure → pi → its password row.
+    // Configure → pi → its password ref row.
     rig.select(INSTANCE_ROWS + 2);
     rig.keys(&[KeyCode::Enter]);
     let screen = rig.screen();
     assert!(screen.contains("work › configure › pi"), "{screen}");
-    assert!(screen.contains("vnc password      pi"), "{screen}");
+    assert!(screen.contains("vnc password ref  pi"), "{screen}");
     // name, host, port, username, password
     rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Down]);
     rig.press(KeyCode::Enter);
@@ -327,7 +327,7 @@ fn a_password_another_target_names_is_reused_not_typed() {
     rig.keys(&[KeyCode::Down, KeyCode::Down]);
     rig.press(KeyCode::Enter);
     assert!(
-        rig.screen().contains("password          shared"),
+        rig.screen().contains("password ref      shared"),
         "{}",
         rig.screen()
     );
@@ -346,7 +346,7 @@ fn a_shared_password_says_who_else_a_change_reaches() {
     rig.select(INSTANCE_ROWS);
     rig.keys(&[KeyCode::Enter]);
     assert!(
-        rig.screen().contains("password          shared"),
+        rig.screen().contains("password ref      shared"),
         "{}",
         rig.screen()
     );
@@ -672,7 +672,7 @@ fn a_change_left_for_another_password_is_dropped() {
     rig.press(KeyCode::Enter);
     rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
     assert!(
-        rig.screen().contains("password          lab"),
+        rig.screen().contains("password ref      lab"),
         "{}",
         rig.screen()
     );

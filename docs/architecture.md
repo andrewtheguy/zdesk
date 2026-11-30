@@ -4027,7 +4027,7 @@ the same way. A target's form starts from its kind (Windows Remote Desktop, the
 Mac's Standard and High Performance modes, wlshare, or any VNC server, each a
 `protocol` and `subtype`) and shows only the keys that kind takes, each checked
 as it is kept with the parse's own reader, and below them, read-only, what the
-browser's picker will offer. Its password row names a `[passwords]` entry,
+browser's picker will offer. Its password ref row names a `[passwords]` entry,
 either one another target already names or a new one typed twice; a new or
 changed value is encrypted under the keychain's master password in the same
 save. `relay` is shown and kept but set only in the file, and `[master]` is
@@ -4397,7 +4397,7 @@ Where the master password comes from is each audience's:
   open was made under another account's: the TUI says so. Its passwords are set
   again by removing `[master]` and emptying each value under `[passwords]`
   (`name = ""`), which keeps every name a target's `password_ref` or
-  `vnc_password_ref` gives, so the file is still read; each target's password row
+  `vnc_password_ref` gives, so the file is still read; each target's password ref row
   then sets a new password, and the first one saved writes a new `[master]`.
 - The keychain comes with the `tui` Cargo feature, since only the
   TUI reads it; a container build, which has neither, links no credential
