@@ -77,26 +77,48 @@ pub fn uat_target(name: &str) -> zdesk::config::TargetConfig {
 /// config. What is left here is the `tag`, so a path that survives a failure says
 /// which test made it, and the `write` helper below.
 #[allow(dead_code)]
-pub struct ScratchDir(tempfile::TempDir);
+pub struct ScratchDir {
+    _root: tempfile::TempDir,
+    path: std::path::PathBuf,
+}
 
 #[allow(dead_code)]
 impl ScratchDir {
     pub fn new(tag: &str) -> Self {
-        Self(
-            tempfile::Builder::new()
-                .prefix(&format!("zdesk-{tag}-"))
-                .tempdir()
-                .unwrap(),
-        )
+        let root = Self::root(tag);
+        Self {
+            path: root.path().to_owned(),
+            _root: root,
+        }
+    }
+
+    /// An instance directory, made inside a directory of its own: a worker locks
+    /// `instances.lock` beside its instance, which then goes with the rest
+    /// rather than being left in the system's temporary directory for every
+    /// account's tests to share. The tag names the instance and the directory
+    /// around it is short, so the worker's socket inside is no longer a path
+    /// than [`Self::new`] would give it, under the Unix socket's limit.
+    pub fn instance(tag: &str) -> Self {
+        let root = tempfile::Builder::new().prefix("zdesk-").tempdir().unwrap();
+        let path = root.path().join(tag);
+        std::fs::create_dir(&path).unwrap();
+        Self { _root: root, path }
+    }
+
+    fn root(tag: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("zdesk-{tag}-"))
+            .tempdir()
+            .unwrap()
     }
 
     pub fn path(&self) -> &Path {
-        self.0.path()
+        &self.path
     }
 
     /// Write `contents` to `name` inside the directory.
     pub fn write(&self, name: &str, contents: &str) -> std::path::PathBuf {
-        let path = self.0.path().join(name);
+        let path = self.path.join(name);
         std::fs::write(&path, contents).unwrap();
         path
     }

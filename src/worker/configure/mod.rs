@@ -1645,7 +1645,7 @@ impl Configure {
             Panel::Rename { from, to, error } => {
                 let mut rows = vec![vec![plain(format!("new name   {to}_"))]];
                 if let Some(error) = error {
-                    rows.push(vec![(format!("✗ {error}"), Some(Color::Red), false)]);
+                    rows.extend(error_rows(error, width));
                 }
                 rows.push(vec![dim("every target naming it is renamed with it")]);
                 boxed(&format!("rename {from}"), rows, width, 2, Color::DarkGrey)
@@ -1899,6 +1899,16 @@ fn boxed(
     out
 }
 
+/// `error` as rows of a panel [`boxed`] at indent 2 on a screen `width` wide,
+/// wrapped to the box rather than cut by it: an error that opens with a long
+/// path would otherwise lose the reason after it.
+fn error_rows(error: &str, width: usize) -> impl Iterator<Item = Vec<Run>> {
+    let inner = width.saturating_sub(2 + 4);
+    wrap(&format!("✗ {error}"), inner)
+        .into_iter()
+        .map(|line| vec![(line, Some(Color::Red), false)])
+}
+
 /// `text` in lines of at most `width` columns, broken at spaces where it can be.
 fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
@@ -1990,7 +2000,7 @@ fn typing_lines(typing: &Typing, width: usize) -> Vec<Vec<Run>> {
         cursor(2)
     ))]);
     if let Some(error) = &typing.error {
-        rows.push(vec![(format!("✗ {error}"), Some(Color::Red), false)]);
+        rows.extend(error_rows(error, width));
     }
     rows.push(vec![dim(format!(
         "kept encrypted in [passwords] as {}, under the master password",

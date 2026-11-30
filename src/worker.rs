@@ -146,35 +146,87 @@ impl Instance {
     /// another gateway's: Windows releases a lock whose holder has just ended
     /// "depending upon available system resources", not at the moment it ends,
     /// and a restart asks the moment the previous gateway has.
+    ///
+    /// It is taken under [`Self::unserved`]'s lock, so a claim never lands on a
+    /// directory while it is being renamed or deleted.
     pub async fn claim(&self) -> anyhow::Result<Claim> {
-        let path = self.dir.join("gateway.lock");
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&path)
-            .with_context(|| format!("cannot open {}", path.display()))?;
+        let (_changes, claim) = self.claimed().await?;
+        Ok(claim)
+    }
+
+    /// The lock under which this instance is claimed, held once no gateway
+    /// serves it, for a change to the directory itself: no gateway can claim it
+    /// until the lock is dropped, and one that claims it after a rename or a
+    /// delete finds no directory at its path.
+    ///
+    /// It is `instances.lock` beside the directory rather than a file in it,
+    /// because Windows renames or deletes no directory with a file open in it,
+    /// and on Unix a lock on a file goes with the file, not its old name.
+    pub async fn unserved(&self) -> anyhow::Result<Changes> {
+        let (changes, _claim) = self.claimed().await?;
+        Ok(changes)
+    }
+
+    /// The instance claimed, under the lock that a change to it holds.
+    async fn claimed(&self) -> anyhow::Result<(Changes, Claim)> {
         let deadline = tokio::time::Instant::now() + CLAIM_PATIENCE;
         loop {
+            // Resolved, so a path through a link takes the lock of the directory it
+            // names. Opened under the lock: a directory renamed or deleted since it
+            // was resolved is no longer there to claim.
+            let dir = std::fs::canonicalize(&self.dir)
+                .with_context(|| format!("cannot resolve {}", self.dir.display()))?;
+            let changes = changes(&dir)?;
+            let path = dir.join("gateway.lock");
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(false)
+                .open(&path)
+                .with_context(|| format!("cannot open {}", path.display()))?;
             match file.try_lock() {
-                Ok(()) => return Ok(Claim { _file: file }),
-                Err(std::fs::TryLockError::WouldBlock)
-                    if tokio::time::Instant::now() < deadline =>
-                {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                }
-                Err(std::fs::TryLockError::WouldBlock) => {
-                    anyhow::bail!(
-                        "{} is already served by another gateway",
-                        self.dir.display()
-                    )
-                }
+                Ok(()) => return Ok((changes, Claim { _file: file })),
+                Err(std::fs::TryLockError::WouldBlock) => {}
                 Err(std::fs::TryLockError::Error(error)) => {
                     return Err(error).with_context(|| format!("cannot lock {}", path.display()));
                 }
             }
+            // Let go while waiting, so a change waits on a claim being asked for
+            // no longer than one try.
+            drop(changes);
+            anyhow::ensure!(
+                tokio::time::Instant::now() < deadline,
+                "{} is already served by another gateway",
+                self.dir.display()
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     }
+}
+
+/// `instances.lock` beside the resolved instance directory `dir`, locked; see
+/// [`Instance::unserved`]. Waited for, since its holders hold it only for one try
+/// at a claim or for one rename or delete.
+fn changes(dir: &Path) -> anyhow::Result<Changes> {
+    let parent = dir
+        .parent()
+        .with_context(|| format!("{} has no parent directory", dir.display()))?;
+    let path = parent.join("instances.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("cannot open {}", path.display()))?;
+    file.lock()
+        .with_context(|| format!("cannot lock {}", path.display()))?;
+    Ok(Changes { _file: file })
+}
+
+/// The lock a rename or delete of an instance directory holds; see
+/// [`Instance::unserved`].
+pub struct Changes {
+    _file: std::fs::File,
 }
 
 /// How long [`Instance::claim`] waits out a lock before calling it held.
