@@ -45,6 +45,20 @@ display's, the clipboard ([Clipboard](architecture.md#clipboard)). The plan is
 for it to carry whether the session's page is attached too, and for the tab to
 say so over its desktop until the page is back.
 
+### A tab's session state named by its gateway
+
+A gateway served under `[server].base_path` names what its pages share in the
+browser by that path, but a tab's own session state is still kept in
+`sessionStorage` under fixed names: its claim (`zdesk.sessionId`), its name for
+itself on a display's socket (`zdesk.displayTab`) and whether it is muted
+(`zdesk.muted`) ([Configuration and testing](architecture.md#configuration-and-testing)).
+One tab taken from one gateway's path to another's on the same origin carries
+them across, and back on the first gateway has given up its claim there: it does
+not resume the session it left, which its claim ends. Nothing is exposed, since
+no gateway honours a claim it did not issue. The plan is to name the three by the
+gateway's base path, as the relay channel and the picker's remembered choices
+are (`gatewayScoped` in `frontend/src/gateway.ts`), and the same at the root.
+
 ### A touchpad's scroll as a gesture on a Mac
 
 A Mac is sent a scroll as a distance on both axes, with no gesture around it
