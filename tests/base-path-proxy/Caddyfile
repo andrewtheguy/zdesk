@@ -1,0 +1,17 @@
+# A site that serves a gateway under a path of its own, as a deployment behind
+# a reverse proxy with [server].base_path does, and answers everything else
+# itself. Read by run.sh, whose environment fills the placeholders.
+{
+	admin off
+	auto_https off
+}
+
+:{$PROXY_PORT} {
+	# `handle`, not `handle_path`: the gateway is given the path as it is.
+	handle {$BASE_PATH}* {
+		reverse_proxy {$GATEWAY}
+	}
+	handle {
+		respond "another site" 200
+	}
+}
