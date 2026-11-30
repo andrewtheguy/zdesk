@@ -425,6 +425,29 @@ fn the_rows_follow_the_kind_and_the_switches() {
     assert!(rig.file().contains("subtype = \"ard\""));
 }
 
+/// wlshare's picker choices run past a line, and are wrapped rather than cut.
+#[cfg(feature = "wlshare")]
+#[test]
+fn the_picker_choices_wrap_to_the_screen() {
+    let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
+    rig.keys(&[
+        KeyCode::Char('a'),
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Down,
+    ]);
+    rig.keys(&[KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("wlshare · protocol = \"vnc\", subtype = \"wlshare\""),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("wlshare's lossless tiles passed"),
+        "{screen}"
+    );
+}
+
 #[test]
 fn the_pipeline_off_holds_one_display() {
     let mut rig = Rig::new(&crate::config::vaulted(TARGETS));

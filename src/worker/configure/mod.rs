@@ -1352,7 +1352,9 @@ impl Configure {
             let offers = offers.strip_prefix("offers ").unwrap_or(&offers);
             body.push(Vec::new());
             body.push(vec![dim("  chosen in the browser's picker, not here:")]);
-            body.push(vec![dim(format!("  {offers}"))]);
+            for line in wrap(offers, width.saturating_sub(4).max(20)) {
+                body.push(vec![dim(format!("  {line}"))]);
+            }
         }
         let (title, second) = match &form.draft {
             Draft::Target(draft) => (
