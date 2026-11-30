@@ -676,8 +676,9 @@ impl Master {
 /// that key again.
 pub(super) fn foreign_master(path: &Path) -> String {
     format!(
-        "{} was encrypted under another account's master password: remove its [master] and \
-         [passwords] and set each target's password again from its form (e)",
+        "{} was encrypted under another account's master password: remove its [master], empty \
+         each value under [passwords] (name = \"\") and set each target's password again from \
+         its form (e)",
         path.display()
     )
 }

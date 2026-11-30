@@ -359,6 +359,38 @@ fn a_shared_password_says_who_else_a_change_reaches() {
     assert!(screen.contains("a new one, for office alone"), "{screen}");
 }
 
+/// A config left by another account's master password, its `[master]` removed and
+/// each named password emptied, is still read, and a password set from a form
+/// starts a new `[master]` for it.
+#[test]
+fn passwords_emptied_without_their_master_are_set_again_from_the_forms() {
+    let _store = crate::keychain::empty_test_store();
+    let text = format!("{TARGETS}\n[passwords]\nshared = \"\"\npi = \"\"\n");
+    let mut rig = Rig::new(&text);
+    rig.select(INSTANCE_ROWS + 2);
+    rig.keys(&[KeyCode::Enter]);
+    // name, host, port, username, password, vnc password
+    for _ in 0..5 {
+        rig.press(KeyCode::Down);
+    }
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("change pi"), "{screen}");
+    rig.keys(&[KeyCode::Down, KeyCode::Enter]);
+    rig.type_text("raspberry");
+    rig.press(KeyCode::Enter);
+    rig.type_text("raspberry");
+    rig.press(KeyCode::Enter);
+    rig.press(KeyCode::Char('s'));
+    assert!(rig.screen().contains("+ [master]"), "{}", rig.screen());
+    rig.press(KeyCode::Enter);
+    let file = rig.file();
+    assert!(file.contains("[master]"), "{file}");
+    assert!(file.contains("pi = \"$ZD;"), "{file}");
+    assert!(file.contains("shared = \"\""), "{file}");
+    crate::worker::check(&file).unwrap();
+}
+
 /// The rows follow the kind and the switches others depend on.
 #[test]
 fn the_rows_follow_the_kind_and_the_switches() {

@@ -4305,8 +4305,11 @@ Where the master password comes from is each audience's:
   its own config and nothing that opens another's, and never reads the keychain
   itself. An instance config has no `[server]` block, so there is no file to
   name, and a config whose `[master]` the keychain's master password does not
-  open was made under another account's: the TUI says so, and its passwords are
-  set again from each target's password row after the two tables are removed.
+  open was made under another account's: the TUI says so. Its passwords are set
+  again by removing `[master]` and emptying each value under `[passwords]`
+  (`name = ""`), which keeps every name a target's `password_ref` or
+  `vnc_password_ref` gives, so the file is still read; each target's password row
+  then sets a new password, and the first one saved writes a new `[master]`.
 - The keychain comes with the `tui` Cargo feature, since only the
   TUI reads it; a container build, which has neither, links no credential
   store.
