@@ -130,19 +130,6 @@ and they hold only `order`. The shared port would move into it as `port`, with
 would apply at the next start, since the master is already listening on the old
 port.
 
-### Interactive configuration in the TUI
-
-Taken up once the configuration's shape has settled. Today `e` hands an instance's
-`zdesk.toml` to `$VISUAL` or `$EDITOR` and checks the file when the editor
-exits, so setting up an instance means knowing its keys. The TUI could instead
-ask for them: add, change and remove a target on its own screens, choosing the
-protocol and subtype from a list and seeing only the keys that choice takes,
-with each value checked as it is entered. It would write the same `zdesk.toml`,
-which the same strict parse still reads. Whether it sits beside the editor or
-replaces it is decided then. While keys are still being renamed and replaced
-release to release, each change would have to be made twice, in the file and in
-the screens.
-
 ### A passkey as the login
 
 It builds on the TUI's PIN login

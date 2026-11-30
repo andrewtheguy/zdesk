@@ -1169,14 +1169,19 @@ where
     D: serde::Deserializer<'de>,
 {
     let written = String::deserialize(deserializer)?;
+    parse_size(&written)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+/// A size as [`TargetConfig::size`] writes it, `"1920x1080"`, read the one way
+/// the file and the TUI's form both read it.
+pub fn parse_size(written: &str) -> anyhow::Result<(u16, u16)> {
     written
         .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        .map(Some)
-        .ok_or_else(|| {
-            serde::de::Error::custom(format!(
-                "size {written:?} is not a width by a height, as in \"1920x1080\""
-            ))
+        .with_context(|| {
+            format!("size {written:?} is not a width by a height, as in \"1920x1080\"")
         })
 }
 
@@ -1898,6 +1903,12 @@ fn logo_media_type(declared: &str) -> anyhow::Result<&'static str> {
 /// Whitespace inside the payload is dropped before decoding, so a blob wrapped at
 /// 76 columns can be pasted straight into a TOML multi-line string the way
 /// `base64` prints it.
+/// Whether `value` is a `[branding].logo` the gateway would serve, checked as
+/// it resolves one, for the TUI's form to say so before the file is written.
+pub fn check_logo(value: &str) -> anyhow::Result<()> {
+    resolve_logo(value).map(|_| ())
+}
+
 fn resolve_logo(value: &str) -> anyhow::Result<Logo> {
     let value = value.trim();
     // A URI scheme is case-insensitive (RFC 3986 §3.1), and reading one spelling
@@ -2038,6 +2049,18 @@ pub struct MeterSection {
     pub max_records: usize,
 }
 
+impl MeterSection {
+    /// The database's path with the gateway's state directory at `state_dir`.
+    pub fn database_in(&self, state_dir: &Path) -> PathBuf {
+        // `join` keeps an absolute path as written.
+        state_dir.join(
+            self.database
+                .as_deref()
+                .unwrap_or(Path::new(METER_DATABASE)),
+        )
+    }
+}
+
 /// A week of one-minute timeframes, for a socket busy all week.
 fn default_meter_max_records() -> usize {
     10_080
@@ -2145,7 +2168,8 @@ impl ConfigFile {
                 config.server.is_none(),
                 "an instance config may not have a [server] block: \
                  the launcher decides where its gateway listens and how it \
-                 authenticates. Only [branding] and [[targets]] belong here"
+                 authenticates. [branding], [meter], [hevc_wasm], [[targets]], [passwords] \
+                 and [master] belong here"
             );
         } else {
             anyhow::ensure!(
@@ -2170,6 +2194,13 @@ impl ConfigFile {
                 "[meter].database is empty — name the SQLite file, or leave the key out for \
                  meter.sqlite3 in the gateway's state directory"
             );
+            if let Some(database) = &meter.database {
+                let text = database.to_string_lossy();
+                anyhow::ensure!(
+                    database.file_name().is_some() && !text.ends_with(std::path::is_separator),
+                    "[meter].database {text:?} names a directory — name the SQLite file in it"
+                );
+            }
             anyhow::ensure!(
                 meter.max_records >= 1,
                 "[meter].max_records must be at least 1"
@@ -2597,6 +2628,12 @@ impl ConfigFile {
     /// ([`crate::hevc_wasm::HevcDecoder::load`]), as `[meter]`'s database is opened
     /// then, so a named archive that is missing, and either one that is not the
     /// pinned release, is a refused start.
+    /// The software HEVC decoder archive a gateway with `data_dir` would load, as
+    /// [`Self::resolve_worker`] places it, for the TUI to say whether it is there.
+    pub fn hevc_archive(&self, data_dir: &Path) -> Option<PathBuf> {
+        Self::resolve_hevc_wasm(self.hevc_wasm.clone(), data_dir)
+    }
+
     fn resolve_hevc_wasm(section: Option<HevcWasmSection>, data_dir: &Path) -> Option<PathBuf> {
         match section {
             // `join` keeps an absolute path as written.
@@ -2612,13 +2649,7 @@ impl ConfigFile {
         section
             .filter(|section| section.enabled)
             .map(|section| MeterConfig {
-                // `join` keeps an absolute path as written.
-                database: state_dir.join(
-                    section
-                        .database
-                        .as_deref()
-                        .unwrap_or(Path::new(METER_DATABASE)),
-                ),
+                database: section.database_in(state_dir),
                 max_records: section.max_records,
             })
     }
@@ -3555,6 +3586,8 @@ mod tests {
             ("database = \"u.sqlite3\"", "enabled"),
             ("enabled = false\ndatabase = \"\"", "[meter].database"),
             ("enabled = true\ndatabase = \"\"", "[meter].database"),
+            ("enabled = true\ndatabase = \".\"", "names a directory"),
+            ("enabled = true\ndatabase = \"meter/\"", "names a directory"),
             (
                 "enabled = true\ndatabase = \"u.sqlite3\"\ninterval_secs = 60",
                 "interval_secs",

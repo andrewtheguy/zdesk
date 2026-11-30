@@ -275,8 +275,8 @@ zdesk tui
 ```
 
 It listens on loopback only, at <http://zdesk.localhost:52380>. Press `n` to
-create an instance, `e` to add a target to its config, `p` to encrypt the
-target's password, `s` to start the instance and `o` to open it in the browser.
+create an instance and add its first target on the screens that open, `e` to
+configure it later, `s` to start it and `o` to open it in the browser.
 [Local instances](https://zdesk.dev/guides/zdesk#local-instances) lists every key. The container
 image has no control plane.
 
