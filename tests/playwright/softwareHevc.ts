@@ -168,7 +168,7 @@ function watchSession(page: Page): Session {
 /// it directly with the page's login.
 async function offered(page: Page): Promise<unknown> {
   const response = await page.request.get(
-    new URL("/api/targets", BASE_URL).toString(),
+    new URL("api/targets", BASE_URL).toString(),
   );
   const targets: { name: string; software: unknown }[] = await response.json();
   return targets.find((target) => target.name === HEVC_TARGET)?.software;
