@@ -474,8 +474,10 @@ fn the_picker_choices_wrap_to_the_screen() {
         screen.contains("wlshare · protocol = \"vnc\", subtype = \"wlshare\""),
         "{screen}"
     );
+    // The last choice comes through whole, wherever the lines break.
+    let words = screen.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        screen.contains("wlshare's lossless tiles passed"),
+        words.contains("wlshare's lossless tiles passed through"),
         "{screen}"
     );
 }
