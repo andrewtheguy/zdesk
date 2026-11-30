@@ -194,12 +194,12 @@ pub(super) const TARGET_FIELDS: &[Spec] = &[
     Spec {
         field: Field::Password,
         keys: &["password_ref"],
-        label: "password",
+        label: "password ref",
     },
     Spec {
         field: Field::VncPassword,
         keys: &["vnc_password_ref"],
-        label: "vnc password",
+        label: "vnc password ref",
     },
     Spec {
         field: Field::VirtualDisplay,
