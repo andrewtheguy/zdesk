@@ -38,8 +38,13 @@ struct Rig {
 impl Rig {
     fn new(text: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let instance = dir.path().join("work");
-        std::fs::create_dir(&instance).unwrap();
+        // As deep as a Windows profile's temporary directory, which an error
+        // that opens with the path has to make room for on every platform.
+        let instance = dir
+            .path()
+            .join("as-long-as-a-windows-profile-temporary-directory")
+            .join("work");
+        std::fs::create_dir_all(&instance).unwrap();
         std::fs::write(instance.join("zdesk.toml"), text).unwrap();
         let configure = Configure::open("work", &instance, "vi".to_owned());
         Self {
@@ -803,7 +808,16 @@ fn a_refused_password_change_keeps_its_panel() {
     rig.type_text("three");
     rig.press(KeyCode::Enter);
     let screen = rig.screen();
-    assert!(screen.contains("another account's"), "{screen}");
+    // The reason comes through whole, wherever the panel's rows break.
+    let words = screen
+        .split_whitespace()
+        .filter(|word| *word != "│")
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        words.contains("was encrypted under another account's master password"),
+        "{screen}"
+    );
     assert!(screen.contains("change pi"), "{screen}");
     assert!(screen.contains("•••••"), "{screen}");
 }
