@@ -27,6 +27,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::RwLock;
 
 use super::access::{Access, LOGIN_COOKIE_PREFIX, MAX_WRONG, PinState, pin_problem};
+use super::configure::{Configure, Outcome};
 use super::{Handshake, transport};
 use crate::config::{Audience, ConfigFile, DEFAULT_BRANDING, DEFAULT_SIZE, Protocol, TargetConfig};
 use crate::vault::{Key, MasterPassword};
@@ -38,7 +39,7 @@ const MAX_REQUEST_HEAD: usize = 64 * 1024;
 pub(super) const MASTER_HOST: &str = "zdesk.localhost";
 /// The binary's version, so the header answers what `--version` would without
 /// leaving the TUI. Every instance is a worker of this same binary.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A first launch's complete instance config: no server block and no pretend
 /// target. The TUI creates this atomically before adding the instance to its list.
@@ -46,14 +47,16 @@ pub const INSTANCE_TEMPLATE: &str = r#"# A zdesk local instance.
 #
 # There is no [server] block. The TUI control plane owns the shared loopback
 # listener, this instance's subdomain, its private endpoint, and its launch
-# token. Only [branding] and [[targets]] belong here.
+# token. [branding], [meter], [hevc_wasm] and [[targets]] belong here, and
+# [passwords] with its [master], which the TUI writes. Press e in the TUI to
+# configure them on its screens, or f there to edit this file.
 
 # [branding]
 # text = "zDesk"
 # logo = "/path/to/logo.png"
 
 # A target names its password; [passwords] keeps it encrypted under the
-# master password in your keychain. Press p in the TUI to add one.
+# master password in your keychain. Set one from a target's password row.
 
 # [[targets]]
 # name = "work"
@@ -274,7 +277,7 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                 &instances,
                 selected,
                 &view,
-                status_line(&instances, selected, &message, notice),
+                &status_line(&instances, selected, &message, notice),
             )?,
             &mut std::io::stdout().lock(),
         )?;
@@ -317,13 +320,68 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                             match supervisor.create(&requested).await {
                                 Ok(index) => {
                                     selected = index;
-                                    view = View::List;
-                                    message = format!("created {requested}; edit its config, then start it");
+                                    let mut configure = Configure::open(
+                                        &requested,
+                                        &supervisor.instances()[index].dir,
+                                        editor(),
+                                    );
+                                    configure.say(format!("created {requested}; add its first target"), false);
+                                    view = View::Configure(Box::new(configure));
                                 }
                                 Err(error) => message = format!("cannot create instance: {error:#}"),
                             }
                         }
                         _ => {}
+                    }
+                    continue;
+                }
+
+                if let View::Configure(configure) = &mut view {
+                    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                        break;
+                    }
+                    let name = configure.instance().to_owned();
+                    let instance = instances.iter().find(|instance| instance.name == name);
+                    let running = instance.is_some_and(|instance| {
+                        matches!(instance.status, InstanceStatus::Running | InstanceStatus::Starting)
+                    });
+                    match configure.key(key, &mut master, running) {
+                        Outcome::Stay => {}
+                        Outcome::Leave(said) => {
+                            if !said.is_empty() {
+                                message = said;
+                                notice = true;
+                            }
+                            view = View::List;
+                        }
+                        Outcome::EditFile => {
+                            let path = configure.path();
+                            let editor = editor();
+                            terminal.hand_to_editor(&editor, &path)?;
+                            let edited = edit_config(&editor, &path).await;
+                            terminal.resume()?;
+                            screen.invalidate();
+                            events = EventStream::new();
+                            configure.edited(edited);
+                        }
+                        Outcome::Restart => {
+                            let restarted = match instance {
+                                Some(instance) => match master.key_for(&instance.config_path()) {
+                                    Ok(key) => supervisor.restart(&name, key.as_ref()).await,
+                                    Err(error) => Err(error),
+                                },
+                                None => Err(anyhow::anyhow!("{name} is no longer listed")),
+                            };
+                            match restarted {
+                                Ok(()) => configure.say(format!("restarted {name}"), false),
+                                Err(error) => configure.say(format!("{name}: {error:#}"), true),
+                            }
+                        }
+                    }
+                    if let View::Configure(configure) = &mut view
+                        && configure.take_written()
+                    {
+                        supervisor.recheck(&name);
                     }
                     continue;
                 }
@@ -512,38 +570,13 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                             };
                         }
                     }
-                    Action::Password => {
+                    Action::Configure => {
                         if let Some(instance) = instances.get(selected) {
-                            let name = instance.name.clone();
-                            terminal.suspend()?;
-                            let set = master.set_password(&name, &instance.config_path());
-                            terminal.resume()?;
-                            screen.invalidate();
-                            events = EventStream::new();
-                            message = match set {
-                                Ok(password) => format!(
-                                    "{name}: [passwords].{password} set; name it in a target's \
-                                     password_ref (vnc_password_ref for a VNC server's own \
-                                     password), then restart {name}"
-                                ),
-                                Err(error) => format!("{name}: {error:#}"),
-                            };
-                        }
-                    }
-                    Action::Edit => {
-                        if let Some(instance) = instances.get(selected) {
-                            let name = instance.name.clone();
-                            let path = instance.config_path();
-                            let editor = editor();
-                            terminal.hand_to_editor(&editor, &path)?;
-                            let edited = edit_config(&editor, &path).await;
-                            terminal.resume()?;
-                            screen.invalidate();
-                            events = EventStream::new();
-                            message = match edited.and_then(|()| validate_config(&path)) {
-                                Ok(()) => format!("{name} config is valid; restart it to apply changes"),
-                                Err(error) => format!("{name} config: {error:#}"),
-                            };
+                            view = View::Configure(Box::new(Configure::open(
+                                &instance.name,
+                                &instance.dir,
+                                editor(),
+                            )));
                         }
                     }
                 }
@@ -570,12 +603,12 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
 /// asks then rather than at the first start of an instance; a read that failed
 /// is tried again by the next thing that needs it.
 #[derive(Default)]
-struct Master(Option<MasterPassword>);
+pub(super) struct Master(Option<MasterPassword>);
 
 impl Master {
     /// The keychain's master password, generated and kept there when it keeps
     /// none. A keychain that would not answer is the error, so the TUI says so.
-    fn get(&mut self) -> anyhow::Result<&MasterPassword> {
+    pub(super) fn get(&mut self) -> anyhow::Result<&MasterPassword> {
         if self.0.is_none() {
             let _one_at_a_time = Self::lock()?;
             let master = match crate::keychain::load().context("cannot read the master password")? {
@@ -636,52 +669,15 @@ impl Master {
             .map(Some)
             .with_context(|| foreign_master(path))
     }
-
-    /// Ask for a password's name and the password, on a terminal already
-    /// suspended, and encrypt it into the config at `path` — giving the config its
-    /// `[master]` block first when it has none. Returns the name.
-    fn set_password(&mut self, instance: &str, path: &Path) -> anyhow::Result<String> {
-        print!(
-            "Password name in {instance} (what a target's password_ref or vnc_password_ref says): "
-        );
-        std::io::stdout().flush()?;
-        let mut name = String::new();
-        std::io::stdin()
-            .read_line(&mut name)
-            .context("cannot read the name")?;
-        let name = name.trim().to_owned();
-        crate::vault::valid_name(&name)?;
-
-        let master = self.get()?.clone();
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
-        let has_master = text
-            .parse::<toml::Table>()
-            .with_context(|| format!("{} is not valid TOML", path.display()))?
-            .contains_key("master");
-        if has_master {
-            Key::derive(&master, &crate::vault::master_of(path)?)
-                .with_context(|| foreign_master(path))?;
-        } else {
-            crate::vault::init_file(path, &master)?;
-        }
-        let password = rpassword::prompt_password(format!("Password for {name}: "))
-            .context("cannot read the password")?;
-        let confirm = rpassword::prompt_password(format!("Confirm password for {name}: "))
-            .context("cannot read the password")?;
-        anyhow::ensure!(password == confirm, "the passwords do not match");
-        crate::vault::set_file(path, &name, &password, &master)?;
-        Ok(name)
-    }
 }
 
 /// What a config whose `[master]` the keychain's master password does not open
 /// is told: it was made under another account's, and nothing here can derive
 /// that key again.
-fn foreign_master(path: &Path) -> String {
+pub(super) fn foreign_master(path: &Path) -> String {
     format!(
         "{} was encrypted under another account's master password: remove its [master] and \
-         [passwords] and press p to set each password again",
+         [passwords] and set each target's password again from its form (e)",
         path.display()
     )
 }
@@ -823,6 +819,11 @@ fn browser_command(url: &str) -> Command {
     let mut command = Command::new("cmd.exe");
     command.raw_arg(format!("/d /c start \"\" \"{url}\""));
     command
+}
+
+/// Whether the worker's strict check refuses the config in instance `dir`.
+fn refused(dir: &Path) -> bool {
+    validate_config(&super::Instance::new(dir).config_path()).is_err()
 }
 
 fn validate_config(path: &Path) -> anyhow::Result<()> {
@@ -1032,6 +1033,8 @@ enum View {
         lines: Vec<String>,
         offset: usize,
     },
+    /// The selected instance's configure screens.
+    Configure(Box<Configure>),
 }
 
 /// What a key does on the instance list.
@@ -1044,8 +1047,7 @@ enum Action {
     Stop,
     Restart,
     Open,
-    Edit,
-    Password,
+    Configure,
     New,
     StartAll,
     Rescan,
@@ -1157,20 +1159,12 @@ const BINDINGS: &[Binding] = &[
         bar: Some(2),
     },
     Binding {
-        action: Action::Edit,
+        action: Action::Configure,
         codes: &[KeyCode::Char('e')],
-        label: "edit",
-        about: "edit its zdesk.toml in $VISUAL or $EDITOR",
+        label: "configure",
+        about: "configure its targets, passwords and settings; f there edits zdesk.toml in $VISUAL or $EDITOR",
         group: Group::Selected,
         bar: Some(2),
-    },
-    Binding {
-        action: Action::Password,
-        codes: &[KeyCode::Char('p')],
-        label: "password",
-        about: "encrypt a password into its [passwords]",
-        group: Group::Selected,
-        bar: Some(3),
     },
     Binding {
         action: Action::New,
@@ -1450,17 +1444,15 @@ const LIST_BOTTOM: u16 = 4;
 /// The line above the key bar: the selected instance's detail, saying how it
 /// ended, unless `message` is a `notice` answering the last key, or there is no
 /// detail.
-fn status_line<'a>(
-    instances: &'a [InstanceInfo],
-    selected: usize,
-    message: &'a str,
-    notice: bool,
-) -> &'a str {
-    instances
-        .get(selected)
-        .and_then(|instance| instance.detail.as_deref())
-        .filter(|_| !notice)
-        .unwrap_or(message)
+fn status_line(instances: &[InstanceInfo], selected: usize, message: &str, notice: bool) -> String {
+    let instance = instances.get(selected).filter(|_| !notice);
+    if let Some(detail) = instance.and_then(|instance| instance.detail.as_deref()) {
+        return detail.to_owned();
+    }
+    match instance.filter(|instance| instance.refused()) {
+        Some(instance) => format!("{}: its zdesk.toml is refused; e shows why", instance.name),
+        None => message.to_owned(),
+    }
 }
 
 fn render(
@@ -1483,6 +1475,17 @@ fn render(
     } = view
     {
         render_page(&mut frame, width, height, title, lines, *offset)?;
+        return Ok(frame);
+    }
+    if let View::Configure(configure) = view {
+        let running = instances.iter().any(|instance| {
+            instance.name == configure.instance()
+                && matches!(
+                    instance.status,
+                    InstanceStatus::Running | InstanceStatus::Starting
+                )
+        });
+        configure.render(&mut frame, width, height, running)?;
         return Ok(frame);
     }
     line(
@@ -1526,19 +1529,25 @@ fn render(
         .enumerate()
     {
         let marker = if index == selected { '›' } else { ' ' };
-        let text = format!(
-            "{marker} {:<20} {:<10} {}",
-            instance.name,
-            instance.status.label(),
-            instance_url(&instance.name, port)
-        );
-        line(
+        let chosen = index == selected;
+        let color = chosen.then_some(Color::Yellow);
+        let name = format!("{marker} {:<20} ", instance.name);
+        let (state, state_color) = if instance.refused() {
+            ("invalid", Some(Color::Red))
+        } else {
+            (instance.status.label(), color)
+        };
+        let state = format!("{state:<10} ");
+        let url = instance_url(&instance.name, port);
+        spans(
             &mut frame,
             LIST_TOP + row as u16,
             width,
-            &text,
-            (index == selected).then_some(Color::Yellow),
-            index == selected,
+            &[
+                (&name, color, chosen),
+                (&state, state_color, chosen),
+                (&url, color, chosen),
+            ],
         )?;
     }
     if instances.is_empty() {
@@ -1670,7 +1679,7 @@ fn panel(
 
 /// Keys and what they do, the key bold and its word dim. A pair that would not
 /// fit whole is left off rather than cut through.
-fn key_bar(
+pub(super) fn key_bar(
     frame: &mut Vec<u8>,
     row: u16,
     width: u16,
@@ -1822,7 +1831,7 @@ fn describe_size(target: &TargetConfig) -> String {
 
 /// What whoever starts a session on this target chooses at the picker, which is
 /// its type's to offer and not a key of the file.
-fn describe_offers(target: &TargetConfig) -> String {
+pub(super) fn describe_offers(target: &TargetConfig) -> String {
     let offers = target.offers();
     let mut choices = Vec::new();
     if offers.resize {
@@ -1883,7 +1892,7 @@ fn spec(label: &str, value: &str) -> String {
     format!("  {label:<10} {value}")
 }
 
-fn line(
+pub(super) fn line(
     stdout: &mut impl Write,
     row: u16,
     width: u16,
@@ -1896,7 +1905,7 @@ fn line(
 
 /// One row of runs, each in its own colour and weight, clipped to `width` as a
 /// whole.
-fn spans(
+pub(super) fn spans(
     stdout: &mut impl Write,
     row: u16,
     width: u16,
@@ -1958,9 +1967,22 @@ pub struct InstanceInfo {
     /// from — see [`super::Instance`] for the ones the gateway itself uses.
     pub dir: PathBuf,
     pub detail: Option<String>,
+    /// Whether the worker's strict check refuses its `zdesk.toml`, as of the last
+    /// scan or change made through the TUI.
+    pub invalid: bool,
 }
 
 impl InstanceInfo {
+    /// Whether the list says `invalid`: a refused config on an instance not
+    /// running, since a running one runs the config it started with.
+    fn refused(&self) -> bool {
+        self.invalid
+            && !matches!(
+                self.status,
+                InstanceStatus::Running | InstanceStatus::Starting
+            )
+    }
+
     /// The one file a user edits.
     pub fn config_path(&self) -> PathBuf {
         super::Instance::new(&self.dir).config_path()
@@ -1987,6 +2009,7 @@ struct ManagedInstance {
     name: String,
     dir: PathBuf,
     state: InstanceState,
+    invalid: bool,
 }
 
 struct RunningGateway {
@@ -2044,6 +2067,7 @@ impl Supervisor {
                     status,
                     dir: instance.dir.clone(),
                     detail,
+                    invalid: instance.invalid,
                 }
             })
             .collect()
@@ -2071,7 +2095,8 @@ impl Supervisor {
             .map(|instance| (instance.name.clone(), instance))
             .collect();
         for name in names {
-            if let Some(instance) = previous.remove(&name) {
+            if let Some(mut instance) = previous.remove(&name) {
+                instance.invalid = refused(&instance.dir);
                 self.instances.push(instance);
             } else {
                 let dir = self.root.join(&name);
@@ -2081,6 +2106,7 @@ impl Supervisor {
                 bootstrap_config(&dir)?;
                 self.instances.push(ManagedInstance {
                     name,
+                    invalid: refused(&dir),
                     dir,
                     state: InstanceState::Stopped,
                 });
@@ -2097,6 +2123,17 @@ impl Supervisor {
             }));
         self.arrange().await;
         Ok(())
+    }
+
+    /// Check `name`'s config again, after the TUI changed or edited it.
+    pub fn recheck(&mut self, name: &str) {
+        if let Some(instance) = self
+            .instances
+            .iter_mut()
+            .find(|instance| instance.name == name)
+        {
+            instance.invalid = refused(&instance.dir);
+        }
     }
 
     /// Read the settings file again and list the instances by its order. Settings
@@ -2579,7 +2616,7 @@ fn bootstrap_file(path: &Path, contents: &str) -> anyhow::Result<()> {
 /// over it, so a reader never sees half of either. A file already there is
 /// somebody's, so a link is followed to the file it names, which is the one
 /// replaced, and the replacement keeps its permissions.
-fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
+pub(super) fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
     let (path, permissions) = match std::fs::canonicalize(path) {
         Ok(target) => {
             let permissions = std::fs::metadata(&target)
@@ -3371,7 +3408,6 @@ mod tests {
         assert_eq!(list_bar(u16::MAX).len(), every.len());
         for action in [
             Action::Restart,
-            Action::Password,
             Action::StartAll,
             Action::Rescan,
             Action::MoveUp,
@@ -3420,6 +3456,7 @@ mod tests {
             status: InstanceStatus::Running,
             dir: PathBuf::from("/instances/work"),
             detail: None,
+            invalid: false,
         }];
         let pin = PinState::Open {
             digits: "123456".to_owned(),
@@ -3475,6 +3512,26 @@ mod tests {
             status_line(&instances, 0, "started work", false),
             "started work"
         );
+
+        // A refused config shows on a stopped instance, never on a running one,
+        // which runs the config it started with.
+        let refused = [InstanceInfo {
+            status: InstanceStatus::Stopped,
+            invalid: true,
+            ..instances[0].clone()
+        }];
+        let frame = render((80, 24), &options, &pin, &refused, 0, &View::List, "").unwrap();
+        assert!(String::from_utf8(frame).unwrap().contains("invalid"));
+        assert_eq!(
+            status_line(&refused, 0, "", false),
+            "work: its zdesk.toml is refused; e shows why"
+        );
+        let running = [InstanceInfo {
+            invalid: true,
+            ..instances[0].clone()
+        }];
+        let frame = render((80, 24), &options, &pin, &running, 0, &View::List, "").unwrap();
+        assert!(!String::from_utf8(frame).unwrap().contains("invalid"));
 
         // Too narrow for the keys page and quitting together, the screen still
         // names quitting.
@@ -3551,6 +3608,7 @@ mod tests {
             status: InstanceStatus::Running,
             dir,
             detail: None,
+            invalid: false,
         };
         std::fs::write(
             instance.config_path(),

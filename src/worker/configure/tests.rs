@@ -1,0 +1,580 @@
+//! The configure screens, driven key by key and read off the frame they draw.
+
+use crossterm::event::{KeyCode, KeyEvent};
+
+use super::*;
+use crate::config::ConfigFile;
+
+const TARGETS: &str = "\
+# my machines
+[[targets]]
+name = \"office\"
+protocol = \"rdp\"
+host = \"192.168.1.20\"
+username = \"andrew\"
+password_ref = \"shared\"
+
+[[targets]]
+name = \"mac\"
+protocol = \"vnc\"
+subtype = \"ard\"
+host = \"192.168.1.30\"
+username = \"andrew\"
+password_ref = \"shared\"
+
+[[targets]]
+name = \"pi\"
+protocol = \"vnc\"
+host = \"192.168.1.40\"
+vnc_password_ref = \"pi\"
+";
+
+struct Rig {
+    _dir: tempfile::TempDir,
+    configure: Configure,
+    master: Master,
+}
+
+impl Rig {
+    fn new(text: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path().join("work");
+        std::fs::create_dir(&instance).unwrap();
+        std::fs::write(instance.join("zdesk.toml"), text).unwrap();
+        let configure = Configure::open("work", &instance, "vi".to_owned());
+        Self {
+            _dir: dir,
+            configure,
+            master: Master::default(),
+        }
+    }
+
+    /// Select row `row` of Configure, which opens on its first target.
+    fn select(&mut self, row: usize) {
+        for _ in 0..INSTANCE_ROWS + 8 {
+            self.press(KeyCode::Up);
+        }
+        for _ in 0..row {
+            self.press(KeyCode::Down);
+        }
+    }
+
+    fn press(&mut self, code: KeyCode) -> Outcome {
+        self.configure
+            .key(KeyEvent::from(code), &mut self.master, false)
+    }
+
+    fn keys(&mut self, codes: &[KeyCode]) {
+        for code in codes {
+            assert_eq!(self.press(*code), Outcome::Stay, "{code:?}");
+        }
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for character in text.chars() {
+            self.press(KeyCode::Char(character));
+        }
+    }
+
+    /// Enter on the focused text row, `text`, and Enter to keep it.
+    fn fill(&mut self, text: &str) {
+        self.press(KeyCode::Enter);
+        self.type_text(text);
+        self.press(KeyCode::Enter);
+    }
+
+    fn file(&self) -> String {
+        std::fs::read_to_string(self.configure.path()).unwrap()
+    }
+
+    /// The frame at 80 by 24, one line per row, colours and cursor moves dropped.
+    fn screen(&self) -> String {
+        let mut frame = Vec::new();
+        self.configure.render(&mut frame, 80, 24, false).unwrap();
+        let text = String::from_utf8(frame).unwrap();
+        let mut out = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(character) = chars.next() {
+            if character != '\x1b' {
+                out.push(character);
+                continue;
+            }
+            chars.next();
+            let mut command = String::new();
+            for next in chars.by_ref() {
+                command.push(next);
+                if next.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            if command.ends_with('H') {
+                out.push('\n');
+            }
+        }
+        for line in out.lines() {
+            assert!(
+                line.chars().count() <= 80,
+                "{line:?} is wider than 80 columns"
+            );
+        }
+        out
+    }
+}
+
+fn rdp_rows() -> usize {
+    // kind, name, host, port, username, domain, password, size, egfx, displays
+    10
+}
+
+#[test]
+fn a_refused_file_says_why_and_hands_it_to_the_editor() {
+    let mut rig = Rig::new("[[targets]]\nname = \"pi\"\nprotocol = \"vcn\"\nhost = \"h\"\n");
+    let screen = rig.screen();
+    assert!(screen.contains("┌ invalid config"), "{screen}");
+    assert!(screen.contains("unknown variant `vcn`"), "{screen}");
+    assert!(screen.contains("Press Enter to edit it in vi."), "{screen}");
+    assert_eq!(rig.press(KeyCode::Enter), Outcome::EditFile);
+
+    // Still broken after the editor: the same screen, the new error.
+    std::fs::write(rig.configure.path(), "[[targets]]\nname = \"pi\"\n").unwrap();
+    rig.configure.edited(Ok(()));
+    let screen = rig.screen();
+    assert!(screen.contains("work config is still refused"), "{screen}");
+    assert!(screen.contains("missing field"), "{screen}");
+
+    // Fixed: Configure, saying so.
+    std::fs::write(rig.configure.path(), crate::config::vaulted(TARGETS)).unwrap();
+    rig.configure.edited(Ok(()));
+    let screen = rig.screen();
+    assert!(screen.contains("work config is valid"), "{screen}");
+    assert!(
+        screen.contains("Windows Remote Desktop           192.168.1.20:3389"),
+        "{screen}"
+    );
+    assert!(rig.configure.take_written());
+    assert_eq!(rig.press(KeyCode::Esc), Outcome::Leave(String::new()));
+}
+
+#[test]
+fn configure_lists_every_section_and_the_targets() {
+    let rig = Rig::new(&crate::config::vaulted(TARGETS));
+    let screen = rig.screen();
+    for row in [
+        "branding          zDesk",
+        "throughput meter  off",
+        "HEVC decoder      the release archive",
+        "passwords         2",
+        "office           Windows Remote Desktop",
+        "mac              Mac Screen Sharing · Standard",
+        "pi               VNC server",
+        "+ add a target",
+    ] {
+        assert!(screen.contains(row), "{row}: {screen}");
+    }
+    assert!(!screen.contains("$ZD"), "{screen}");
+}
+
+/// A new target is asked for kind first, then only the rows its kind takes, and
+/// the password typed for it is written encrypted in the same save.
+#[test]
+fn a_target_added_on_the_screens_is_written_with_its_password() {
+    let _store = crate::keychain::empty_test_store();
+    let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
+    rig.keys(&[KeyCode::Char('a')]);
+    let screen = rig.screen();
+    assert!(screen.contains("What is it?"), "{screen}");
+    assert!(
+        screen.contains("› Windows Remote Desktop           rdp"),
+        "{screen}"
+    );
+    assert!(screen.contains("┌ Windows Remote Desktop"), "{screen}");
+
+    rig.keys(&[KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("Windows Remote Desktop · protocol = \"rdp\""),
+        "{screen}"
+    );
+    assert!(screen.contains("graphics pipeline on"), "{screen}");
+    assert!(!screen.contains("vnc password"), "{screen}");
+    assert!(
+        screen.contains("chosen in the browser's picker, not here:"),
+        "{screen}"
+    );
+
+    // name, host, then the size row refusing a value the parse would.
+    rig.fill("office");
+    rig.press(KeyCode::Down);
+    rig.fill("office.lan");
+    rig.keys(&[KeyCode::Down, KeyCode::Down]);
+    rig.fill("andrew");
+    rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
+    rig.press(KeyCode::Enter);
+    rig.type_text("2560×1440");
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("✗ size \"2560×1440\" is not a width by a height"),
+        "{screen}"
+    );
+    for _ in 0.."2560×1440".chars().count() {
+        rig.press(KeyCode::Backspace);
+    }
+    rig.type_text("2560x1440");
+    rig.press(KeyCode::Enter);
+
+    // Saving without the password says it is needed.
+    rig.press(KeyCode::Char('s'));
+    assert!(
+        rig.screen().contains("password is required"),
+        "{}",
+        rig.screen()
+    );
+
+    // The password row: a new one, typed twice.
+    rig.keys(&[KeyCode::Up]);
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("› a new one"), "{screen}");
+    rig.press(KeyCode::Enter);
+    rig.configure.key(
+        KeyEvent::new(KeyCode::Char('u'), crossterm::event::KeyModifiers::CONTROL),
+        &mut rig.master,
+        false,
+    );
+    let screen = rig.screen();
+    assert!(
+        screen.contains("kept as    office_"),
+        "Ctrl+U types nothing: {screen}"
+    );
+    rig.press(KeyCode::Enter);
+    rig.type_text("hunter2");
+    rig.press(KeyCode::Enter);
+    rig.type_text("hunter3");
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.screen().contains("the two do not match"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Backspace);
+    rig.type_text("2");
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("password          office"), "{screen}");
+    assert!(!screen.contains("hunter"), "{screen}");
+
+    rig.press(KeyCode::Char('s'));
+    let screen = rig.screen();
+    assert!(
+        screen.contains("work › configure › new target office"),
+        "{screen}"
+    );
+    assert!(screen.contains("+ name = \"office\""), "{screen}");
+    assert!(screen.contains("+ size = \"2560x1440\""), "{screen}");
+    assert!(screen.contains("✓ zDesk reads the result"), "{screen}");
+    assert!(
+        !screen.contains("port"),
+        "a default is not written: {screen}"
+    );
+    // The first password gives the file its [master]; scrolled down, the
+    // password's line, its value hidden.
+    rig.keys(&[KeyCode::Down; 6]);
+    let screen = rig.screen();
+    assert!(screen.contains("+ [master]"), "{screen}");
+    assert!(screen.contains("+ office = \"…\""), "{screen}");
+
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("saved office"), "{screen}");
+    assert!(screen.contains("› office"), "{screen}");
+    let file = rig.file();
+    assert!(file.starts_with("# A zdesk local instance."), "{file}");
+    assert!(!file.contains("hunter"), "{file}");
+    let parsed = ConfigFile::parse_with(&file, crate::config::Audience::Worker).unwrap();
+    let key = parsed.key(rig.master.get().unwrap()).unwrap();
+    assert_eq!(
+        key.decrypt("office", &parsed.passwords["office"]).unwrap(),
+        "hunter2"
+    );
+    assert!(rig.configure.take_written());
+}
+
+/// The password row offers the passwords the file already has, with who uses
+/// them, and choosing one writes only the name.
+#[test]
+fn a_password_another_target_names_is_reused_not_typed() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    // Configure → pi → its password row.
+    rig.select(INSTANCE_ROWS + 2);
+    rig.keys(&[KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(screen.contains("work › configure › pi"), "{screen}");
+    assert!(screen.contains("vnc password      pi"), "{screen}");
+    // name, host, port, username, password
+    rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Down]);
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("shared           used by office, mac"),
+        "{screen}"
+    );
+    rig.keys(&[KeyCode::Down, KeyCode::Down]);
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.screen().contains("password          shared"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Char('s'));
+    let screen = rig.screen();
+    assert!(screen.contains("+ password_ref = \"shared\""), "{screen}");
+    assert!(
+        !screen.contains("[passwords]"),
+        "nothing typed, nothing encrypted: {screen}"
+    );
+}
+
+#[test]
+fn a_shared_password_says_who_else_a_change_reaches() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS);
+    rig.keys(&[KeyCode::Enter]);
+    assert!(
+        rig.screen().contains("password          shared"),
+        "{}",
+        rig.screen()
+    );
+    assert!(rig.screen().contains("also mac"), "{}", rig.screen());
+    for _ in 0..5 {
+        rig.press(KeyCode::Down);
+    }
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("› keep shared"), "{screen}");
+    assert!(
+        screen.contains("change shared, for all 2 targets"),
+        "{screen}"
+    );
+    assert!(screen.contains("a new one, for office alone"), "{screen}");
+}
+
+/// The rows follow the kind and the switches others depend on.
+#[test]
+fn the_rows_follow_the_kind_and_the_switches() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS + 1);
+    rig.keys(&[KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("Mac Screen Sharing · Standard · protocol = \"vnc\", subtype = \"ard\""),
+        "{screen}"
+    );
+    assert!(!screen.contains("  size "), "{screen}");
+    assert!(
+        screen.contains("one screen at a time") || screen.contains("passed through"),
+        "{screen}"
+    );
+    // name, host, port, username, password, virtual display
+    for _ in 0..5 {
+        rig.press(KeyCode::Down);
+    }
+    rig.press(KeyCode::Char(' '));
+    let screen = rig.screen();
+    assert!(screen.contains("virtual display   on"), "{screen}");
+    assert!(screen.contains("  size              1440x900"), "{screen}");
+    assert!(
+        screen.contains("resize"),
+        "the picker now offers a size: {screen}"
+    );
+
+    // Kind changed to Windows: its rows, its heading.
+    rig.keys(&[KeyCode::Up; 6]);
+    rig.keys(&[KeyCode::Enter]);
+    assert!(
+        rig.screen().contains("the form keeps what it can"),
+        "{}",
+        rig.screen()
+    );
+    rig.keys(&[KeyCode::Up, KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("Windows Remote Desktop · protocol = \"rdp\""),
+        "{screen}"
+    );
+    assert!(screen.contains("domain"), "{screen}");
+    assert!(!screen.contains("virtual display "), "{screen}");
+    rig.press(KeyCode::Char('s'));
+    let screen = rig.screen();
+    assert!(screen.contains("- subtype = \"ard\""), "{screen}");
+    assert!(
+        screen.contains("+ protocol = \"rdp\"") || screen.contains("- protocol = \"vnc\""),
+        "{screen}"
+    );
+
+    // Back, then away with unsaved changes: asked first.
+    rig.press(KeyCode::Esc);
+    rig.press(KeyCode::Esc);
+    assert!(
+        rig.screen().contains("discard the changes to mac?"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Char('y'));
+    assert!(rig.screen().contains("› mac"), "{}", rig.screen());
+    assert!(rig.file().contains("subtype = \"ard\""));
+}
+
+#[test]
+fn the_pipeline_off_holds_one_display() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS);
+    rig.keys(&[KeyCode::Enter]);
+    rig.keys(&[KeyCode::Down; 9]);
+    rig.press(KeyCode::Right);
+    assert!(
+        rig.screen().contains("virtual displays  2"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Up);
+    rig.press(KeyCode::Char(' '));
+    let screen = rig.screen();
+    assert!(screen.contains("graphics pipeline off"), "{screen}");
+    assert!(screen.contains("virtual displays  1"), "{screen}");
+    assert!(screen.contains("needs the pipeline"), "{screen}");
+    assert_eq!(rdp_rows(), 10);
+}
+
+/// A file saved elsewhere while the review was open is not written over.
+#[test]
+fn a_file_changed_on_disk_is_not_written_over() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(0);
+    rig.keys(&[KeyCode::Enter]);
+    rig.fill("Home");
+    rig.press(KeyCode::Char('s'));
+    assert!(
+        rig.screen().contains("+ text = \"Home\""),
+        "{}",
+        rig.screen()
+    );
+    let by_hand = format!("{}\n# by hand\n", rig.file());
+    std::fs::write(rig.configure.path(), &by_hand).unwrap();
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("changed on disk since it was opened; nothing was written"),
+        "{screen}"
+    );
+    assert!(screen.contains("R reload, losing these edits"), "{screen}");
+    assert_eq!(rig.file(), by_hand);
+    rig.press(KeyCode::Char('R'));
+    assert!(
+        rig.screen().contains("branding          zDesk"),
+        "{}",
+        rig.screen()
+    );
+}
+
+#[test]
+fn targets_move_at_once_and_delete_through_the_review() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS + 1);
+    rig.press(KeyCode::Char('K'));
+    let screen = rig.screen();
+    assert!(screen.contains("moved mac"), "{screen}");
+    assert!(screen.contains("› mac"), "{screen}");
+    let file = rig.file();
+    assert!(
+        file.find("name = \"mac\"") < file.find("name = \"office\""),
+        "{file}"
+    );
+
+    rig.keys(&[KeyCode::Down, KeyCode::Down]);
+    rig.press(KeyCode::Char('D'));
+    let screen = rig.screen();
+    assert!(screen.contains("› delete pi"), "{screen}");
+    assert!(screen.contains("- name = \"pi\""), "{screen}");
+    assert!(
+        screen.contains("- pi = \"…\""),
+        "its unused password goes too: {screen}"
+    );
+    rig.press(KeyCode::Enter);
+    assert!(rig.screen().contains("deleted pi"), "{}", rig.screen());
+    assert!(!rig.file().contains("pi"));
+}
+
+#[test]
+fn a_password_in_use_is_not_deleted_and_a_rename_follows_it() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(PASSWORDS_ROW);
+    rig.keys(&[KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("pi               pi (vnc password)"),
+        "{screen}"
+    );
+    assert!(screen.contains("shared           office, mac"), "{screen}");
+    rig.press(KeyCode::Down);
+    rig.press(KeyCode::Char('D'));
+    assert!(
+        rig.screen()
+            .contains("shared is used by office, mac; give them another password first"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Char('n'));
+    rig.type_text("account");
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("+ password_ref = \"account\""), "{screen}");
+    rig.press(KeyCode::Enter);
+    assert_eq!(rig.file().matches("password_ref = \"account\"").count(), 2);
+}
+
+#[test]
+fn the_instance_sections_save_through_their_forms() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(1);
+    rig.keys(&[KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("work › configure › throughput meter"),
+        "{screen}"
+    );
+    assert!(screen.contains("recording         off"), "{screen}");
+    rig.press(KeyCode::Char(' '));
+    rig.keys(&[KeyCode::Down, KeyCode::Down]);
+    rig.press(KeyCode::Enter);
+    rig.type_text("0");
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.screen().contains("✗ at least one record"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Esc);
+    rig.press(KeyCode::Char('s'));
+    assert!(
+        rig.screen().contains("+ enabled = true"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.file().contains("[meter]\nenabled = true\n"),
+        "{}",
+        rig.file()
+    );
+    assert!(
+        rig.screen().contains("throughput meter  on"),
+        "{}",
+        rig.screen()
+    );
+
+    rig.keys(&[KeyCode::Down, KeyCode::Enter, KeyCode::Enter]);
+    rig.type_text("missing.tar.gz");
+    rig.press(KeyCode::Enter);
+    assert!(rig.screen().contains("✗ no file at"), "{}", rig.screen());
+}

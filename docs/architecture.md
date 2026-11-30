@@ -3953,9 +3953,31 @@ instance per immediate subdirectory, creates and edits its serverless
 `zdesk.toml`, and starts, stops or
 restarts each gateway from its own list. `zdesk.localhost:<port>` is a landing
 page; `<instance>.zdesk.localhost:<port>` is that instance's browser origin.
-`e` hands the selected instance's `zdesk.toml` to `$VISUAL` or `$EDITOR` and
-checks it when the editor exits; the change applies at the instance's next
-start. The TUI's own settings are `tui.toml` in the instances directory, a file
+`e` opens the selected instance's configure screens, which read its
+`zdesk.toml` with the worker's own strict check (`worker::check`). A file the
+check refuses opens a screen that shows the refusal and hands the file to
+`$VISUAL` or `$EDITOR`, and reads it again when the editor exits; nothing on the
+screens repairs a file, since nothing there knows what a broken one meant. A
+file the check accepts is one list of `[branding]`, `[meter]`, `[hevc_wasm]`,
+`[passwords]` and the targets, each with a form, and `f` hands it to the editor
+the same way. A target's form starts from its kind (Windows Remote Desktop, the
+Mac's Standard and High Performance modes, wlshare, or any VNC server, each a
+`protocol` and `subtype`) and shows only the keys that kind takes, each checked
+as it is kept with the parse's own reader, and below them, read-only, what the
+browser's picker will offer. Its password row names a `[passwords]` entry,
+either one another target already names or a new one typed twice; a new or
+changed value is encrypted under the keychain's master password in the same
+save. `relay` is shown and kept but set only in the file, and `[master]` is
+written once, by the vault, with the first password.
+
+A save is a `toml_edit` change to the document as read, so only the keys it
+touches change and comments stay. The result has to pass the strict check, is
+shown as the lines it changes before it is written, and is not written over a
+file saved elsewhere since it was read. It applies at the instance's next start,
+and `r` on the screens restarts a running instance onto it. The list says
+`invalid` for a stopped instance whose config the check refuses. One table,
+`src/worker/configure/fields.rs`, names every row, and its test fails when a key
+the parse reads is neither a row nor named as left to the file. The TUI's own settings are `tui.toml` in the instances directory, a file
 and so never an instance. `E` opens it the same way, first writing it from a
 commented template when it is missing, and applies it when the editor exits.
 It is parsed strictly, an unknown key refused, and holds one setting: `order`
@@ -4284,7 +4306,7 @@ Where the master password comes from is each audience's:
   itself. An instance config has no `[server]` block, so there is no file to
   name, and a config whose `[master]` the keychain's master password does not
   open was made under another account's: the TUI says so, and its passwords are
-  set again with `p` after the two tables are removed.
+  set again from each target's password row after the two tables are removed.
 - The keychain comes with the `tui` Cargo feature, since only the
   TUI reads it; a container build, which has neither, links no credential
   store.
@@ -4303,8 +4325,8 @@ over, so an interrupted run leaves the old one whole. `show` only reads the file
 printing a block under the master password already there. Writing it is
 what the shell would otherwise do with `stty -echo` and a `umask`, which a
 Windows install has no equivalent of. A local instance's config belongs to the TUI,
-whose `p` writes both tables into it through `toml_edit`, keeping its comments,
-and replaces the file by a rename.
+whose configure screens write both tables into it through `toml_edit`, keeping
+its comments, and replace the file by a rename.
 
 ### Branding
 
