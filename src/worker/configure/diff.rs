@@ -121,11 +121,18 @@ pub(super) fn hunks(lines: &[Line], context: usize) -> Vec<Option<&Line>> {
 }
 
 /// Each line with whether its value is hidden: a line inside `[passwords]` or
-/// `[master]`, however the header is quoted, or one that sets either before
-/// any table, as a dotted key or an inline table.
+/// `[master]`, however the header is quoted or escaped, or one that sets either
+/// before any table, as a dotted key or an inline table.
 fn sections(text: &str) -> Vec<(&str, bool)> {
-    let vault = |name: &str| {
-        let name = name.trim().trim_matches(['"', '\'']);
+    // The first key of a path as TOML reads it, escapes and all; one that does
+    // not parse is compared as written.
+    let vault = |path: &str| {
+        let parsed = toml_edit::Key::parse(path.trim()).ok();
+        let name = match parsed.as_ref().and_then(|keys| keys.first()) {
+            Some(key) => key.get(),
+            None => path.split('.').next().unwrap_or("").trim(),
+        };
+        let name = name.trim_matches(['"', '\'']);
         matches!(name, "passwords" | "master")
     };
     let mut table: Option<bool> = None;
@@ -135,13 +142,11 @@ fn sections(text: &str) -> Vec<(&str, bool)> {
             if trimmed.starts_with('[') {
                 let name = trimmed.trim_start_matches('[');
                 let name = name.split(']').next().unwrap_or("");
-                table = Some(vault(name.split('.').next().unwrap_or("")));
+                table = Some(vault(name));
             }
             let hidden = match table {
                 Some(hidden) => hidden,
-                None => trimmed
-                    .split_once('=')
-                    .is_some_and(|(key, _)| vault(key.split('.').next().unwrap_or(""))),
+                None => trimmed.split_once('=').is_some_and(|(key, _)| vault(key)),
             };
             (line, hidden)
         })
@@ -186,14 +191,18 @@ mod tests {
         assert!(lines.iter().all(|line| !line.text.contains("$ZD")));
     }
 
-    /// A vault written with a quoted header, a dotted key or an inline table is
-    /// hidden just the same.
+    /// A vault written with a quoted or escaped header, a dotted key or an
+    /// inline table is hidden just the same.
     #[test]
     fn every_spelling_of_the_vault_is_hidden() {
         for (old, new) in [
             (
                 "[\"passwords\"]\na = \"$ZD;old\"\n",
                 "[\"passwords\"]\na = \"$ZD;new\"\n",
+            ),
+            (
+                "[\"pass\\u0077ords\"]\na = \"$ZD;old\"\n",
+                "[\"pass\\u0077ords\"]\na = \"$ZD;new\"\n",
             ),
             ("passwords.a = \"$ZD;old\"\n", "passwords.a = \"$ZD;new\"\n"),
             (

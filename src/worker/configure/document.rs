@@ -133,6 +133,7 @@ impl Document {
             .and_then(Item::as_value)
             .map(|value| match value {
                 Value::String(text) => text.value().clone(),
+                Value::Integer(number) => number.value().to_string(),
                 other => other.to_string().trim().to_owned(),
             })
             .unwrap_or_default()
@@ -248,15 +249,14 @@ impl TargetDraft {
         toml::from_str(&table.to_string()).ok()
     }
 
-    /// The passwords this draft names that the save writes: each one typed for it
-    /// that it still names, and each new value for one already in the file.
-    fn secrets_to_write(&self, file: &ConfigFile) -> BTreeMap<String, String> {
+    /// The passwords the save writes: each one typed for it, new or a new value
+    /// for one already in the file, that a row its kind shows still names.
+    fn secrets_to_write(&self) -> BTreeMap<String, String> {
         self.secrets
             .iter()
             .filter(|(name, _)| {
                 self.password.as_ref() == Some(*name)
                     || (self.shows(Field::VncPassword) && self.vnc_password.as_ref() == Some(*name))
-                    || file.passwords.contains_key(*name)
             })
             .map(|(name, secret)| (name.clone(), secret.clone()))
             .collect()
@@ -329,18 +329,31 @@ fn put(table: &mut Table, key: &str, value: Option<Value>) {
         return;
     };
     if let Some(old) = table.get(key).and_then(Item::as_value) {
-        let same = match (old, &value) {
-            (Value::String(a), Value::String(b)) => a.value() == b.value(),
-            (Value::Integer(a), Value::Integer(b)) => a.value() == b.value(),
-            (Value::Boolean(a), Value::Boolean(b)) => a.value() == b.value(),
-            _ => false,
-        };
-        if same {
+        if same(old, &value) {
             return;
         }
         *value.decor_mut() = old.decor().clone();
     }
     table.insert(key, Item::Value(value));
+}
+
+fn same(old: &Value, new: &Value) -> bool {
+    match (old, new) {
+        (Value::String(a), Value::String(b)) => a.value() == b.value(),
+        (Value::Integer(a), Value::Integer(b)) => a.value() == b.value(),
+        (Value::Boolean(a), Value::Boolean(b)) => a.value() == b.value(),
+        _ => false,
+    }
+}
+
+/// `value` unless it is the default, which is left out; a default the file
+/// already writes out is kept, comment and all.
+fn unless_default(table: &Table, key: &str, value: Value, default: bool) -> Option<Value> {
+    let written = table
+        .get(key)
+        .and_then(Item::as_value)
+        .is_some_and(|old| same(old, &value));
+    (!default || written).then_some(value)
 }
 
 fn text(value: &str) -> Option<Value> {
@@ -369,7 +382,12 @@ fn write_target(table: &mut Table, draft: &TargetDraft) -> anyhow::Result<()> {
             let port: u16 = port
                 .parse()
                 .with_context(|| format!("port {port:?} is not a port"))?;
-            (port != kind.default_port()).then(|| Value::from(i64::from(port)))
+            unless_default(
+                table,
+                "port",
+                Value::from(i64::from(port)),
+                port == kind.default_port(),
+            )
         }
     };
     put(table, "port", port);
@@ -405,18 +423,37 @@ fn write_target(table: &mut Table, draft: &TargetDraft) -> anyhow::Result<()> {
     put(
         table,
         "virtual_display",
-        (shows(Field::VirtualDisplay) && draft.virtual_display).then(|| Value::from(true)),
+        shows(Field::VirtualDisplay)
+            .then(|| {
+                unless_default(
+                    table,
+                    "virtual_display",
+                    Value::from(draft.virtual_display),
+                    !draft.virtual_display,
+                )
+            })
+            .flatten(),
     );
     put(
         table,
         "egfx",
-        (shows(Field::Egfx) && !draft.egfx).then(|| Value::from(false)),
+        shows(Field::Egfx)
+            .then(|| unless_default(table, "egfx", Value::from(draft.egfx), draft.egfx))
+            .flatten(),
     );
     put(
         table,
         "virtual_displays",
-        (shows(Field::VirtualDisplays) && draft.virtual_displays > 1)
-            .then(|| Value::from(i64::from(draft.virtual_displays))),
+        shows(Field::VirtualDisplays)
+            .then(|| {
+                unless_default(
+                    table,
+                    "virtual_displays",
+                    Value::from(i64::from(draft.virtual_displays)),
+                    draft.virtual_displays == 1,
+                )
+            })
+            .flatten(),
     );
     if kind != Kind::ArdHighPerformance {
         table.remove("relay");
@@ -446,7 +483,7 @@ pub(super) fn save_target(
             targets.push(table);
         }
     }
-    let secrets = draft.secrets_to_write(&document.file);
+    let secrets = draft.secrets_to_write();
     if !secrets.is_empty() {
         let master = master.context("no master password to encrypt the password with")?;
         put_secrets(doc, document, &secrets, master)?;
@@ -477,7 +514,7 @@ pub(super) fn put_secrets(
     for (name, secret) in secrets {
         crate::vault::valid_name(name)?;
         anyhow::ensure!(!secret.is_empty(), "the password is empty");
-        passwords.insert(name, toml_edit::value(key.encrypt(secret)?));
+        put(passwords, name, Some(Value::from(key.encrypt(secret)?)));
     }
     Ok(())
 }
@@ -941,6 +978,111 @@ vnc_password_ref = \"pi\"
             .unwrap();
         assert!(candidate.text.contains("box = "), "{}", candidate.text);
         assert!(!candidate.text.contains("box-vnc"), "{}", candidate.text);
+    }
+
+    /// `text` with a real vault: each of `names` encrypted under `master`, with
+    /// a comment after it.
+    fn with_vault(text: &str, master: &MasterPassword, names: &[&str]) -> String {
+        let (section, key) = Key::create(master).unwrap();
+        let mut out = format!(
+            "{text}\n[master]\nsalt = \"{}\"\ncheck = \"{}\"\n\n[passwords]\n",
+            section.salt, section.check
+        );
+        for name in names {
+            let value = key.encrypt("old").unwrap();
+            out.push_str(&format!("{name} = \"{value}\" # {name}'s\n"));
+        }
+        out
+    }
+
+    /// A new value typed for a shared VNC password is not saved once the target
+    /// is moved to a kind that has no such row, so the other target keeps it.
+    #[test]
+    fn a_shared_password_left_on_a_hidden_row_is_not_changed() {
+        let master = MasterPassword::new("correct horse battery staple".to_owned()).unwrap();
+        let file = "\
+[[targets]]
+name = \"a\"
+protocol = \"vnc\"
+host = \"a.lan\"
+vnc_password_ref = \"shared\"
+
+[[targets]]
+name = \"b\"
+protocol = \"vnc\"
+host = \"b.lan\"
+vnc_password_ref = \"shared\"
+";
+        let text = with_vault(file, &master, &["login", "shared"]);
+        let (_temp, document) = open_text(&text);
+        let shared = text
+            .lines()
+            .find(|line| line.starts_with("shared ="))
+            .unwrap();
+        let mut draft = TargetDraft::read(&document, 0).unwrap();
+        draft.secrets.insert("shared".to_owned(), "new".to_owned());
+        draft.kind = Kind::Rdp;
+        draft.username = "me".to_owned();
+        draft.password = Some("login".to_owned());
+        let candidate = document
+            .candidate(|doc| save_target(doc, &document, &draft, Some(&master)))
+            .unwrap();
+        assert!(candidate.text.contains(shared), "{}", candidate.text);
+    }
+
+    /// A rotated password keeps the comment after it, and a default port the
+    /// file writes out stays, comment and all, through an edit of the host.
+    #[test]
+    fn a_save_keeps_a_written_default_and_a_rotated_passwords_comment() {
+        let master = MasterPassword::new("correct horse battery staple".to_owned()).unwrap();
+        let file = "\
+[[targets]]
+name = \"pi\"
+protocol = \"vnc\"
+host = \"pi.lan\"
+port = 5900 # said outright
+vnc_password_ref = \"pi\"
+";
+        let (_temp, document) = open_text(&with_vault(file, &master, &["pi"]));
+        let mut draft = TargetDraft::read(&document, 0).unwrap();
+        draft.host = "pi.home".to_owned();
+        draft.secrets.insert("pi".to_owned(), "new".to_owned());
+        let candidate = document
+            .candidate(|doc| save_target(doc, &document, &draft, Some(&master)))
+            .unwrap();
+        assert!(
+            candidate.text.contains("port = 5900 # said outright"),
+            "{}",
+            candidate.text
+        );
+        let pi = candidate
+            .text
+            .lines()
+            .find(|line| line.starts_with("pi ="))
+            .unwrap();
+        assert!(pi.ends_with("\" # pi's"), "{pi}");
+    }
+
+    /// A count written with digit separators reads as its number, so the meter
+    /// saves without it being touched.
+    #[test]
+    fn a_meter_count_with_separators_saves() {
+        let (_temp, document) = open_text("[meter]\nenabled = true\nmax_records = 10_080\n");
+        let records = document.section_str("meter", "max_records");
+        assert_eq!(records, "10080");
+        let candidate = document
+            .candidate(|doc| save_meter(doc, false, "", &records))
+            .unwrap();
+        assert!(
+            candidate.text.contains("enabled = false"),
+            "{}",
+            candidate.text
+        );
+        assert!(
+            candidate.text.contains("max_records = 10_080"),
+            "{}",
+            candidate.text
+        );
     }
 
     /// A password set from the form is encrypted under the master password, in

@@ -3974,7 +3974,10 @@ A save is a `toml_edit` change to the document as read, so only the keys it
 touches change and comments stay. The result has to pass the strict check, is
 shown as the lines it changes before it is written, and is not written over a
 file saved elsewhere since it was read. It applies at the instance's next start,
-and `r` on the screens restarts a running instance onto it. The list says
+and `r` on the screens restarts a running instance onto it. That restart is
+not held back for a healthy instance or an unchanged file: it stops the
+gateway, ending its session. A file the strict check refuses is caught before
+the instance stops, so it keeps running as it was. The list says
 `invalid` for a stopped instance whose config the check refuses. One table,
 `src/worker/configure/fields.rs`, names every row, and its test fails when a key
 the parse reads is neither a row nor named as left to the file. The TUI's own settings are `tui.toml` in the instances directory, a file
