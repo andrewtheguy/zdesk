@@ -14,11 +14,16 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
+# As the gateway mounts it, without a trailing slash, and with the one character
+# a base path may have that an expression reads as more than itself escaped.
+base_path=${BASE_PATH:-/zdesk}
+base_path=${base_path%/}
+base_path_re=$(printf '%s' "$base_path" | sed 's/[.]/\\./g')
 runtime=${ZDESK_TEST_CONTAINER_RUNTIME:-$(command -v podman >/dev/null && echo podman || echo docker)}
 
 exec "$runtime" run --rm --network host \
   -e GATEWAY="${GATEWAY:-127.0.0.1:52380}" \
-  -e BASE_PATH="${BASE_PATH:-/zdesk}" \
+  -e BASE_PATH_RE="$base_path_re" \
   -e PROXY_PORT="${PROXY_PORT:-6123}" \
   -v "$here/Caddyfile:/etc/caddy/Caddyfile:ro,Z" \
   docker.io/library/caddy:2 \

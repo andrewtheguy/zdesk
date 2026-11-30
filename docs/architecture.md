@@ -4318,8 +4318,9 @@ A reverse proxy can serve a gateway under a path of a site rather than an origin
 of its own, `https://example.com/zdesk/`, with `[server].base_path = "/zdesk"`.
 The gateway then answers every route, the page and its sockets under that path
 and nothing outside it, so the proxy passes the whole path segment through as it
-is rather than stripping it (in Caddy, a `path /zdesk /zdesk/*` matcher under
-`handle`, not `handle_path`, and not `/zdesk*`, which takes `/zdesktop` too). The
+is rather than stripping it: in Caddy, a `path_regexp ^/zdesk(/|$)` matcher under
+`handle`, not `handle_path`, and not `/zdesk*`, which takes `/zdesktop` too, nor
+`path`, which ignores case where the gateway does not. The
 page is the same bundle: the gateway writes the path into the document's
 `<base href>`, which the bundle's relative URLs resolve against, scopes the login
 cookie's `Path` to it, and names what its pages share in the browser — the

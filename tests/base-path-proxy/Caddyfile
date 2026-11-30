@@ -7,9 +7,11 @@
 }
 
 :{$PROXY_PORT} {
-	# The path and what is under it, a whole segment: /zdesktop is another
-	# site's. `handle`, not `handle_path`: the gateway is given the path as it is.
-	@zdesk path {$BASE_PATH} {$BASE_PATH}/*
+	# The path and what is under it, a whole segment and case and all, as the
+	# gateway mounts it: /zdesktop and /Zdesk are another site's. `path` would
+	# ignore case. `handle`, not `handle_path`: the gateway is given the path as
+	# it is. BASE_PATH_RE is the path as run.sh escapes it for the expression.
+	@zdesk path_regexp ^{$BASE_PATH_RE}(/|$)
 	handle @zdesk {
 		reverse_proxy {$GATEWAY}
 	}
