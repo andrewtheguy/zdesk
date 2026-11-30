@@ -4323,16 +4323,11 @@ is rather than stripping it: in Caddy, a `path_regexp ^/zdesk(/|$)` matcher unde
 `path`, which ignores case where the gateway does not. The
 page is the same bundle: the gateway writes the path into the document's
 `<base href>`, which the bundle's relative URLs resolve against, scopes the login
-cookie's `Path` to it, and names what its pages share in the browser — the
-second display's relay channel and tab, the picker's remembered choices — by it,
-so two gateways on one origin do not cross. A tab's own session state is the
-exception: its claim, its name for itself on a display's socket and whether it
-is muted are kept in `sessionStorage` under fixed names, so one tab taken from one
-gateway's path to another's carries them across. No gateway honours a claim it
-did not issue, so nothing is exposed or taken over; the tab only gives up its
-own, and back on the first gateway is a different browser there: it does not
-resume the session it left, which its claim ends, and starts at the picker
-([Roadmap](roadmap.md#a-tabs-session-state-named-by-its-gateway)).
+cookie's `Path` to it, and names what its pages keep in the browser by it — the
+second display's relay channel and tab, the picker's remembered choices, and a
+tab's claim, its name for itself on a display's socket and whether it is muted —
+so two gateways on one origin do not cross, and a tab that visits one comes back
+to the other still holding its session there.
 
 A path is not a security boundary. The origin is: a script served anywhere else
 on it can call the gateway with the login cookie the browser holds, whatever the

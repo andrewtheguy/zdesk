@@ -25,6 +25,7 @@ import {
 import {
   gatewayDisplaySocketUrl,
   gatewayFetch,
+  gatewayScoped,
   gatewaySocketUrl,
 } from "./gateway.ts";
 import { versionMismatch } from "./gatewayVersion.ts";
@@ -146,13 +147,15 @@ export interface RemoteSize {
 
 // Per-tab session identity: lets this tab reclaim its own slot after a drop
 // without the takeover prompt (sessionStorage is per-tab, so two tabs of the
-// same browser still contend like two browsers — as intended). Exported so
-// logout (App.tsx) can drop it.
-export const SESSION_KEY = "zdesk.sessionId";
+// same browser still contend like two browsers — as intended). Under the
+// gateway's name, as the two below are: a tab that visits another gateway on the
+// origin comes back still holding its claim here. Exported so logout (App.tsx)
+// can drop it.
+export const SESSION_KEY = gatewayScoped("zdesk.sessionId");
 // This tab's name for itself on the sockets of a display it shows in a tab of
 // its own, per tab like the claim: a reload keeps it, so the gateway lets the
 // tab back in, and another tab has another.
-const TAB_KEY = "zdesk.displayTab";
+const TAB_KEY = gatewayScoped("zdesk.displayTab");
 
 // How long a page waits for the lock on a name it found in its storage: a
 // reload's last document may not have let go of it yet, and a duplicated tab's
@@ -234,7 +237,7 @@ const MAC_KEYS_KEY = "zdesk.macKeyboardOverrides";
 // sessionStorage, like the session identity: it belongs to this tab's session, so
 // a reload or a dropped socket comes back as it was left, and every Start clears
 // it. Exported so a display's tab (App.tsx) can drop the copy it was opened with.
-export const MUTED_KEY = "zdesk.muted";
+export const MUTED_KEY = gatewayScoped("zdesk.muted");
 // Evaluated once: the host OS cannot change under a running tab, and the input
 // effect must not pay for it per keystroke.
 const IS_MAC_HOST = isMacHost();
