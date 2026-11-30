@@ -68,6 +68,8 @@
 //   for it, in WebAssembly wherever the browser's own decoder does not take it
 //   (softwareDecoder.ts).
 
+import { gatewayScoped } from "./gateway.ts";
+
 /** A stream a target can pass untouched, as `/api/targets` names it. */
 export type Passthrough =
   | "rdp-graphics"
@@ -942,8 +944,9 @@ function blockedReason(
 
 // Remembered per target, in this browser, as lasting choices about how each
 // desktop is used from this machine: localStorage rather than sessionStorage, so
-// they survive a new tab.
-const CHOICES_KEY = "zdesk.targetChoices";
+// they survive a new tab. Under the gateway's name: another gateway on the origin
+// may have a target of the same name that is another desktop.
+const CHOICES_KEY = gatewayScoped("zdesk.targetChoices");
 
 /** Every target's remembered choices, by name. Empty where nothing can be read. */
 export function readRememberedChoices(): Record<string, Partial<Choices>> {

@@ -4317,11 +4317,20 @@ endpoint.
 A reverse proxy can serve a gateway under a path of a site rather than an origin
 of its own, `https://example.com/zdesk/`, with `[server].base_path = "/zdesk"`.
 The gateway then answers every route, the page and its sockets under that path
-and nothing outside it, so the proxy passes the path through as it is rather than
-stripping it (Caddy's `handle /zdesk*`, not `handle_path`). The page is the same
-bundle: the gateway writes the path into the document's `<base href>`, which the
-bundle's relative URLs resolve against, and scopes the login cookie's `Path` to
-it, so the gateway's login is its own on a shared origin. A managed instance has
+and nothing outside it, so the proxy passes the whole path segment through as it
+is rather than stripping it (in Caddy, a `path /zdesk /zdesk/*` matcher under
+`handle`, not `handle_path`, and not `/zdesk*`, which takes `/zdesktop` too). The
+page is the same bundle: the gateway writes the path into the document's
+`<base href>`, which the bundle's relative URLs resolve against, scopes the login
+cookie's `Path` to it, and names what its pages share in the browser — the
+second display's relay channel, the picker's remembered choices — by it, so two
+gateways on one origin do not cross.
+
+A path is not a security boundary. The origin is: a script served anywhere else
+on it can call the gateway with the login cookie the browser holds, whatever the
+cookie's `Path`, and a cookie scoped to `/zdesk` is still sent to a path nested
+under it. Serve a gateway under a path only beside what is trusted as much as the
+gateway itself, and give it an origin of its own otherwise. A managed instance has
 no `[server]` block, and the TUI gives each its own origin.
 
 ### Target passwords

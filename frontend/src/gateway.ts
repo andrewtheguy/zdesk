@@ -28,6 +28,16 @@ export function gatewayUrl(path: string): string {
   return `${GATEWAY_ORIGIN}${GATEWAY_BASE}${path}`;
 }
 
+/// `name` for something this gateway's pages share across the browser — a
+/// storage key, a broadcast channel — kept apart from another gateway's served
+/// under another path of the same origin. The name as given at the root.
+export function gatewayScoped(
+  name: string,
+  base: string = GATEWAY_BASE,
+): string {
+  return `${name}${base}`;
+}
+
 /// The gateway path a page at `pathname` is at, the base path taken off
 /// (`/zdesk/display/2` is `/display/2`), or null for a path outside it.
 export function gatewayPath(

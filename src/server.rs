@@ -403,7 +403,10 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> bool {
 /// TLS-terminating proxy setting `x-forwarded-proto`.
 ///
 /// Its `Path` is the gateway's base path, so a gateway a proxy serves under
-/// `/zdesk` keeps its login to itself, apart from whatever else the origin serves.
+/// `/zdesk` is not sent the login of another gateway on the origin. That is
+/// tidiness, not isolation: a script anywhere on the origin can still make
+/// requests the browser sends it with, which is why a base path is for an origin
+/// whose other paths are trusted as much as the gateway (docs/architecture.md).
 fn cookie_flags(headers: &HeaderMap, base_path: &str) -> String {
     let https = headers
         .get("x-forwarded-proto")

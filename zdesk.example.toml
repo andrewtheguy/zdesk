@@ -167,12 +167,16 @@
 # The path a reverse proxy serves the gateway under (optional), for a site that
 # sends https://example.com/zdesk/… here rather than giving zDesk an origin of
 # its own. The gateway answers only under it, so the proxy passes the path
-# through as it is, prefix and all — in Caddy:
+# through as it is, prefix and all, matched as a whole segment — in Caddy:
 #
-#   handle /zdesk* {
+#   @zdesk path /zdesk /zdesk/*
+#   handle @zdesk {
 #       reverse_proxy 127.0.0.1:52380
 #   }
 #
+# A path is not a security boundary: anything else the origin serves can call
+# the gateway with your login. Share an origin only with what you trust as
+# much as the gateway, and give it an origin of its own otherwise.
 #base_path = "/zdesk"
 
 # Web login (required): the one username and password guarding the whole

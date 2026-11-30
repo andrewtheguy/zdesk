@@ -7,8 +7,10 @@
 }
 
 :{$PROXY_PORT} {
-	# `handle`, not `handle_path`: the gateway is given the path as it is.
-	handle {$BASE_PATH}* {
+	# The path and what is under it, a whole segment: /zdesktop is another
+	# site's. `handle`, not `handle_path`: the gateway is given the path as it is.
+	@zdesk path {$BASE_PATH} {$BASE_PATH}/*
+	handle @zdesk {
 		reverse_proxy {$GATEWAY}
 	}
 	handle {
