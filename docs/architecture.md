@@ -4008,7 +4008,13 @@ reclaim actions.
 `zdesk tui --port <port>` is the native local control plane. It discovers one
 instance per immediate subdirectory, creates and edits its serverless
 `zdesk.toml`, and starts, stops or
-restarts each gateway from its own list. `zdesk.localhost:<port>` is a landing
+restarts each gateway from its own list. One control plane manages a
+directory: it holds `tui.lock` there while it runs, and a second one given the
+same directory refuses to start, since a list another changes underneath would
+rename or delete what it no longer names. The instances directory belongs on a
+local file system, not NFS or another network share: an instance keeps its
+meter in SQLite, and its claims and changes in file locks, neither of which
+holds there. `zdesk.localhost:<port>` is a landing
 page; `<instance>.zdesk.localhost:<port>` is that instance's browser origin.
 `e` opens the selected instance's configure screens, which read its
 `zdesk.toml` with the worker's own strict check (`worker::check`). A file the
@@ -4051,6 +4057,26 @@ in it. They follow a link to the file it names and keep its permissions, and
 they leave alone a file that
 does not parse, and one saved elsewhere since the TUI last read it, which R
 reads first.
+
+`m` renames a stopped instance and `D` deletes one, the delete only once the
+word `delete` is typed at its prompt, since it takes the directory with
+everything in it, passwords and meter included. Neither touches an instance a
+worker started by hand is serving, nor lets one claim it during the change:
+each takes `instances.lock`, beside the instance directory, checks that no
+gateway holds the instance's `gateway.lock`, and holds `instances.lock` until
+the directory is renamed or deleted. A worker claims `gateway.lock` only while
+holding `instances.lock`, found beside its directory's resolved path so that a
+path through a link takes the same one, and so one that asks during the change
+waits, then finds no directory at its path. A lock this account cannot open
+for writing refuses the claim and the change alike. The lock lives outside the directory because Windows renames or
+deletes no directory with a file open in it, and a Unix lock follows the file
+rather than its old name. A rename refuses
+a name another listed instance has, a running one whose directory went missing
+included. It moves the directory and the name in `order`, where it keeps its
+place, and changes the instance's origin with it; the login, set for
+`zdesk.localhost`, reaches the new origin as it did the old. A delete takes the name out of `order`. Both change `order` the way K and
+J do, and a file they may not write leaves the directory changed all the same
+and says so.
 
 ```text
 browser: <instance>.zdesk.localhost:<port>
@@ -4207,9 +4233,11 @@ instance's `zdesk.toml`, and stops when its parent's stdin closes (`src/worker.r
 `Audience::Worker`). Before any of that it claims the instance: an exclusive
 lock on `<instance>/gateway.lock` through std's `File::try_lock`, the same on
 every platform and released by the operating system however the worker ends. A
-second worker for the same instance — another TUI on the same directory, or one
-started by hand — is refused before it binds, and the TUI asks the same lock
-before it spawns, so it can say why. A killed worker leaves no lock to clear,
+second worker for the same instance — one started by hand, or one a TUI on a
+linked directory starts — is refused before it binds, and the TUI asks the same lock
+before it spawns, so it can say why. The claim is taken only while holding
+`instances.lock` beside the instance directory, the lock a rename or delete
+holds (below). A killed worker leaves no lock to clear,
 and on Unix its leftover socket is simply replaced. On Unix the endpoint is `<instance>/gateway.sock` at mode
 `0600` in a `0700` directory. On Windows it is a named pipe
 (`src/worker/transport.rs`): a random `\\.\pipe\zdesk-<random>` per

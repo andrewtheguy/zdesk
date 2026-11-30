@@ -301,36 +301,75 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                 if key.kind != KeyEventKind::Press { continue; }
                 notice = false;
 
-                if let View::Naming(name) = &mut view {
+                if let View::Prompt(prompt) = &mut view {
+                    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                        break;
+                    }
+                    prompt.error = None;
                     match key.code {
                         KeyCode::Esc => {
+                            message = prompt.cancelled();
+                            notice = true;
                             view = View::List;
-                            message = "instance creation cancelled".to_owned();
                         }
                         KeyCode::Backspace => {
-                            name.pop();
+                            prompt.text.pop();
                         }
                         KeyCode::Char(character)
                             if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
                         {
-                            name.push(character);
+                            prompt.text.push(character);
                         }
-                        KeyCode::Enter => {
-                            let requested = std::mem::take(name);
-                            match supervisor.create(&requested).await {
-                                Ok(index) => {
-                                    selected = index;
-                                    let mut configure = Configure::open(
-                                        &requested,
-                                        &supervisor.instances()[index].dir,
-                                        editor(),
-                                    );
-                                    configure.say(format!("created {requested}; add its first target"), false);
-                                    view = View::Configure(Box::new(configure));
+                        KeyCode::Enter => match prompt.purpose.clone() {
+                            Purpose::Create => {
+                                let requested = prompt.text.clone();
+                                match supervisor.create(&requested).await {
+                                    Ok(index) => {
+                                        selected = index;
+                                        let mut configure = Configure::open(
+                                            &requested,
+                                            &supervisor.instances()[index].dir,
+                                            editor(),
+                                        );
+                                        configure.say(format!("created {requested}; add its first target"), false);
+                                        view = View::Configure(Box::new(configure));
+                                    }
+                                    Err(error) => prompt.error = Some(format!("cannot create instance: {error:#}")),
                                 }
-                                Err(error) => message = format!("cannot create instance: {error:#}"),
                             }
-                        }
+                            Purpose::Rename(from) => {
+                                let to = prompt.text.clone();
+                                let renamed = supervisor.rename(&from, &to).await;
+                                // Kept in the prompt only when nothing changed, to be
+                                // put right there; a rename that went through and then
+                                // could not keep the list's order says so on the list.
+                                match renamed {
+                                    Err(error) if supervisor.position(&from).is_some() => {
+                                        prompt.error = Some(format!("{error:#}"));
+                                    }
+                                    renamed => {
+                                        message = match renamed {
+                                            Ok(()) => format!("renamed {from} to {to}"),
+                                            Err(error) => format!("{error:#}"),
+                                        };
+                                        notice = true;
+                                        selected = supervisor.position(&to).unwrap_or(selected);
+                                        view = View::List;
+                                    }
+                                }
+                            }
+                            Purpose::Delete(name) if prompt.text == DELETE_WORD => {
+                                message = match supervisor.delete(&name).await {
+                                    Ok(()) => format!("deleted {name}"),
+                                    Err(error) => format!("{error:#}"),
+                                };
+                                notice = true;
+                                view = View::List;
+                            }
+                            Purpose::Delete(_) => {
+                                prompt.error = Some(format!("type {DELETE_WORD} exactly, or Esc to keep it"));
+                            }
+                        },
                         _ => {}
                     }
                     continue;
@@ -436,7 +475,21 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                             offset: 0,
                         };
                     }
-                    Action::New => view = View::Naming(String::new()),
+                    Action::New => view = View::Prompt(Prompt::new(Purpose::Create)),
+                    Action::Rename | Action::Delete => {
+                        if let Some(instance) = instances.get(selected) {
+                            let name = instance.name.clone();
+                            if matches!(instance.status, InstanceStatus::Running | InstanceStatus::Starting) {
+                                message = format!("{name} is {}; x stops it first", instance.status.label());
+                            } else {
+                                view = View::Prompt(Prompt::new(if action == Action::Rename {
+                                    Purpose::Rename(name)
+                                } else {
+                                    Purpose::Delete(name)
+                                }));
+                            }
+                        }
+                    }
                     Action::Rescan => {
                         let kept = instances.get(selected).map(|instance| instance.name.clone());
                         supervisor.rescan().await?;
@@ -1031,11 +1084,11 @@ impl Screen {
 }
 
 /// What the screen is showing. One value rather than a flag per overlay, because
-/// the list, the name prompt and a page each take the keyboard whole.
+/// the list, a prompt and a page each take the keyboard whole.
 enum View {
     List,
-    /// A new instance's name, as it is being typed.
-    Naming(String),
+    /// A line being typed under the list.
+    Prompt(Prompt),
     /// A page to read — one instance's specs, or the keys — as built when it was
     /// opened, scrolled by `offset` lines.
     Page {
@@ -1045,6 +1098,100 @@ enum View {
     },
     /// The selected instance's configure screens.
     Configure(Box<Configure>),
+}
+
+/// A line typed under the list, and what Enter does with it.
+struct Prompt {
+    purpose: Purpose,
+    text: String,
+    /// Why the last Enter did not go through, shown until the next key.
+    error: Option<String>,
+}
+
+/// What a [`Prompt`] is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Purpose {
+    /// A new instance's name.
+    Create,
+    /// The new name of the instance named here.
+    Rename(String),
+    /// The word [`DELETE_WORD`], to delete the instance named here.
+    Delete(String),
+}
+
+/// What the delete prompt takes before Enter deletes an instance: a word typed
+/// out, so that no slip of the keys takes an instance and its passwords with it.
+const DELETE_WORD: &str = "delete";
+
+impl Prompt {
+    fn new(purpose: Purpose) -> Self {
+        // A rename starts from the name it changes, which is often most of the
+        // new one.
+        let text = match &purpose {
+            Purpose::Rename(from) => from.clone(),
+            Purpose::Create | Purpose::Delete(_) => String::new(),
+        };
+        Self {
+            purpose,
+            text,
+            error: None,
+        }
+    }
+
+    /// The prompt's two rows, `width` columns wide, and their colour: what it
+    /// asks, naming the instance whole, and then the text typed, after what it
+    /// is. A name is one DNS label, so the first row fits 80 columns; the text
+    /// typed can be longer than its row, which then shows its end.
+    fn rows(&self, width: u16) -> (String, String, Color) {
+        let (question, label, color) = match &self.purpose {
+            Purpose::Create => (
+                "create an instance".to_owned(),
+                "name: ".to_owned(),
+                Color::Yellow,
+            ),
+            Purpose::Rename(from) => (
+                format!("rename {from}"),
+                "new name: ".to_owned(),
+                Color::Yellow,
+            ),
+            Purpose::Delete(name) => (
+                format!("delete {name}"),
+                format!("type {DELETE_WORD} to delete it and everything in its directory: "),
+                Color::Red,
+            ),
+        };
+        // Its columns less the label's and the cursor's.
+        let room = (width as usize).saturating_sub(label.chars().count() + 1);
+        let typed = self.text.chars().count();
+        let shown: String = if typed <= room {
+            self.text.clone()
+        } else {
+            let tail = room.saturating_sub(1);
+            std::iter::once('…')
+                .chain(self.text.chars().skip(typed - tail))
+                .take(room)
+                .collect()
+        };
+        (question, format!("{label}{shown}_"), color)
+    }
+
+    /// The word Enter's key is shown with.
+    fn enter(&self) -> &'static str {
+        match self.purpose {
+            Purpose::Create => "create",
+            Purpose::Rename(_) => "rename",
+            Purpose::Delete(_) => "delete",
+        }
+    }
+
+    /// What the status line says when Esc leaves the prompt.
+    fn cancelled(&self) -> String {
+        match &self.purpose {
+            Purpose::Create => "instance creation cancelled".to_owned(),
+            Purpose::Rename(from) => format!("{from} not renamed"),
+            Purpose::Delete(name) => format!("{name} not deleted"),
+        }
+    }
 }
 
 /// What a key does on the instance list.
@@ -1058,6 +1205,8 @@ enum Action {
     Restart,
     Open,
     Configure,
+    Rename,
+    Delete,
     New,
     StartAll,
     Rescan,
@@ -1175,6 +1324,22 @@ const BINDINGS: &[Binding] = &[
         about: "configure its targets, passwords and settings; f there edits zdesk.toml in $VISUAL or $EDITOR",
         group: Group::Selected,
         bar: Some(2),
+    },
+    Binding {
+        action: Action::Rename,
+        codes: &[KeyCode::Char('m')],
+        label: "rename",
+        about: "rename it, once it is stopped; its address changes with its name",
+        group: Group::Selected,
+        bar: Some(3),
+    },
+    Binding {
+        action: Action::Delete,
+        codes: &[KeyCode::Char('D')],
+        label: "delete",
+        about: "delete it and everything in its directory, once it is stopped and the word delete is typed",
+        group: Group::Selected,
+        bar: Some(3),
     },
     Binding {
         action: Action::New,
@@ -1571,7 +1736,12 @@ fn render(
         )?;
     }
 
-    let rule = height.saturating_sub(3);
+    // A prompt takes the blank row under the list as well.
+    let rule = height.saturating_sub(if matches!(view, View::Prompt(_)) {
+        4
+    } else {
+        3
+    });
     line(
         &mut frame,
         rule,
@@ -1580,21 +1750,22 @@ fn render(
         Some(Color::DarkGrey),
         false,
     )?;
-    if let View::Naming(name) = view {
-        line(
-            &mut frame,
-            rule + 1,
-            width,
-            &format!("new instance name: {name}_"),
-            Some(Color::Yellow),
-            true,
-        )?;
-        key_bar(
-            &mut frame,
-            rule + 2,
-            width,
-            &[("Enter".to_owned(), "create"), ("Esc".to_owned(), "cancel")],
-        )?;
+    if let View::Prompt(prompt) = view {
+        let (question, input, color) = prompt.rows(width);
+        line(&mut frame, rule + 1, width, &question, Some(color), true)?;
+        line(&mut frame, rule + 2, width, &input, Some(color), false)?;
+        match &prompt.error {
+            Some(error) => line(&mut frame, rule + 3, width, error, Some(Color::Red), false)?,
+            None => key_bar(
+                &mut frame,
+                rule + 3,
+                width,
+                &[
+                    ("Enter".to_owned(), prompt.enter()),
+                    ("Esc".to_owned(), "cancel"),
+                ],
+            )?,
+        }
     } else {
         line(&mut frame, rule + 1, width, status, None, false)?;
         key_bar(&mut frame, rule + 2, width, &list_bar(width))?;
@@ -2034,6 +2205,8 @@ struct RunningGateway {
 /// Owns every instance subprocess. Dropping the process closes every child's
 /// liveness pipe; [`Self::shutdown`] is the polite path on top of that guarantee.
 pub struct Supervisor {
+    /// The lock that makes this the one control plane on `root`; see [`own`].
+    _owner: std::fs::File,
     root: PathBuf,
     binary: PathBuf,
     instances: Vec<ManagedInstance>,
@@ -2048,7 +2221,9 @@ pub struct Supervisor {
 impl Supervisor {
     pub async fn open(root: PathBuf, binary: PathBuf) -> anyhow::Result<Self> {
         create_private_dir(&root)?;
+        let owner = own(&root)?;
         let mut manager = Self {
+            _owner: owner,
             root,
             binary,
             instances: Vec::new(),
@@ -2228,6 +2403,112 @@ impl Supervisor {
         self.rescan().await?;
         self.position(name)
             .context("the new instance did not appear after rescan")
+    }
+
+    /// Rename the stopped instance `from` to `to`: its directory, and its name
+    /// in the order the settings file keeps, where it keeps its place. An error
+    /// with `from` still listed changed nothing; one with `to` listed is the
+    /// order, which could not be kept after the directory was renamed.
+    pub async fn rename(&mut self, from: &str, to: &str) -> anyhow::Result<()> {
+        valid_instance_name(to)?;
+        let index = self.index(from)?;
+        anyhow::ensure!(from != to, "{to} is its name already");
+        // Listed with no directory is a running instance whose directory went
+        // behind the TUI's back; a name the order alone keeps is free.
+        anyhow::ensure!(
+            self.position(to).is_none(),
+            "{to} is another instance's name"
+        );
+        let (dir, changes) = self.idle_dir(index).await?;
+        let renamed = self.root.join(to);
+        // Asked first, since a rename on Unix replaces an empty directory.
+        anyhow::ensure!(
+            std::fs::symlink_metadata(&renamed).is_err(),
+            "{} already exists",
+            renamed.display()
+        );
+        std::fs::rename(&dir, &renamed)
+            .with_context(|| format!("cannot rename {} to {}", dir.display(), renamed.display()))?;
+        drop(changes);
+        self.instances[index].name = to.to_owned();
+        self.instances[index].dir = renamed;
+        // A name with no instance just now gives way to the instance that takes it.
+        let order = self
+            .order
+            .iter()
+            .filter(|named| *named != to)
+            .map(|named| {
+                if named == from {
+                    to.to_owned()
+                } else {
+                    named.clone()
+                }
+            })
+            .collect();
+        let kept = self
+            .keep_order(order)
+            .with_context(|| format!("renamed {from} to {to}, but not its place in the list"));
+        self.arrange().await;
+        kept
+    }
+
+    /// Delete the stopped instance `name`: its directory, with everything in it,
+    /// and its name in the order the settings file keeps. An error with `name`
+    /// still listed left the directory, though perhaps not everything in it; one
+    /// without is the order, which could not be kept after the delete.
+    pub async fn delete(&mut self, name: &str) -> anyhow::Result<()> {
+        let index = self.index(name)?;
+        let (dir, changes) = self.idle_dir(index).await?;
+        let removed = std::fs::remove_dir_all(&dir);
+        drop(changes);
+        if let Err(error) = removed {
+            // What is left may no longer hold a config.
+            self.instances[index].invalid = refused(&dir);
+            return Err(error).with_context(|| format!("cannot delete {}", dir.display()));
+        }
+        self.instances.remove(index);
+        let order = self
+            .order
+            .iter()
+            .filter(|named| *named != name)
+            .cloned()
+            .collect();
+        let kept = self
+            .keep_order(order)
+            .with_context(|| format!("deleted {name}, but not its place in the list"));
+        self.arrange().await;
+        kept
+    }
+
+    /// The directory of instance `index`, once nothing serves it: neither this
+    /// control plane nor another, nor a worker started by hand. With it the lock
+    /// that keeps it so, to hold until the directory is renamed or deleted.
+    async fn idle_dir(&self, index: usize) -> anyhow::Result<(PathBuf, super::Changes)> {
+        let instance = &self.instances[index];
+        anyhow::ensure!(
+            matches!(
+                instance.state,
+                InstanceState::Stopped | InstanceState::Exited(_) | InstanceState::Failed(_)
+            ),
+            "{} is running; x stops it first",
+            instance.name
+        );
+        let changes = super::Instance::new(&instance.dir).unserved().await?;
+        Ok((instance.dir.clone(), changes))
+    }
+
+    /// Make `order` the list's order, and the settings file's too when it is not
+    /// the order already.
+    fn keep_order(&mut self, order: Vec<String>) -> anyhow::Result<()> {
+        if order != self.order {
+            self.settings_seen = Some(Settings::store_order(
+                &self.root,
+                &order,
+                self.settings_seen.as_deref(),
+            )?);
+            self.order = order;
+        }
+        Ok(())
     }
 
     /// Start an instance, handing its worker `key` — the one that opens its
@@ -2590,6 +2871,31 @@ async fn stop_gateway(mut gateway: RunningGateway) {
     {
         let _ = gateway.child.start_kill();
         let _ = gateway.child.wait().await;
+    }
+}
+
+/// `tui.lock` in the instances directory `root`, locked for as long as this
+/// control plane manages it. One control plane to a directory: a list another
+/// one changes under it would rename or delete what its own list no longer
+/// names, and create where the other renames.
+fn own(root: &Path) -> anyhow::Result<std::fs::File> {
+    let path = root.join("tui.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("cannot open {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!(
+            "another zdesk tui already manages {}; quit it first, or give this one another \
+             --instances-dir",
+            root.display()
+        ),
+        Err(std::fs::TryLockError::Error(error)) => {
+            Err(error).with_context(|| format!("cannot lock {}", path.display()))
+        }
     }
 }
 
@@ -3427,6 +3733,8 @@ mod tests {
             Action::MoveDown,
             Action::OpenDirectory,
             Action::EditSettings,
+            Action::Rename,
+            Action::Delete,
         ] {
             assert!(
                 every.iter().any(|binding| binding.action == action),
@@ -4076,6 +4384,396 @@ mod tests {
         assert_eq!(supervisor.instances()[0].status, InstanceStatus::Stopped);
     }
 
+    /// m renames an instance's directory and its name in the settings file's
+    /// order, where it keeps its place; a name taken, invalid or unchanged
+    /// changes nothing.
+    #[tokio::test]
+    async fn renaming_an_instance_renames_its_directory_and_keeps_its_place() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut supervisor = Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk"))
+            .await
+            .unwrap();
+        for name in ["alpha", "beta", "gamma"] {
+            supervisor.create(name).await.unwrap();
+        }
+        let settings = temp.path().join(SETTINGS_FILE);
+        std::fs::write(&settings, "order = [\"gamma\", \"away\", \"beta\"]\n").unwrap();
+        supervisor.reload_settings().await.unwrap();
+        let names = |supervisor: &Supervisor| -> Vec<String> {
+            supervisor
+                .instances()
+                .into_iter()
+                .map(|instance| instance.name)
+                .collect()
+        };
+        assert_eq!(names(&supervisor), ["gamma", "beta", "alpha"]);
+
+        // A file is no instance, but its name is taken all the same.
+        std::fs::write(temp.path().join("taken"), "").unwrap();
+        for (to, why) in [
+            ("alpha", "another instance's name"),
+            ("taken", "already exists"),
+            ("beta", "its name already"),
+            ("Beta2", "lowercase"),
+            ("", "empty"),
+        ] {
+            let error = supervisor.rename("beta", to).await.unwrap_err();
+            assert!(format!("{error:#}").contains(why), "{to}: {error:#}");
+            assert_eq!(names(&supervisor), ["gamma", "beta", "alpha"]);
+        }
+        let error = supervisor.rename("delta", "epsilon").await.unwrap_err();
+        assert!(
+            format!("{error:#}").contains("unknown instance"),
+            "{error:#}"
+        );
+
+        let config = std::fs::read_to_string(temp.path().join("beta/zdesk.toml")).unwrap();
+        supervisor.rename("beta", "work").await.unwrap();
+        assert_eq!(names(&supervisor), ["gamma", "work", "alpha"]);
+        assert!(!temp.path().join("beta").exists());
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("work/zdesk.toml")).unwrap(),
+            config
+        );
+        assert_eq!(
+            supervisor.instances()[1].config_path(),
+            temp.path().join("work/zdesk.toml")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "order = [\"gamma\", \"away\", \"work\"]\n"
+        );
+        // The landing page and the router know it by its new name.
+        let routes = supervisor.routes();
+        let published = routes.inner.read().await;
+        assert!(published.contains_key("work") && !published.contains_key("beta"));
+        drop(published);
+
+        // Taking the name of one the order lists with no instance, it keeps its
+        // own place and the other entry goes.
+        supervisor.rename("work", "away").await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "order = [\"gamma\", \"away\"]\n"
+        );
+        assert_eq!(names(&supervisor), ["gamma", "away", "alpha"]);
+
+        // One the order does not name leaves the file as it is.
+        supervisor.rename("alpha", "home").await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "order = [\"gamma\", \"away\"]\n"
+        );
+        assert_eq!(names(&supervisor), ["gamma", "away", "home"]);
+
+        // A file saved elsewhere since is left alone, and the error says the
+        // directory was renamed all the same.
+        std::fs::write(&settings, "order = [\"gamma\"]\n").unwrap();
+        let error = supervisor.rename("gamma", "games").await.unwrap_err();
+        assert!(
+            format!("{error:#}").contains("renamed gamma to games, but not its place"),
+            "{error:#}"
+        );
+        assert!(supervisor.position("games").is_some() && supervisor.position("gamma").is_none());
+        assert!(temp.path().join("games/zdesk.toml").exists());
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "order = [\"gamma\"]\n"
+        );
+    }
+
+    /// D deletes an instance's directory, everything in it, and its name in the
+    /// settings file's order.
+    #[tokio::test]
+    async fn deleting_an_instance_removes_its_directory_and_its_place() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut supervisor = Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk"))
+            .await
+            .unwrap();
+        for name in ["alpha", "beta"] {
+            supervisor.create(name).await.unwrap();
+        }
+        std::fs::create_dir(temp.path().join("beta/state")).unwrap();
+        std::fs::write(temp.path().join("beta/gateway.log"), "log").unwrap();
+        let settings = temp.path().join(SETTINGS_FILE);
+        std::fs::write(&settings, "# mine\norder = [\"beta\", \"alpha\"]\n").unwrap();
+        supervisor.reload_settings().await.unwrap();
+
+        supervisor.delete("beta").await.unwrap();
+        assert!(!temp.path().join("beta").exists());
+        assert!(supervisor.position("beta").is_none());
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "# mine\norder = [\"alpha\"]\n"
+        );
+        assert!(!supervisor.routes().inner.read().await.contains_key("beta"));
+        // A rescan does not bring it back.
+        supervisor.rescan().await.unwrap();
+        assert_eq!(supervisor.instances().len(), 1);
+
+        let error = supervisor.delete("beta").await.unwrap_err();
+        assert!(
+            format!("{error:#}").contains("unknown instance"),
+            "{error:#}"
+        );
+        supervisor.delete("alpha").await.unwrap();
+        assert!(supervisor.instances().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "# mine\norder = []\n"
+        );
+    }
+
+    /// An instance something else serves is neither renamed nor deleted.
+    #[tokio::test(start_paused = true)]
+    async fn an_instance_another_gateway_holds_is_neither_renamed_nor_deleted() {
+        let root = tempfile::tempdir().unwrap();
+        let mut supervisor =
+            Supervisor::open(root.path().to_path_buf(), PathBuf::from("no-such-zdesk"))
+                .await
+                .unwrap();
+        supervisor.create("alpha").await.unwrap();
+        let held = super::super::Instance::new(root.path().join("alpha"))
+            .claim()
+            .await
+            .unwrap();
+
+        for error in [
+            supervisor.rename("alpha", "beta").await.unwrap_err(),
+            supervisor.delete("alpha").await.unwrap_err(),
+        ] {
+            assert!(
+                format!("{error:#}").contains("already served by another gateway"),
+                "{error:#}"
+            );
+        }
+        assert!(root.path().join("alpha/zdesk.toml").exists());
+        assert_eq!(supervisor.position("alpha"), Some(0));
+
+        drop(held);
+        supervisor.rename("alpha", "beta").await.unwrap();
+        supervisor.delete("beta").await.unwrap();
+        assert!(supervisor.instances().is_empty());
+    }
+
+    /// A name a listed instance has is refused even when no directory has it:
+    /// a running instance whose directory went behind the TUI's back keeps it.
+    /// A name the order alone keeps is free.
+    #[tokio::test]
+    async fn a_rename_never_takes_a_listed_instances_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut supervisor = Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk"))
+            .await
+            .unwrap();
+        supervisor.create("alpha").await.unwrap();
+        supervisor.instances.push(ManagedInstance {
+            name: "beta".to_owned(),
+            dir: temp.path().join("beta"),
+            state: InstanceState::Starting,
+            invalid: false,
+        });
+
+        let error = supervisor.rename("alpha", "beta").await.unwrap_err();
+        assert!(
+            format!("{error:#}").contains("another instance's name"),
+            "{error:#}"
+        );
+        assert!(temp.path().join("alpha").exists() && !temp.path().join("beta").exists());
+        assert_eq!(supervisor.instances().len(), 2);
+    }
+
+    /// One control plane to an instances directory: a second is refused while
+    /// the first runs, and starts once it has gone.
+    #[tokio::test]
+    async fn a_second_control_plane_on_one_directory_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk"))
+            .await
+            .unwrap();
+        let Err(error) = Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk")).await
+        else {
+            panic!("a second control plane opened the directory");
+        };
+        assert!(
+            format!("{error:#}").contains("another zdesk tui already manages"),
+            "{error:#}"
+        );
+        drop(first);
+        Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk"))
+            .await
+            .unwrap();
+    }
+
+    /// A claim asked for on another thread while `changes` is held; whether it
+    /// was still waiting a moment later, and then how it ended once `change`
+    /// ran and the lock was dropped.
+    fn claim_during(
+        instance: super::super::Instance,
+        changes: super::super::Changes,
+        change: impl FnOnce(),
+    ) -> (bool, anyhow::Result<()>) {
+        // On a thread of its own, since the lock is waited for in place.
+        let (asked, asking) = std::sync::mpsc::channel();
+        let claimer = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+                .unwrap();
+            asked.send(()).unwrap();
+            runtime.block_on(instance.claim()).map(drop)
+        });
+        asking.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let waited = !claimer.is_finished();
+        change();
+        drop(changes);
+        (waited, claimer.join().unwrap())
+    }
+
+    /// A gateway that asks for an instance while it is being renamed or deleted
+    /// waits for the change, and then finds no directory to serve.
+    #[tokio::test]
+    async fn a_claim_waits_out_a_change_to_the_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("alpha");
+        std::fs::create_dir(&dir).unwrap();
+        let instance = super::super::Instance::new(&dir);
+        let changes = instance.unserved().await.unwrap();
+
+        let (waited, claimed) = claim_during(instance, changes, || {
+            std::fs::remove_dir_all(&dir).unwrap();
+        });
+        assert!(waited, "claimed during the change");
+        let error = claimed.unwrap_err();
+        assert!(format!("{error:#}").contains("cannot open"), "{error:#}");
+        assert!(!dir.exists());
+    }
+
+    /// A worker given a path through a link elsewhere waits on the same lock as
+    /// one given the directory's own.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_claim_through_a_link_waits_out_a_change_too() {
+        let root = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let dir = root.path().join("alpha");
+        std::fs::create_dir(&dir).unwrap();
+        let link = elsewhere.path().join("linked");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let changes = super::super::Instance::new(&dir).unserved().await.unwrap();
+
+        let renamed = root.path().join("beta");
+        let (waited, claimed) = claim_during(super::super::Instance::new(&link), changes, || {
+            std::fs::rename(&dir, &renamed).unwrap();
+        });
+        assert!(waited, "claimed during the change");
+        claimed.unwrap_err();
+        assert!(!elsewhere.path().join("instances.lock").exists());
+    }
+
+    /// A lock this account cannot have, a lock file it may not write or a
+    /// directory it cannot add one to, refuses a claim and a change alike.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_lock_that_cannot_be_had_refuses_claims_and_changes() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("alpha");
+        std::fs::create_dir(&dir).unwrap();
+        let instance = super::super::Instance::new(&dir);
+        let lock = root.path().join("instances.lock");
+        let refused = |result: anyhow::Result<()>| {
+            let error = result.unwrap_err();
+            assert!(format!("{error:#}").contains("cannot open"), "{error:#}");
+        };
+
+        std::fs::write(&lock, "").unwrap();
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o400)).unwrap();
+        // An account the mode does not hold back, such as root, proves nothing here.
+        if std::fs::OpenOptions::new().write(true).open(&lock).is_err() {
+            refused(instance.claim().await.map(drop));
+            refused(instance.unserved().await.map(drop));
+        }
+
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let unwritable = std::fs::write(root.path().join("probe"), "").is_err();
+        let claimed = instance.claim().await.map(drop);
+        let changed = instance.unserved().await.map(drop);
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        if unwritable {
+            refused(claimed);
+            refused(changed);
+        }
+    }
+
+    /// The prompts under the list, at the smallest common terminal: the
+    /// instance named whole however long its name, the text typed shown up to
+    /// the cursor however long it grows, and a refused Enter saying why in place
+    /// of the keys.
+    #[test]
+    fn the_prompts_say_what_enter_does() {
+        let options = TuiOptions {
+            port: 52380,
+            instances_dir: PathBuf::from("/instances"),
+        };
+        let draw = |prompt: Prompt| {
+            let frame = render(
+                (80, 24),
+                &options,
+                &PinState::Expired,
+                &[],
+                0,
+                &View::Prompt(prompt),
+                "",
+            )
+            .unwrap();
+            String::from_utf8(frame).unwrap()
+        };
+        let longest = "a".repeat(62) + "z";
+        valid_instance_name(&longest).unwrap();
+
+        // A rename starts from the name it changes.
+        let frame = draw(Prompt::new(Purpose::Rename(longest.clone())));
+        assert!(frame.contains(&format!("rename {longest}")), "{frame}");
+        assert!(frame.contains(&format!("new name: {longest}_")), "{frame}");
+        assert!(
+            frame.contains(" rename") && frame.contains(" cancel"),
+            "{frame}"
+        );
+
+        let frame = draw(Prompt::new(Purpose::Delete(longest.clone())));
+        assert!(frame.contains(&format!("delete {longest}")), "{frame}");
+        assert!(
+            frame.contains("type delete to delete it and everything in its directory: _"),
+            "{frame}"
+        );
+        let mut refused = Prompt::new(Purpose::Delete(longest.clone()));
+        refused.text = "delet".to_owned();
+        refused.error = Some("type delete exactly, or Esc to keep it".to_owned());
+        let frame = draw(refused);
+        assert!(frame.contains("directory: delet_"), "{frame}");
+        assert!(
+            frame.contains("type delete exactly") && !frame.contains(" cancel"),
+            "{frame}"
+        );
+
+        // Text longer than its row shows its end, cursor and all.
+        let mut long = Prompt::new(Purpose::Create);
+        long.text = "x".repeat(100) + "end";
+        let (_, input, _) = long.rows(80);
+        assert_eq!(input.chars().count(), 80, "{input}");
+        assert!(
+            input.starts_with("name: …") && input.ends_with("xend_"),
+            "{input}"
+        );
+
+        assert_eq!(
+            Prompt::new(Purpose::Delete("work".to_owned())).cancelled(),
+            "work not deleted"
+        );
+    }
+
     #[tokio::test]
     async fn two_subdomains_share_one_port_and_reach_different_gateways() {
         let routes = RouteTable::default();
@@ -4611,9 +5309,13 @@ mod tests {
     async fn fake_gateway(
         body: &'static str,
     ) -> (String, tokio::task::JoinHandle<()>, tempfile::TempDir) {
+        // The instance inside a directory of its own, which takes the
+        // instances.lock beside it away with it.
         let directory = tempfile::tempdir().unwrap();
-        let endpoint = transport::endpoint(directory.path());
-        let claim = super::super::Instance::new(directory.path())
+        let instance = directory.path().join("instance");
+        std::fs::create_dir(&instance).unwrap();
+        let endpoint = transport::endpoint(&instance);
+        let claim = super::super::Instance::new(&instance)
             .claim()
             .await
             .unwrap();

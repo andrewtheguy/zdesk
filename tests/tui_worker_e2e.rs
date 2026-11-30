@@ -39,7 +39,7 @@ impl Worker {
     /// Write `config` into a fresh instance directory, start the gateway, and read
     /// its handshake.
     fn start(config: &str) -> Self {
-        let dir = common::ScratchDir::new("worker");
+        let dir = common::ScratchDir::instance("worker");
         dir.write("zdesk.toml", config);
         let (child, endpoint, token) = launch(dir.path());
         Self {
@@ -430,7 +430,7 @@ fn vaulted_target() -> (String, zdesk::vault::Key) {
 #[tokio::test]
 async fn a_config_naming_passwords_starts_on_the_key_it_is_handed() {
     let (text, key) = vaulted_target();
-    let dir = common::ScratchDir::new("worker-vaulted");
+    let dir = common::ScratchDir::instance("worker-vaulted");
     dir.write("zdesk.toml", &text);
     let (mut child, endpoint, token) = launch_keyed(dir.path(), &key.to_line());
     let request = format!(
@@ -511,7 +511,7 @@ async fn a_config_with_no_targets_still_serves() {
 /// what does belong, because a manager may show it in a config editor.
 #[test]
 fn a_server_block_refuses_the_start() {
-    let dir = common::ScratchDir::new("worker-server-block");
+    let dir = common::ScratchDir::instance("worker-server-block");
     dir.write(
         "zdesk.toml",
         &format!("[server]\nlisten = \"0.0.0.0:1234\"\n{}", one_target()),
