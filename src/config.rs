@@ -1694,6 +1694,12 @@ pub struct ServerSection {
     /// overriding one half from the command line and taking the other from the
     /// file is how a gateway ends up on an address nobody wrote down.
     pub listen: Option<String>,
+    /// The path a reverse proxy serves the gateway under, such as `/zdesk` for a
+    /// proxy that sends `https://example.com/zdesk/…` here: every route, the page
+    /// and its sockets are answered under it and nowhere else. The proxy passes the
+    /// path through as it is, prefix and all. Absent, the gateway is the root of its
+    /// origin. See [`parse_base_path`].
+    pub base_path: Option<String>,
     /// The web login's username. Required with [`Self::site_passwd_hash`] — without a
     /// login everything but the SPA shell and `/api/auth/*` refuses requests, so
     /// an empty value would lock the server to nobody.
@@ -2091,6 +2097,9 @@ pub struct AppConfig {
     /// `[hevc_wasm]` names, or the one found in the data directory. `None` serves
     /// no decoder.
     pub hevc_wasm: Option<PathBuf>,
+    /// `[server].base_path` as [`parse_base_path`] reads it: `/zdesk`, or empty for a
+    /// gateway at the root of its origin, which a managed instance always is.
+    pub base_path: String,
 }
 
 impl ConfigFile {
@@ -2618,6 +2627,8 @@ impl ConfigFile {
             branding,
             meter: Self::resolve_meter(self.meter, state_dir),
             hevc_wasm: Self::resolve_hevc_wasm(self.hevc_wasm, data_dir),
+            // The control plane gives each instance an origin of its own.
+            base_path: String::new(),
         })
     }
 
@@ -2706,6 +2717,13 @@ impl ConfigFile {
             (None, Some(value)) => parse_listen(value).context("invalid [server].listen")?,
             (None, None) => ListenAddr::Tcp(DEFAULT_LISTEN.to_owned()),
         };
+        let base_path = server
+            .base_path
+            .as_deref()
+            .map(parse_base_path)
+            .transpose()
+            .context("invalid [server].base_path")?
+            .unwrap_or_default();
         let username = server
             .site_username
             .as_deref()
@@ -2736,8 +2754,41 @@ impl ConfigFile {
             branding,
             meter: Self::resolve_meter(self.meter, state_dir),
             hevc_wasm: Self::resolve_hevc_wasm(self.hevc_wasm, data_dir),
+            base_path,
         })
     }
+}
+
+/// Validate a base path and return it as the router mounts it: `/zdesk`, with no
+/// trailing slash, or empty for `/` or nothing, the root it would be without one.
+///
+/// One trailing slash is taken off, since `/zdesk/` is the same place written as a
+/// directory. Each segment is letters, digits, `-`, `.`, `_` or `~` and not `.` or
+/// `..`: the path is written into the page's `<base href>` and the cookie's `Path`
+/// as it is, so it is held to what needs no escaping in either, and to what a
+/// browser would not normalise into another path before asking for it.
+fn parse_base_path(value: &str) -> anyhow::Result<String> {
+    let value = value.trim();
+    let path = value.strip_suffix('/').unwrap_or(value);
+    if path.is_empty() {
+        return Ok(String::new());
+    }
+    let segments = path.strip_prefix('/').with_context(|| {
+        format!("{value:?} does not start with / — write it as the proxy's path, as in \"/zdesk\"")
+    })?;
+    for segment in segments.split('/') {
+        anyhow::ensure!(
+            !segment.is_empty() && segment != "." && segment != "..",
+            "{value:?} has an empty, . or .. segment"
+        );
+        anyhow::ensure!(
+            segment
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte)),
+            "{value:?} has a character other than letters, digits, -, ., _ and ~"
+        );
+    }
+    Ok(path.to_owned())
 }
 
 /// Validate a listen address and return it in the form the bind path uses.
@@ -3307,6 +3358,52 @@ mod tests {
                 .expect_err("should be refused: {bad:?}");
             assert!(
                 format!("{err:#}").contains("[server].listen"),
+                "{bad:?} was refused without naming the key: {err:#}"
+            );
+        }
+    }
+
+    /// A base path is mounted without its trailing slash, and the root, written or
+    /// not, is no base path.
+    #[test]
+    fn a_base_path_is_read_as_the_router_mounts_it() {
+        for (written, mounted) in [
+            ("/zdesk", "/zdesk"),
+            ("/zdesk/", "/zdesk"),
+            ("/apps/zdesk-1.home_~x", "/apps/zdesk-1.home_~x"),
+            ("/", ""),
+            ("", ""),
+        ] {
+            let line = format!("base_path = {written:?}");
+            assert_eq!(resolved(&line).base_path, mounted, "{written:?}");
+        }
+        assert_eq!(resolved("").base_path, "");
+    }
+
+    /// What the page's `<base href>` and the cookie's `Path` could not carry as
+    /// written, or a browser would ask for as another path, is refused.
+    #[test]
+    fn a_base_path_that_is_not_a_plain_path_is_refused() {
+        for bad in [
+            "zdesk",
+            "//",
+            "/zdesk//",
+            "/a//b",
+            "/./zdesk",
+            "/zdesk/..",
+            "/z desk",
+            "/z\"desk",
+            "/z<desk",
+            "/zdesk?x",
+            "/zdesk#x",
+            "/z%20desk",
+            "/zdésk",
+        ] {
+            let err = ConfigFile::parse_fixture(&with_server(&format!("base_path = {bad:?}")))
+                .and_then(ConfigFile::resolve)
+                .expect_err("should be refused: {bad:?}");
+            assert!(
+                format!("{err:#}").contains("[server].base_path"),
                 "{bad:?} was refused without naming the key: {err:#}"
             );
         }

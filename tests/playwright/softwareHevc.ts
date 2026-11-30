@@ -51,7 +51,7 @@
 // it reads of it.
 import { expect, type Page, test } from "@playwright/test";
 
-import { BASE_URL, logInAndConnectTo } from "./support";
+import { BASE_URL, gatewayUrl, logInAndConnectTo } from "./support";
 
 /// The opt-in, and the target name in one, as the video spec's.
 export const HEVC_TARGET = process.env.ZDESK_PLAYWRIGHT_HEVC_TARGET;
@@ -102,7 +102,7 @@ function watchSession(page: Page): Session {
   // The context's, not the page's: the decoder's files are fetched by the paint
   // worker's decode worker and its threads, not by the page.
   page.context().on("response", (response) => {
-    const url = new URL(response.url());
+    const url = gatewayUrl(response.url());
     if (url.pathname.startsWith("/hevc/")) {
       seen.decoderFiles.push(
         `${response.request().method()} ${url.pathname} ${response.status()}`,
@@ -110,7 +110,7 @@ function watchSession(page: Page): Session {
     }
   });
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname === "/ws") {
       seen.appleMedia = url.searchParams.get("apple_media") ?? undefined;
       seen.pageHevc = url.searchParams.get("page_hevc") ?? undefined;
@@ -168,7 +168,7 @@ function watchSession(page: Page): Session {
 /// it directly with the page's login.
 async function offered(page: Page): Promise<unknown> {
   const response = await page.request.get(
-    new URL("/api/targets", BASE_URL).toString(),
+    new URL("api/targets", BASE_URL).toString(),
   );
   const targets: { name: string; software: unknown }[] = await response.json();
   return targets.find((target) => target.name === HEVC_TARGET)?.software;

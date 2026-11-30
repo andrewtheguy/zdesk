@@ -74,6 +74,7 @@ async fn spawn_app(vnc_port: u16) -> SocketAddr {
         },
         meter: None,
         hevc_wasm: None,
+        base_path: String::new(),
         targets: vec![TargetConfig {
             name: "tigervnc-dummy".to_owned(),
             protocol: Protocol::Vnc,

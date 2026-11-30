@@ -23,9 +23,13 @@
 // that starts asks, and a sink answers with what it shows.
 import { coalesce, type Picture } from "./egfxCompositor.ts";
 import type { PicturePart } from "./egfxPicture.ts";
+import { gatewayScoped } from "./gateway.ts";
 
-/** The channel both ends open, named for the one thing it carries. */
-export const RELAY_CHANNEL = "zdesk-display-relay";
+/**
+ * The channel both ends open, named for the one thing it carries and for the
+ * gateway: another gateway on the origin relays another remote's pictures.
+ */
+export const RELAY_CHANNEL = gatewayScoped("zdesk-display-relay");
 
 /**
  * How many rectangles an update names at most: past this they are sent as the one

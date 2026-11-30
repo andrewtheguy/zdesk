@@ -31,6 +31,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import {
   faults,
+  gatewayUrl,
   leaveSession,
   logInAndConnectTo,
   returnToPicker,
@@ -153,7 +154,7 @@ function watchSession(page: Page): Session {
     acked: 0,
   };
   page.on("websocket", (ws) => {
-    const path = new URL(ws.url()).pathname;
+    const path = gatewayUrl(ws.url()).pathname;
     if (path !== "/ws" && path !== "/ws/display") {
       return;
     }

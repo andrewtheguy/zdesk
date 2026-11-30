@@ -34,11 +34,12 @@ import { expect, type Page, test, type Worker } from "@playwright/test";
 import { fakeOwnDecoder } from "./ownDecoder";
 import {
   faults,
+  gatewayUrl,
   leaveSession,
   logInAndConnectTo,
   returnToPicker,
-  type StartChoices,
   startTarget,
+  type StartChoices,
 } from "./support";
 
 const RDP_TARGET = process.env.ZDESK_PLAYWRIGHT_SWITCH_RDP_TARGET;
@@ -78,13 +79,13 @@ function watch(page: Page): Watched {
   });
   // The context's, not the page's: a module is fetched by a decode worker.
   page.context().on("response", (response) => {
-    const path = new URL(response.url()).pathname;
+    const path = gatewayUrl(response.url()).pathname;
     if (HEVC_MODULE.test(path)) {
       seen.hevcLoads += 1;
     }
   });
   page.on("websocket", (ws) => {
-    const path = new URL(ws.url()).pathname;
+    const path = gatewayUrl(ws.url()).pathname;
     if (path !== "/ws" && path !== "/ws/display") {
       return;
     }

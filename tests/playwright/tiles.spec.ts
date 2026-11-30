@@ -17,7 +17,7 @@
 //     npx playwright test tiles
 import { expect, type Page, test } from "@playwright/test";
 
-import { leaveSession, logInAndConnectTo } from "./support";
+import { gatewayUrl, leaveSession, logInAndConnectTo } from "./support";
 
 /// The opt-in, and the target name in one — the same bargain the audio spec makes.
 /// Its presence is the claim that this gateway has a live target whose picture it
@@ -193,7 +193,7 @@ function watchSession(page: Page): Session {
     acked: [],
   };
   page.on("websocket", (ws) => {
-    const path = new URL(ws.url()).pathname;
+    const path = gatewayUrl(ws.url()).pathname;
     if (path !== "/ws" && path !== "/ws/display") {
       return;
     }

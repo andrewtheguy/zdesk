@@ -11,7 +11,12 @@
 // deterministic transport event, and every assertion below is either a byte in a
 // header or a count of records inside one frame.
 import { expect, test } from "@playwright/test";
-import { leaveSession, logInAndConnect, skipUnlessLiveMac } from "./support";
+import {
+  gatewayUrl,
+  leaveSession,
+  logInAndConnect,
+  skipUnlessLiveMac,
+} from "./support";
 
 // Must match `batch` in src/protocol.rs.
 const BATCH_FRAME_KIND = 0x02;
@@ -190,7 +195,7 @@ test.describe("v4 batch envelope", () => {
       // Watching the audio one would fail the assertion below on an audio frame's
       // 0x03, which would be the wrong reading entirely — audio never appearing
       // here is precisely what giving it a socket bought.
-      if (new URL(ws.url()).pathname !== "/ws/display") {
+      if (gatewayUrl(ws.url()).pathname !== "/ws/display") {
         return;
       }
       ws.on("framereceived", ({ payload }) => {

@@ -246,11 +246,14 @@ whose bitmap updates are sent as tiles by the gateway.
   to try out a use case; one stays maintained only while its benefits justify a
   separate client.
 - There is one frontend build, compiled from Cargo's `OUT_DIR` into the gateway
-  binary (`src/assets.rs`) and served from its origin root. A standalone build
+  binary (`src/assets.rs`) and served from its origin root, or from under a
+  served gateway's `[server].base_path`. A standalone build
   and the release artifact use `frontend/dist`; a Cargo build produces the same
   bundle privately or stages that artifact. Do not add a web root, a
   `static_dir`, or any run-time path the SPA is read from. Every URL the page
-  uses goes through `frontend/src/gateway.ts`.
+  uses goes through `frontend/src/gateway.ts`, which takes the gateway's root
+  from where the bundle's scripts are, and every URL the bundle holds is
+  relative: the document's to its `<base href>`, a script's to the script.
 - The bundle holds two WebAssembly modules, each a directory of its own under
   `frontend/wasm`, all built by the frontend's build for
   `wasm32-unknown-unknown`. `frontend/wasm/egfx` is the compositor, around
@@ -4310,6 +4313,29 @@ private endpoint — `<instance>/gateway.sock`, or a named pipe on Windows — a
 never on TCP, and the thing terminating the proxy is the TUI master, which the
 browser reaches over loopback TCP and which forwards each connection to that
 endpoint.
+
+A reverse proxy can serve a gateway under a path of a site rather than an origin
+of its own, `https://example.com/zdesk/`, with `[server].base_path = "/zdesk"`.
+The gateway then answers every route, the page and its sockets under that path
+and nothing outside it, so the proxy passes the whole path segment through as it
+is rather than stripping it: in Caddy, a `path_regexp ^/zdesk(/|$)` matcher under
+`handle`, not `handle_path`, and not `/zdesk*`, which takes `/zdesktop` too, nor
+`path`, which ignores case where the gateway does not. The
+page is the same bundle: the gateway writes the path into the document's
+`<base href>`, which the bundle's relative URLs resolve against, scopes the login
+cookie's `Path` to it, and names what its pages keep in the browser by it — the
+second display's relay channel and tab, the picker's remembered choices, and a
+tab's claim, its name for itself on a display's socket and whether it is muted —
+so two gateways on one origin do not cross, and a tab that visits one comes back
+to the other still holding its claim there, which resumes its session within
+the reattach grace that any page away from its session has.
+
+A path is not a security boundary. The origin is: a script served anywhere else
+on it can call the gateway with the login cookie the browser holds, whatever the
+cookie's `Path`, and a cookie scoped to `/zdesk` is still sent to a path nested
+under it. Serve a gateway under a path only beside what is trusted as much as the
+gateway itself, and give it an origin of its own otherwise. A managed instance has
+no `[server]` block, and the TUI gives each its own origin.
 
 ### Target passwords
 

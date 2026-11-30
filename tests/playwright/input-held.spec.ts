@@ -13,7 +13,7 @@
 // the proof, never how long anything took.
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 
-import { leaveSession, logInAndConnect } from "./support";
+import { gatewayUrl, leaveSession, logInAndConnect } from "./support";
 
 type Notice = "resizing" | "screenUnavailable";
 const NOTICES: Record<Notice, string> = {
@@ -43,7 +43,7 @@ async function holdSession(page: Page): Promise<Session> {
   const keys: Key[] = [];
   let toPage: WebSocketRoute | null = null;
   await page.routeWebSocket(
-    (url) => url.pathname === "/ws",
+    (url) => gatewayUrl(url.href).pathname === "/ws",
     (ws) => {
       const server = ws.connectToServer();
       toPage = ws;

@@ -30,6 +30,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   BASE_URL,
   chooseDisplay,
+  gatewayUrl,
   leaveSession,
   logInAndConnectTo,
   returnToPicker,
@@ -63,7 +64,7 @@ function watchTraffic(page: Page): Traffic {
     buttons: new Map(),
   };
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname !== "/ws" && url.pathname !== "/ws/display") {
       return;
     }
@@ -256,7 +257,7 @@ test.describe("a drag held past the edge between two displays", () => {
     await chooseDisplay(page, "Display 1", "All Displays");
     const tab = await context.newPage();
     const tabTraffic = watchTraffic(tab);
-    await tab.goto(new URL("/display/2", BASE_URL).toString());
+    await tab.goto(new URL("display/2", BASE_URL).toString());
     await expect(tab.locator("canvas").first()).toBeVisible({
       timeout: 20_000,
     });

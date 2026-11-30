@@ -22,7 +22,7 @@
 //     npx playwright test audio-socket
 import { expect, type Page, test } from "@playwright/test";
 
-import { leaveSession, logInAndConnectTo } from "./support";
+import { gatewayUrl, leaveSession, logInAndConnectTo } from "./support";
 
 /// The binary frame kinds, copied rather than imported: this spec is the independent
 /// check that the gateway put audio where it said it did, and reading the SPA's own
@@ -48,7 +48,7 @@ function watchSockets(page: Page): Traffic[] {
   const seen: Traffic[] = [];
   page.on("websocket", (ws) => {
     const traffic: Traffic = {
-      url: new URL(ws.url()).pathname,
+      url: gatewayUrl(ws.url()).pathname,
       binaryKinds: [],
       controlTypes: [],
       closed: false,

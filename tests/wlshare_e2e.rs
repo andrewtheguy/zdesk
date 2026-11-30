@@ -86,6 +86,7 @@ async fn spawn_app(vnc_port: u16) -> SocketAddr {
         },
         meter: None,
         hevc_wasm: None,
+        base_path: String::new(),
         targets: vec![wlshare, plain],
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

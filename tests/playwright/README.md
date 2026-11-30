@@ -446,7 +446,10 @@ bun run typecheck
 
 The defaults are `http://127.0.0.1:52380/`, the gateway's built-in port, and
 target `mac`. Override the URL with `ZDESK_PLAYWRIGHT_BASE_URL` when the
-gateway's config names another port.
+gateway's config names another port. For a gateway with `[server].base_path`,
+put `tests/base-path-proxy/run.sh` (Caddy in a container) in front of it and
+end the URL with the path, as in `http://127.0.0.1:6123/zdesk/`: every spec
+reads the page's URLs through `gatewayUrl`, which takes the path off.
 Live-target groups are skipped with a message naming their missing opt-in when
 their configuration is absent. The specs always run headless with one worker,
 and share the single session slot, which is why they are sequential by

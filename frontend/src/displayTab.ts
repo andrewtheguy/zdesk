@@ -11,16 +11,25 @@
 // and a reference to this page. The display's page drops both as it loads
 // (`standAlone`): it claims nothing and is let in by the login cookie alone. The
 // reference is made again each time the tab is found, and dropped here then.
-import { GATEWAY_ORIGIN, gatewayUrl } from "./gateway.ts";
+import {
+  GATEWAY_ORIGIN,
+  gatewayPath,
+  gatewayScoped,
+  gatewayUrl,
+} from "./gateway.ts";
 
 /** The page of the display shown in tab `tab`. */
 export function displayTabUrl(tab: number): string {
   return gatewayUrl(`/display/${tab}`);
 }
 
-/** The window name the tab showing display `tab` is opened under. */
+/**
+ * The window name the tab showing display `tab` is opened under: the gateway's,
+ * so another gateway on the origin opening its own display's tab does not find
+ * this one by name and take it away to its own address.
+ */
 export function displayTabName(tab: number): string {
-  return `zdesk-display-${tab}`;
+  return gatewayScoped(`zdesk-display-${tab}`);
 }
 
 /** As much of a window as finding a display's tab takes. */
@@ -50,7 +59,8 @@ export function showDisplayTab(
   try {
     there =
       shown.location.origin === GATEWAY_ORIGIN &&
-      shown.location.pathname.replace(/\/$/, "") === `/display/${tab}`;
+      gatewayPath(shown.location.pathname)?.replace(/\/$/, "") ===
+        `/display/${tab}`;
   } catch {
     // The tab was since taken to another site, whose address is not ours to read.
   }

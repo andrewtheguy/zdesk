@@ -32,6 +32,7 @@ import { expect, type Page, test, type Worker } from "@playwright/test";
 import {
   chooseDisplay,
   faults,
+  gatewayUrl,
   leaveSession,
   logInAndConnectTo,
   returnToPicker,
@@ -208,7 +209,7 @@ function watchSession(page: Page): Session {
     acknowledged: [],
   };
   page.on("websocket", (ws) => {
-    const url = new URL(ws.url());
+    const url = gatewayUrl(ws.url());
     if (url.pathname === "/ws") {
       ws.on("framereceived", ({ payload }) => {
         if (typeof payload !== "string") {

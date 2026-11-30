@@ -18,6 +18,12 @@
 //! through (`frontend/src/egfxCompositor.ts`), as the software HEVC decoder's do.
 //! It costs the page nothing, since all it loads is this origin's.
 //!
+//! The document names where it is served from in its `<base href>`, which Vite's
+//! relative asset URLs (`./assets/…`) and the page's own requests resolve against:
+//! `/` as built, and `[server].base_path` once [`Document`] has written it in, for a
+//! gateway a reverse proxy serves under a path. The TUI's control plane serves the
+//! document as built, from an origin root.
+//!
 //! A gateway that has the archive also serves the software
 //! HEVC decoder ([`crate::hevc_wasm`]), which it read at start-up, at `/hevc/` under
 //! the names it was built with, which the page's decode worker and the decoder's
@@ -42,6 +48,44 @@ struct Frontend;
 
 const INDEX: &str = "index.html";
 
+/// The `<base>` the document is built with (`frontend/index.html`), which
+/// [`Document`] writes a gateway's base path into.
+const BASE: &str = r#"<base href="/" />"#;
+
+/// The document as one gateway serves it: `index.html` with its `<base href>`
+/// naming the path the gateway is served under. Made once, at start-up.
+#[derive(Clone)]
+pub struct Document {
+    body: bytes::Bytes,
+    etag: HeaderValue,
+}
+
+impl Document {
+    /// The document for a gateway under `base_path` (`/zdesk`, or empty at the
+    /// root), which `[server].base_path` held to characters that need no escaping
+    /// in an attribute or a header.
+    pub fn new(base_path: &str) -> Self {
+        let file = index();
+        if base_path.is_empty() {
+            return Self {
+                etag: etag(&file),
+                body: bytes::Bytes::from(file.data.into_owned()),
+            };
+        }
+        let built = std::str::from_utf8(&file.data).expect("Vite writes the document in UTF-8");
+        let body = built.replacen(BASE, &format!(r#"<base href="{base_path}/" />"#), 1);
+        // The built document's hash and the path it was written for: a browser
+        // holding the document of a gateway since moved under another path must
+        // not be told it is still current.
+        let built_etag = etag(&file);
+        let hash = built_etag.to_str().expect("quoted hex").trim_matches('"');
+        Self {
+            etag: quoted(&format!("{hash}{base_path}")),
+            body: bytes::Bytes::from(body),
+        }
+    }
+}
+
 /// The document. Its presence is `build.rs`'s promise: the build fails without
 /// `index.html`, so there is no gateway in which this is `None`.
 fn index() -> EmbeddedFile {
@@ -52,9 +96,10 @@ fn index() -> EmbeddedFile {
 /// 200 so the page's own routes resolve. This is the router's fallback service,
 /// so only paths no route claimed arrive here — `/api/*` has its own 404.
 ///
-/// `decoder` is the software HEVC decoder a gateway that has it loaded, whose
-/// files are served under `/hevc/`.
-pub fn serve(decoder: Option<&HevcDecoder>, request: &Request) -> Response {
+/// `document` is the page as this gateway serves it, for every path that is not
+/// another file. `decoder` is the software HEVC decoder a gateway that has it
+/// loaded, whose files are served under `/hevc/`.
+pub fn serve(document: &Document, decoder: Option<&HevcDecoder>, request: &Request) -> Response {
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
@@ -71,9 +116,17 @@ pub fn serve(decoder: Option<&HevcDecoder>, request: &Request) -> Response {
             quoted(&file.sha256),
         )
     } else {
-        let file = bundle_file(path);
-        let (content_type, etag) = (content_type(&file), etag(&file));
-        (Body::from(file.data), content_type, etag)
+        match Frontend::get(path) {
+            Some(file) if !path.is_empty() && path != INDEX => {
+                let (content_type, etag) = (content_type(&file), etag(&file));
+                (Body::from(file.data), content_type, etag)
+            }
+            _ => (
+                Body::from(document.body.clone()),
+                HeaderValue::from_static("text/html; charset=utf-8"),
+                document.etag.clone(),
+            ),
+        }
     };
 
     if request
@@ -92,8 +145,9 @@ pub fn serve(decoder: Option<&HevcDecoder>, request: &Request) -> Response {
     }
 }
 
-/// The bundle's file at `path`, without its leading `/`: the document for any
-/// path that is not a file, so the page's own routes resolve.
+/// The bundle's file at `path`, without its leading `/`: the document as built for
+/// any path that is not a file, so the page's own routes resolve.
+#[cfg(feature = "tui")]
 fn bundle_file(path: &str) -> EmbeddedFile {
     match Frontend::get(path) {
         Some(file) if !path.is_empty() => file,
@@ -181,11 +235,25 @@ mod tests {
         path: &str,
         if_none_match: Option<&HeaderValue>,
     ) -> Response {
+        get_under("", decoder, path, if_none_match)
+    }
+
+    /// `path` as the router hands it on, from a gateway under `base_path`.
+    fn get_under(
+        base_path: &str,
+        decoder: Option<&HevcDecoder>,
+        path: &str,
+        if_none_match: Option<&HeaderValue>,
+    ) -> Response {
         let mut request = Request::builder().uri(path);
         if let Some(held) = if_none_match {
             request = request.header(header::IF_NONE_MATCH, held);
         }
-        serve(decoder, &request.body(Body::empty()).unwrap())
+        serve(
+            &Document::new(base_path),
+            decoder,
+            &request.body(Body::empty()).unwrap(),
+        )
     }
 
     async fn body(response: Response) -> String {
@@ -319,6 +387,31 @@ mod tests {
         }
     }
 
+    /// The document is built to be served from the root, which its relative asset
+    /// URLs resolve against, and a gateway under a base path names that instead,
+    /// wherever the document is asked for.
+    #[tokio::test]
+    async fn the_document_names_where_it_is_served_from() {
+        let built = body(get("/", None)).await;
+        assert_eq!(built.matches(BASE).count(), 1, "{built}");
+        assert!(built.contains(r#"src="./assets/"#), "{built}");
+        assert_eq!(body(get("/index.html", None)).await, built);
+
+        let root_etag = get("/", None).headers()[header::ETAG].clone();
+        for path in ["/", "/index.html", "/display/2"] {
+            let response = get_under("/zdesk", None, path, None);
+            assert_ne!(response.headers()[header::ETAG], root_etag, "{path}");
+            let served = body(response).await;
+            assert_eq!(
+                served,
+                built.replace(BASE, r#"<base href="/zdesk/" />"#),
+                "{path}"
+            );
+        }
+        let held = get_under("/zdesk", None, "/", Some(&root_etag));
+        assert_eq!(held.status(), StatusCode::OK);
+    }
+
     /// The `ETag` is the content hash, so a browser holding the file gets a 304 for
     /// it and a full answer once the file has changed.
     #[tokio::test]
@@ -345,7 +438,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(
-            serve(None, &request).status(),
+            serve(&Document::new(""), None, &request).status(),
             StatusCode::METHOD_NOT_ALLOWED
         );
     }

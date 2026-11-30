@@ -24,6 +24,7 @@ async fn spawn_app() -> SocketAddr {
         },
         meter: None,
         hevc_wasm: None,
+        base_path: String::new(),
         targets: vec![TargetConfig {
             name: "unreachable".to_owned(),
             protocol: Protocol::Vnc,
