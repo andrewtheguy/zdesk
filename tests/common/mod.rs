@@ -95,10 +95,12 @@ impl ScratchDir {
     /// An instance directory, made inside a directory of its own: a worker locks
     /// `instances.lock` beside its instance, which then goes with the rest
     /// rather than being left in the system's temporary directory for every
-    /// account's tests to share.
+    /// account's tests to share. The tag names the instance and the directory
+    /// around it is short, so the worker's socket inside is no longer a path
+    /// than [`Self::new`] would give it, under the Unix socket's limit.
     pub fn instance(tag: &str) -> Self {
-        let root = Self::root(tag);
-        let path = root.path().join("instance");
+        let root = tempfile::Builder::new().prefix("zdesk-").tempdir().unwrap();
+        let path = root.path().join(tag);
         std::fs::create_dir(&path).unwrap();
         Self { _root: root, path }
     }
