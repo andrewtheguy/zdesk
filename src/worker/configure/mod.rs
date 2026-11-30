@@ -644,7 +644,8 @@ impl Configure {
                         draft.kind.choice()
                     );
                 }
-                let master = if draft.secrets.is_empty() {
+                // Only for a password the save writes, not one left on a hidden row.
+                let master = if draft.secrets_to_write().is_empty() {
                     None
                 } else {
                     Some(master.get()?.clone())

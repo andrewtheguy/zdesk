@@ -251,7 +251,7 @@ impl TargetDraft {
 
     /// The passwords the save writes: each one typed for it, new or a new value
     /// for one already in the file, that a row its kind shows still names.
-    fn secrets_to_write(&self) -> BTreeMap<String, String> {
+    pub(super) fn secrets_to_write(&self) -> BTreeMap<String, String> {
         self.secrets
             .iter()
             .filter(|(name, _)| {
@@ -377,7 +377,8 @@ fn write_target(table: &mut Table, draft: &TargetDraft) -> anyhow::Result<()> {
     );
     put(table, "host", Some(Value::from(draft.host.as_str())));
     let port = match draft.port.trim() {
-        "" => None,
+        // Blank is the default, and so is a `port = 0` the file writes out.
+        "" => unless_default(table, "port", Value::from(0), true),
         port => {
             let port: u16 = port
                 .parse()
@@ -1061,6 +1062,26 @@ vnc_password_ref = \"pi\"
             .find(|line| line.starts_with("pi ="))
             .unwrap();
         assert!(pi.ends_with("\" # pi's"), "{pi}");
+    }
+
+    /// A `port = 0` the file writes out is the default said outright, and stays
+    /// through an edit of the host.
+    #[test]
+    fn a_written_port_zero_stays() {
+        let (_temp, document) = open_text(&crate::config::vaulted(&FILE.replace(
+            "host = \"192.168.1.40\"\n",
+            "host = \"192.168.1.40\"\nport = 0 # the default\n",
+        )));
+        let mut draft = TargetDraft::read(&document, 2).unwrap();
+        draft.host = "pi.lan".to_owned();
+        let candidate = document
+            .candidate(|doc| save_target(doc, &document, &draft, None))
+            .unwrap();
+        assert!(
+            candidate.text.contains("port = 0 # the default"),
+            "{}",
+            candidate.text
+        );
     }
 
     /// A count written with digit separators reads as its number, so the meter

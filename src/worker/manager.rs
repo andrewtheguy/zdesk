@@ -664,6 +664,17 @@ impl Master {
         // for a restart that could not start again.
         crate::worker::check(&text).with_context(|| format!("in {}", path.display()))?;
         let file = ConfigFile::parse_with(&text, Audience::Worker)?;
+        // The one thing the start opens that the check above cannot see: a
+        // database path that is a directory in the instance's state directory.
+        if let Some(meter) = file.meter.as_ref().filter(|meter| meter.enabled) {
+            let database = crate::config::state_dir(path);
+            let database = meter.database_in(&database);
+            anyhow::ensure!(
+                !database.is_dir(),
+                "[meter].database {} is a directory — name the SQLite file in it",
+                database.display()
+            );
+        }
         if !file.needs_master() {
             return Ok(None);
         }
@@ -4477,6 +4488,23 @@ mod tests {
             .local_addr()
             .unwrap()
             .port()
+    }
+
+    /// A meter database that is a directory in the state directory is refused
+    /// before a running instance would be stopped for a start that fails on it.
+    #[test]
+    fn a_meter_database_that_is_a_directory_is_refused_before_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        let path = dir.path().join("zdesk.toml");
+        let target = "[[targets]]\nname = \"w\"\nprotocol = \"vnc\"\nhost = \"h\"\n";
+        std::fs::write(
+            &path,
+            format!("[meter]\nenabled = true\ndatabase = \"data\"\n\n{target}"),
+        )
+        .unwrap();
+        let err = Master::default().key_for(&path).unwrap_err();
+        assert!(format!("{err:#}").contains("is a directory"), "{err:#}");
     }
 
     /// The master password is the keychain's, made once: a second control plane

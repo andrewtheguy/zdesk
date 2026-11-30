@@ -685,6 +685,30 @@ fn a_change_left_for_another_password_is_dropped() {
     assert_eq!(shared(&rig.file()), shared(&before));
 }
 
+/// A password left on a row the target's kind no longer shows is not written,
+/// so the save does not ask the keychain for the master password either.
+#[test]
+fn a_password_left_on_a_hidden_row_needs_no_master() {
+    let _store = crate::keychain::empty_test_store();
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    let mut draft = TargetDraft::read(rig.configure.document(), 2).unwrap();
+    draft.secrets.insert("pi".to_owned(), "rotated".to_owned());
+    draft.kind = Kind::Rdp;
+    draft.username = "me".to_owned();
+    draft.password = Some("shared".to_owned());
+    let draft = Draft::Target(Box::new(draft));
+    let (.., candidate) = rig
+        .configure
+        .form_candidate(&draft, &mut rig.master)
+        .unwrap();
+    assert!(
+        !candidate.text.contains("vnc_password_ref"),
+        "{}",
+        candidate.text
+    );
+    assert!(crate::keychain::load().unwrap().is_none());
+}
+
 /// Values are refused as they are typed where the save would refuse them, and
 /// a target the screens cannot read is left to the file.
 #[test]

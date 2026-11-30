@@ -2017,6 +2017,18 @@ pub struct MeterSection {
     pub max_records: usize,
 }
 
+impl MeterSection {
+    /// The database's path with the gateway's state directory at `state_dir`.
+    pub fn database_in(&self, state_dir: &Path) -> PathBuf {
+        // `join` keeps an absolute path as written.
+        state_dir.join(
+            self.database
+                .as_deref()
+                .unwrap_or(Path::new(METER_DATABASE)),
+        )
+    }
+}
+
 /// A week of one-minute timeframes, for a socket busy all week.
 fn default_meter_max_records() -> usize {
     10_080
@@ -2150,6 +2162,13 @@ impl ConfigFile {
                 "[meter].database is empty — name the SQLite file, or leave the key out for \
                  meter.sqlite3 in the gateway's state directory"
             );
+            if let Some(database) = &meter.database {
+                let text = database.to_string_lossy();
+                anyhow::ensure!(
+                    database.file_name().is_some() && !text.ends_with(std::path::is_separator),
+                    "[meter].database {text:?} names a directory — name the SQLite file in it"
+                );
+            }
             anyhow::ensure!(
                 meter.max_records >= 1,
                 "[meter].max_records must be at least 1"
@@ -2598,13 +2617,7 @@ impl ConfigFile {
         section
             .filter(|section| section.enabled)
             .map(|section| MeterConfig {
-                // `join` keeps an absolute path as written.
-                database: state_dir.join(
-                    section
-                        .database
-                        .as_deref()
-                        .unwrap_or(Path::new(METER_DATABASE)),
-                ),
+                database: section.database_in(state_dir),
                 max_records: section.max_records,
             })
     }
@@ -3541,6 +3554,8 @@ mod tests {
             ("database = \"u.sqlite3\"", "enabled"),
             ("enabled = false\ndatabase = \"\"", "[meter].database"),
             ("enabled = true\ndatabase = \"\"", "[meter].database"),
+            ("enabled = true\ndatabase = \".\"", "names a directory"),
+            ("enabled = true\ndatabase = \"meter/\"", "names a directory"),
             (
                 "enabled = true\ndatabase = \"u.sqlite3\"\ninterval_secs = 60",
                 "interval_secs",

@@ -52,7 +52,7 @@ pub(super) fn diff(old: &str, new: &str) -> Vec<Line> {
 const MAX_CELLS: usize = 1 << 20;
 
 /// `old` against `new` as their longest shared run of lines.
-fn between(old: &[(&str, bool)], new: &[(&str, bool)]) -> Vec<Line> {
+fn between(old: &[(&str, bool, bool)], new: &[(&str, bool, bool)]) -> Vec<Line> {
     let (n, m) = (old.len(), new.len());
     if (n + 1).saturating_mul(m + 1) > MAX_CELLS {
         return old
@@ -122,8 +122,9 @@ pub(super) fn hunks(lines: &[Line], context: usize) -> Vec<Option<&Line>> {
 
 /// Each line with whether its value is hidden: a line inside `[passwords]` or
 /// `[master]`, however the header is quoted or escaped, or one that sets either
-/// before any table, as a dotted key or an inline table.
-fn sections(text: &str) -> Vec<(&str, bool)> {
+/// before any table, as a dotted key or an inline table; and whether it is
+/// inside a multi-line string an earlier line opened, hidden whole if so.
+fn sections(text: &str) -> Vec<(&str, bool, bool)> {
     // The first key of a path as TOML reads it, escapes and all; one that does
     // not parse is compared as written.
     let vault = |path: &str| {
@@ -136,8 +137,17 @@ fn sections(text: &str) -> Vec<(&str, bool)> {
         matches!(name, "passwords" | "master")
     };
     let mut table: Option<bool> = None;
+    // The quotes closing the multi-line string open at this line, and whether
+    // its value is hidden.
+    let mut open: Option<(&str, bool)> = None;
     text.lines()
         .map(|line| {
+            if let Some((quotes, hidden)) = open {
+                if line.matches(quotes).count() % 2 == 1 {
+                    open = None;
+                }
+                return (line, hidden, true);
+            }
             let trimmed = line.trim();
             if trimmed.starts_with('[') {
                 let name = trimmed.trim_start_matches('[');
@@ -148,13 +158,20 @@ fn sections(text: &str) -> Vec<(&str, bool)> {
                 Some(hidden) => hidden,
                 None => trimmed.split_once('=').is_some_and(|(key, _)| vault(key)),
             };
-            (line, hidden)
+            if !trimmed.starts_with('#') {
+                open = ["\"\"\"", "'''"]
+                    .into_iter()
+                    .find(|quotes| line.matches(quotes).count() % 2 == 1)
+                    .map(|quotes| (quotes, hidden));
+            }
+            (line, hidden, false)
         })
         .collect()
 }
 
-fn shown(change: Change, (line, hidden): (&str, bool)) -> Line {
+fn shown(change: Change, (line, hidden, inside): (&str, bool, bool)) -> Line {
     let text = match line.split_once('=') {
+        _ if hidden && inside => "…".to_owned(),
         Some((key, _)) if hidden && !line.trim_start().starts_with('#') => {
             format!("{}= \"…\"", key)
         }
@@ -191,8 +208,8 @@ mod tests {
         assert!(lines.iter().all(|line| !line.text.contains("$ZD")));
     }
 
-    /// A vault written with a quoted or escaped header, a dotted key or an
-    /// inline table is hidden just the same.
+    /// A vault written with a quoted or escaped header, a dotted key, an inline
+    /// table or a multi-line string is hidden just the same.
     #[test]
     fn every_spelling_of_the_vault_is_hidden() {
         for (old, new) in [
@@ -205,6 +222,14 @@ mod tests {
                 "[\"pass\\u0077ords\"]\na = \"$ZD;new\"\n",
             ),
             ("passwords.a = \"$ZD;old\"\n", "passwords.a = \"$ZD;new\"\n"),
+            (
+                "[passwords]\na = \"\"\"\n$ZD;old\n\"\"\"\n",
+                "[passwords]\na = \"\"\"\n$ZD;new\n\"\"\"\n",
+            ),
+            (
+                "passwords.a = '''\n$ZD;old'''\n",
+                "passwords.a = '''\n$ZD;new'''\n",
+            ),
             (
                 "passwords = { a = \"$ZD;old\" }\n",
                 "passwords = { a = \"$ZD;new\" }\n",
