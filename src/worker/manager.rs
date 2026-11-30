@@ -664,16 +664,11 @@ impl Master {
         // for a restart that could not start again.
         crate::worker::check(&text).with_context(|| format!("in {}", path.display()))?;
         let file = ConfigFile::parse_with(&text, Audience::Worker)?;
-        // The one thing the start opens that the check above cannot see: a
-        // database path that is a directory in the instance's state directory.
+        // The one thing the start opens that the check above cannot see: the
+        // meter's database, which an existing file has to be.
         if let Some(meter) = file.meter.as_ref().filter(|meter| meter.enabled) {
-            let database = crate::config::state_dir(path);
-            let database = meter.database_in(&database);
-            anyhow::ensure!(
-                !database.is_dir(),
-                "[meter].database {} is a directory — name the SQLite file in it",
-                database.display()
-            );
+            let database = meter.database_in(&crate::config::state_dir(path));
+            crate::throughput::ThroughputStore::check(&database)?;
         }
         if !file.needs_master() {
             return Ok(None);
@@ -4490,21 +4485,27 @@ mod tests {
             .port()
     }
 
-    /// A meter database that is a directory in the state directory is refused
-    /// before a running instance would be stopped for a start that fails on it.
+    /// A meter database the start would refuse, a directory or a file that is
+    /// not one, is refused before a running instance would be stopped for it.
     #[test]
-    fn a_meter_database_that_is_a_directory_is_refused_before_a_start() {
+    fn a_meter_database_the_start_refuses_is_refused_before_it() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "plain text").unwrap();
         let path = dir.path().join("zdesk.toml");
         let target = "[[targets]]\nname = \"w\"\nprotocol = \"vnc\"\nhost = \"h\"\n";
-        std::fs::write(
-            &path,
-            format!("[meter]\nenabled = true\ndatabase = \"data\"\n\n{target}"),
-        )
-        .unwrap();
-        let err = Master::default().key_for(&path).unwrap_err();
-        assert!(format!("{err:#}").contains("is a directory"), "{err:#}");
+        for (database, says) in [
+            ("data", "is a directory"),
+            ("notes.txt", "is not a zdesk throughput database"),
+        ] {
+            std::fs::write(
+                &path,
+                format!("[meter]\nenabled = true\ndatabase = \"{database}\"\n\n{target}"),
+            )
+            .unwrap();
+            let err = Master::default().key_for(&path).unwrap_err();
+            assert!(format!("{err:#}").contains(says), "{err:#}");
+        }
     }
 
     /// The master password is the keychain's, made once: a second control plane

@@ -37,7 +37,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use log::warn;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::Serialize;
 use tokio::sync::Notify;
 use tokio::time::{MissedTickBehavior, interval_at};
@@ -733,8 +733,45 @@ impl ThroughputStore {
                 })?;
             return Ok(());
         }
+        Self::ours(&transaction, path, application_id)
+    }
+
+    /// Whether the database at `path`, when there is one, is one [`Self::open`]
+    /// would take, checked without writing to it: what a restart asks before it
+    /// stops a running gateway for a start that would refuse the file. A missing
+    /// file passes, since the start creates it.
+    pub fn check(path: &Path) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !path.is_dir(),
+            "[meter].database {} is a directory — name the SQLite file in it",
+            path.display()
+        );
+        if !path.exists() {
+            return Ok(());
+        }
+        let not_ours = || format!("{} is not a zdesk throughput database", path.display());
+        // Read-write without create, as a reader of a WAL database needs, and
+        // only read through.
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("cannot open {}", path.display()))?;
+        connection
+            .busy_timeout(Duration::from_secs(5))
+            .context("cannot set the busy timeout")?;
+        let application_id: i64 = connection
+            .query_row("PRAGMA application_id", [], |row| row.get(0))
+            .with_context(not_ours)?;
+        Self::ours(&connection, path, application_id)
+    }
+
+    /// The checks an existing database passes to be this module's: its
+    /// application id, its schema version and SQLite's quick integrity check.
+    fn ours(connection: &Connection, path: &Path, application_id: i64) -> anyhow::Result<()> {
+        let not_ours = || format!("{} is not a zdesk throughput database", path.display());
         anyhow::ensure!(application_id == APPLICATION_ID, "{}", not_ours());
-        let version: i64 = transaction
+        let version: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .with_context(not_ours)?;
         anyhow::ensure!(
@@ -743,7 +780,7 @@ impl ThroughputStore {
              move the file away to start a new one",
             path.display()
         );
-        let check: String = transaction
+        let check: String = connection
             .query_row("PRAGMA quick_check", [], |row| row.get(0))
             .with_context(|| format!("cannot check {}", path.display()))?;
         anyhow::ensure!(
@@ -1390,6 +1427,37 @@ mod tests {
             let file = PathBuf::from(format!("{}{suffix}", path.display()));
             let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600, "{}", file.display());
+        }
+    }
+
+    /// What a restart asks before it stops a gateway: a missing file and the
+    /// database a running gateway holds open pass, and a file the start would
+    /// refuse is refused, left as it was.
+    #[test]
+    fn a_database_is_checked_without_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        ThroughputStore::check(&dir.path().join("new.sqlite3")).unwrap();
+
+        let live = dir.path().join("meter.sqlite3");
+        let store = ThroughputStore::open(&config(live.clone(), 10)).unwrap();
+        store
+            .write(&[record(Some("mac"), Socket::Session, 0, 1, 1)])
+            .unwrap();
+        ThroughputStore::check(&live).unwrap();
+
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, b"not a database, but somebody's").unwrap();
+        let empty = dir.path().join("empty.sqlite3");
+        std::fs::write(&empty, b"").unwrap();
+        for (path, says) in [
+            (&text, "is not a zdesk throughput database"),
+            (&empty, "is not a zdesk throughput database"),
+            (&dir.path().to_path_buf(), "is a directory"),
+        ] {
+            let before = path.is_file().then(|| std::fs::read(path).unwrap());
+            let error = ThroughputStore::check(path).expect_err(says);
+            assert!(format!("{error:#}").contains(says), "{error:#}");
+            assert_eq!(path.is_file().then(|| std::fs::read(path).unwrap()), before);
         }
     }
 
