@@ -396,7 +396,10 @@ impl Configure {
     }
 
     fn open_row(&mut self, selected: usize) -> Screen {
-        let document = self.document();
+        let document = self
+            .document
+            .as_deref()
+            .expect("only the invalid screen has no document");
         let form = |draft, focus| Screen::Form(Box::new(Form::new(draft, focus)));
         match selected {
             0 => form(
@@ -424,12 +427,23 @@ impl Configure {
                 selected: 0,
                 panel: None,
             },
-            row => match TargetDraft::read(document, row - INSTANCE_ROWS) {
-                Some(draft) => form(Draft::Target(Box::new(draft)), 1),
-                None => Screen::Kinds {
-                    selected: 0,
-                    form: None,
-                },
+            row if row - INSTANCE_ROWS < document.file.targets.len() => {
+                match TargetDraft::read(document, row - INSTANCE_ROWS) {
+                    Some(draft) => form(Draft::Target(Box::new(draft)), 1),
+                    None => {
+                        self.say(
+                            "the targets are not written as [[targets]] tables here; f edits the \
+                             file"
+                                .to_owned(),
+                            true,
+                        );
+                        Screen::Overview { selected }
+                    }
+                }
+            }
+            _ => Screen::Kinds {
+                selected: 0,
+                form: None,
             },
         }
     }
@@ -664,7 +678,11 @@ impl Configure {
                 document.candidate(|doc| document::save_meter(doc, *enabled, database, records))?,
             ),
             Draft::Archive { archive } => (
-                "HEVC decoder".to_owned(),
+                {
+                    // Checked again: the file may have gone since it was typed.
+                    self.check(draft, Row::Archive, archive.trim())?;
+                    "HEVC decoder".to_owned()
+                },
                 "saved the HEVC decoder".to_owned(),
                 2,
                 document.candidate(|doc| document::save_archive(doc, archive))?,
@@ -846,18 +864,23 @@ impl Configure {
                             return stay(Some(Panel::Type(typing)));
                         }
                     };
-                    let secrets =
-                        [(typing.name.clone(), std::mem::take(&mut typing.password))].into();
+                    let secrets = [(typing.name.clone(), typing.password.clone())].into();
                     let document = self.document();
-                    let candidate = document
-                        .candidate(|doc| document::put_secrets(doc, document, &secrets, &master));
-                    self.review(
-                        candidate,
-                        format!("password {}", typing.name),
-                        format!("changed {}", typing.name),
-                        PASSWORDS_ROW,
-                        back,
-                    )
+                    match document
+                        .candidate(|doc| document::put_secrets(doc, document, &secrets, &master))
+                    {
+                        Ok(candidate) => self.review(
+                            Ok(candidate),
+                            format!("password {}", typing.name),
+                            format!("changed {}", typing.name),
+                            PASSWORDS_ROW,
+                            back,
+                        ),
+                        Err(error) => {
+                            typing.error = Some(format!("{error:#}"));
+                            stay(Some(Panel::Type(typing)))
+                        }
+                    }
                 }
                 Some(false) => back,
                 None => stay(Some(Panel::Type(typing))),
@@ -1008,7 +1031,12 @@ impl Configure {
         }
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => review.offset = review.offset.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => review.offset += 1,
+            KeyCode::Down | KeyCode::Char('j') => {
+                let last = diff::hunks(&review.candidate.lines, 1)
+                    .len()
+                    .saturating_sub(1);
+                review.offset = (review.offset + 1).min(last);
+            }
             KeyCode::Esc => return (review.back, Outcome::Stay),
             KeyCode::Enter => match self.document().write(&review.candidate) {
                 Ok(()) => {
@@ -1061,11 +1089,13 @@ impl Configure {
                 anyhow::ensure!(port != 0, "a port is 1 to 65535");
             }
             Row::Target(Field::Size) if !value.is_empty() => {
-                crate::config::parse_size(value)?;
+                let (w, h) = crate::config::parse_size(value)?;
+                anyhow::ensure!(w > 0 && h > 0, "a width and a height both above zero");
             }
             Row::BrandingLogo if !value.is_empty() => crate::config::check_logo(value)?,
             Row::MeterRecords if !value.is_empty() => {
-                let records: usize = value
+                // An integer as TOML writes one, which is what the save writes.
+                let records: i64 = value
                     .parse()
                     .map_err(|_| anyhow::anyhow!("a number of records, as in 10080"))?;
                 anyhow::ensure!(records >= 1, "at least one record");
@@ -1340,8 +1370,16 @@ impl Configure {
             }
             if chosen && let Some(panel) = &form.panel {
                 let lines = self.panel_lines(panel, &form.draft, width);
+                let top = body.len();
+                let count = lines.len();
                 body.extend(lines);
-                focus_line = body.len() - 1;
+                focus_line = match panel {
+                    // The selected choice, under the box's top border when it has one.
+                    Panel::Choose {
+                        choices, selected, ..
+                    } => top + selected + usize::from(count > choices.len()),
+                    _ => body.len() - 1,
+                };
             }
         }
         if let Draft::Target(draft) = &form.draft
@@ -2019,7 +2057,9 @@ fn field_text(draft: &TargetDraft, field: Field) -> &str {
 fn decoder(document: &Document, dir: &Path) -> Decoder {
     match document.file.hevc_archive(&crate::config::data_dir(dir)) {
         None => Decoder::Missing,
-        Some(path) if !path.is_file() => Decoder::Missing,
+        // Only a named archive resolves to a path that is not there, and the
+        // worker refuses to start on one.
+        Some(path) if !path.is_file() => Decoder::Refused(format!("no file at {}", path.display())),
         Some(path) => match crate::hevc_wasm::HevcDecoder::load(&path) {
             Ok(_) => Decoder::Found,
             Err(error) => Decoder::Refused(format!("{error:#}")),
@@ -2218,12 +2258,18 @@ impl TargetDraft {
         }
     }
 
+    /// Point `field` at `name`. A password typed for a name neither row now
+    /// names is dropped with it, so a change to a shared password is not saved
+    /// for the targets that keep it once this one has moved to another.
     fn set_reference(&mut self, field: Field, name: Option<String>) {
         match field {
             Field::Password => self.password = name,
             Field::VncPassword => self.vnc_password = name,
             _ => {}
         }
+        let (password, vnc) = (self.password.clone(), self.vnc_password.clone());
+        self.secrets
+            .retain(|typed, _| password.as_ref() == Some(typed) || vnc.as_ref() == Some(typed));
     }
 
     fn is_empty(&self, field: Field) -> bool {

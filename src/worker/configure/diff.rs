@@ -16,14 +16,51 @@ pub(super) struct Line {
 
 /// `old` against `new`, line by line, as the longest run of lines the two share.
 ///
-/// A config is a few hundred lines at most, so the plain quadratic table is
-/// enough. Lines inside `[passwords]` and `[master]` are compared as written, so
+/// The lines both share at the start and the end are set aside first, so the
+/// quadratic table covers only what lies between them, a handful of lines for any
+/// edit the screens make; past [`MAX_CELLS`] of it, the lines between are shown
+/// as all removed and then all added rather than the table being built. Lines inside `[passwords]` and `[master]` are compared as written, so
 /// a password changed under the same name is still a changed line, and shown
 /// with their values hidden: what is in them is ciphertext, and nothing to read.
 pub(super) fn diff(old: &str, new: &str) -> Vec<Line> {
     let old: Vec<_> = sections(old);
     let new: Vec<_> = sections(new);
+    let head = old.iter().zip(&new).take_while(|(a, b)| a.0 == b.0).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a.0 == b.0)
+        .count();
+    let mut lines: Vec<_> = new[..head]
+        .iter()
+        .map(|line| shown(Change::Same, *line))
+        .collect();
+    lines.extend(between(
+        &old[head..old.len() - tail],
+        &new[head..new.len() - tail],
+    ));
+    lines.extend(
+        new[new.len() - tail..]
+            .iter()
+            .map(|line| shown(Change::Same, *line)),
+    );
+    lines
+}
+
+/// The most cells the table in [`between`] is built with: a few megabytes.
+const MAX_CELLS: usize = 1 << 20;
+
+/// `old` against `new` as their longest shared run of lines.
+fn between(old: &[(&str, bool)], new: &[(&str, bool)]) -> Vec<Line> {
     let (n, m) = (old.len(), new.len());
+    if (n + 1).saturating_mul(m + 1) > MAX_CELLS {
+        return old
+            .iter()
+            .map(|line| shown(Change::Removed, *line))
+            .chain(new.iter().map(|line| shown(Change::Added, *line)))
+            .collect();
+    }
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
@@ -83,17 +120,29 @@ pub(super) fn hunks(lines: &[Line], context: usize) -> Vec<Option<&Line>> {
     shown
 }
 
-/// Each line with whether it is inside a table whose values are hidden.
+/// Each line with whether its value is hidden: a line inside `[passwords]` or
+/// `[master]`, however the header is quoted, or one that sets either before
+/// any table, as a dotted key or an inline table.
 fn sections(text: &str) -> Vec<(&str, bool)> {
-    let mut hidden = false;
+    let vault = |name: &str| {
+        let name = name.trim().trim_matches(['"', '\'']);
+        matches!(name, "passwords" | "master")
+    };
+    let mut table: Option<bool> = None;
     text.lines()
         .map(|line| {
             let trimmed = line.trim();
             if trimmed.starts_with('[') {
                 let name = trimmed.trim_start_matches('[');
-                let name = name.split(']').next().unwrap_or("").trim();
-                hidden = matches!(name, "passwords" | "master");
+                let name = name.split(']').next().unwrap_or("");
+                table = Some(vault(name.split('.').next().unwrap_or("")));
             }
+            let hidden = match table {
+                Some(hidden) => hidden,
+                None => trimmed
+                    .split_once('=')
+                    .is_some_and(|(key, _)| vault(key.split('.').next().unwrap_or(""))),
+            };
             (line, hidden)
         })
         .collect()
@@ -135,6 +184,58 @@ mod tests {
             ]
         );
         assert!(lines.iter().all(|line| !line.text.contains("$ZD")));
+    }
+
+    /// A vault written with a quoted header, a dotted key or an inline table is
+    /// hidden just the same.
+    #[test]
+    fn every_spelling_of_the_vault_is_hidden() {
+        for (old, new) in [
+            (
+                "[\"passwords\"]\na = \"$ZD;old\"\n",
+                "[\"passwords\"]\na = \"$ZD;new\"\n",
+            ),
+            ("passwords.a = \"$ZD;old\"\n", "passwords.a = \"$ZD;new\"\n"),
+            (
+                "passwords = { a = \"$ZD;old\" }\n",
+                "passwords = { a = \"$ZD;new\" }\n",
+            ),
+            (
+                "master = { salt = \"s1\" }\n",
+                "master = { salt = \"s2\" }\n",
+            ),
+        ] {
+            let lines = diff(old, new);
+            assert_eq!(
+                lines
+                    .iter()
+                    .filter(|line| line.change != Change::Same)
+                    .count(),
+                2,
+                "{old}"
+            );
+            assert!(
+                lines
+                    .iter()
+                    .all(|line| !line.text.contains("$ZD") && !line.text.contains("s1")),
+                "{lines:?}"
+            );
+        }
+    }
+
+    /// Past the bound, what lies between the shared lines is removed and added
+    /// whole, and the shared lines around it are kept.
+    #[test]
+    fn a_change_too_large_to_compare_line_by_line_is_shown_whole() {
+        let old: String = (0..1100).map(|i| format!("a{i}\n")).collect();
+        let new: String = (0..1100).map(|i| format!("b{i}\n")).collect();
+        let (old, new) = (format!("top\n{old}end\n"), format!("top\n{new}end\n"));
+        let lines = diff(&old, &new);
+        assert_eq!(lines.first().unwrap().change, Change::Same);
+        assert_eq!(lines.last().unwrap().change, Change::Same);
+        assert_eq!(lines[1].text, "a0");
+        assert_eq!(lines[1101].text, "b0");
+        assert_eq!(lines.len(), 2 + 2200);
     }
 
     #[test]

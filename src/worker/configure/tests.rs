@@ -633,3 +633,151 @@ fn the_instance_sections_save_through_their_forms() {
     rig.press(KeyCode::Enter);
     assert!(rig.screen().contains("✗ no file at"), "{}", rig.screen());
 }
+
+/// A shared password changed and then left for another is not changed for the
+/// targets that keep it.
+#[test]
+fn a_change_left_for_another_password_is_dropped() {
+    let _store = crate::keychain::empty_test_store();
+    let text = format!(
+        "{TARGETS}\n[[targets]]\nname = \"lab\"\nprotocol = \"rdp\"\nhost = \"lab\"\nusername = \"u\"\npassword_ref = \"lab\"\n"
+    );
+    let mut rig = Rig::new(&crate::config::vaulted(&text));
+    let before = rig.file();
+    rig.select(INSTANCE_ROWS);
+    rig.keys(&[KeyCode::Enter]);
+    // name, host, port, username, domain, password
+    for _ in 0..5 {
+        rig.press(KeyCode::Down);
+    }
+    rig.keys(&[KeyCode::Enter, KeyCode::Down, KeyCode::Enter]);
+    assert!(rig.screen().contains("change shared"), "{}", rig.screen());
+    rig.type_text("rotated");
+    rig.press(KeyCode::Enter);
+    rig.type_text("rotated");
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.screen().contains("typed; written on save"),
+        "{}",
+        rig.screen()
+    );
+    // Then lab's password instead: keep, change, new, lab.
+    rig.press(KeyCode::Enter);
+    rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
+    assert!(
+        rig.screen().contains("password          lab"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Char('s'));
+    let screen = rig.screen();
+    assert!(screen.contains("+ password_ref = \"lab\""), "{screen}");
+    assert!(
+        !screen.contains("shared = "),
+        "the shared password is left as it was: {screen}"
+    );
+    rig.press(KeyCode::Enter);
+    let shared = |text: &str| {
+        text.lines()
+            .find(|line| line.starts_with("shared = "))
+            .map(str::to_owned)
+    };
+    assert_eq!(shared(&rig.file()), shared(&before));
+}
+
+/// Values are refused as they are typed where the save would refuse them, and
+/// a target the screens cannot read is left to the file.
+#[test]
+fn values_the_save_refuses_are_refused_as_typed() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS);
+    rig.keys(&[KeyCode::Enter]);
+    // name, host, port, username, domain, password, size
+    for _ in 0..6 {
+        rig.press(KeyCode::Down);
+    }
+    rig.press(KeyCode::Enter);
+    rig.type_text("1920x0");
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.screen().contains("✗ a width and a height"),
+        "{}",
+        rig.screen()
+    );
+
+    let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
+    rig.select(1);
+    rig.keys(&[KeyCode::Enter, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
+    rig.type_text("10000000000000000000");
+    rig.press(KeyCode::Enter);
+    assert!(
+        rig.screen().contains("✗ a number of records"),
+        "{}",
+        rig.screen()
+    );
+
+    let mut rig = Rig::new("targets = [{ name = \"v\", protocol = \"vnc\", host = \"h\" }]\n");
+    rig.select(INSTANCE_ROWS);
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("not written as [[targets]] tables"),
+        "{screen}"
+    );
+    assert!(!screen.contains("What is it?"), "{screen}");
+}
+
+/// An archive `[hevc_wasm]` names that is not there is said to be refused,
+/// since the worker will not start on it.
+#[test]
+fn a_named_archive_that_is_missing_is_refused() {
+    let rig = Rig::new("[hevc_wasm]\narchive = \"gone.tar.gz\"\n");
+    assert!(
+        rig.screen().contains("refused: Enter says why"),
+        "{}",
+        rig.screen()
+    );
+}
+
+/// The review stops scrolling at its last line, so one Up moves it back.
+#[test]
+fn the_review_scroll_stops_at_the_end() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS + 2);
+    rig.press(KeyCode::Char('D'));
+    let first = rig.screen();
+    for _ in 0..50 {
+        rig.press(KeyCode::Down);
+    }
+    let end = rig.screen();
+    rig.press(KeyCode::Up);
+    assert_ne!(rig.screen(), end);
+    assert_ne!(first, end);
+}
+
+/// A password change the file refuses is said in its panel, which keeps what
+/// was typed.
+#[test]
+fn a_refused_password_change_keeps_its_panel() {
+    let _store = crate::keychain::empty_test_store();
+    let foreign = crate::vault::MasterPassword::new("another account's".to_owned()).unwrap();
+    let (section, key) = crate::vault::Key::create(&foreign).unwrap();
+    let text = format!(
+        "{TARGETS}\n[master]\nsalt = \"{}\"\ncheck = \"{}\"\n\n[passwords]\npi = \"{}\"\nshared = \"{}\"\n",
+        section.salt,
+        section.check,
+        key.encrypt("one").unwrap(),
+        key.encrypt("two").unwrap()
+    );
+    let mut rig = Rig::new(&text);
+    rig.select(PASSWORDS_ROW);
+    rig.keys(&[KeyCode::Enter, KeyCode::Enter]);
+    rig.type_text("three");
+    rig.press(KeyCode::Enter);
+    rig.type_text("three");
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("another account's"), "{screen}");
+    assert!(screen.contains("change pi"), "{screen}");
+    assert!(screen.contains("•••••"), "{screen}");
+}

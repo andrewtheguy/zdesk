@@ -76,7 +76,11 @@ impl Document {
     ) -> anyhow::Result<Candidate> {
         let mut doc = self.doc.clone();
         edit(&mut doc)?;
-        keep_comments_first(&mut doc);
+        // Only a file of comments alone, as the template is: a file with tables
+        // keeps its closing comments where they are.
+        if self.doc.as_table().is_empty() {
+            keep_comments_first(&mut doc);
+        }
         let text = doc.to_string();
         anyhow::ensure!(
             text != self.text,
@@ -90,6 +94,10 @@ impl Document {
     }
 
     /// Replace the file with `candidate`, unless it is no longer the file read.
+    ///
+    /// The file is read again just before it is replaced, which catches a save
+    /// made elsewhere while the screens were open; an editor saving between that
+    /// read and the replace is not locked out, and nothing here can lock it out.
     pub(super) fn write(&self, candidate: &Candidate) -> Result<(), WriteError> {
         let now = std::fs::read_to_string(&self.path)
             .with_context(|| format!("cannot read {}", self.path.display()))
@@ -115,13 +123,12 @@ impl Document {
         users
     }
 
-    fn table(&self, name: &str) -> Option<&Table> {
-        self.doc.get(name).and_then(Item::as_table)
-    }
-
-    /// A string of `[section]` as written, or empty.
+    /// A string of `[section]` as written, or empty; the section may be written
+    /// as an inline table.
     pub(super) fn section_str(&self, section: &str, key: &str) -> String {
-        self.table(section)
+        self.doc
+            .get(section)
+            .and_then(Item::as_table_like)
             .and_then(|table| table.get(key))
             .and_then(Item::as_value)
             .map(|value| match value {
@@ -248,7 +255,7 @@ impl TargetDraft {
             .iter()
             .filter(|(name, _)| {
                 self.password.as_ref() == Some(*name)
-                    || self.vnc_password.as_ref() == Some(*name)
+                    || (self.shows(Field::VncPassword) && self.vnc_password.as_ref() == Some(*name))
                     || file.passwords.contains_key(*name)
             })
             .map(|(name, secret)| (name.clone(), secret.clone()))
@@ -288,6 +295,14 @@ fn keep_comments_first(doc: &mut DocumentMut) {
 }
 
 fn targets_mut(doc: &mut DocumentMut) -> anyhow::Result<&mut ArrayOfTables> {
+    // `targets = []` is no targets yet, and the first is written as [[targets]].
+    if doc
+        .get("targets")
+        .and_then(Item::as_array)
+        .is_some_and(|array| array.is_empty())
+    {
+        doc.remove("targets");
+    }
     doc.entry("targets")
         .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
         .as_array_of_tables_mut()
@@ -295,6 +310,11 @@ fn targets_mut(doc: &mut DocumentMut) -> anyhow::Result<&mut ArrayOfTables> {
 }
 
 fn section_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> anyhow::Result<&'a mut Table> {
+    // An inline table is written out as a table of its own once it is edited.
+    if let Some(Item::Value(Value::InlineTable(inline))) = doc.get(name) {
+        let table = inline.clone().into_table();
+        doc.insert(name, Item::Table(table));
+    }
     doc.entry(name)
         .or_insert(Item::Table(Table::new()))
         .as_table_mut()
@@ -324,7 +344,6 @@ fn put(table: &mut Table, key: &str, value: Option<Value>) {
 }
 
 fn text(value: &str) -> Option<Value> {
-    let value = value.trim();
     (!value.is_empty()).then(|| Value::from(value))
 }
 
@@ -334,14 +353,16 @@ fn text(value: &str) -> Option<Value> {
 fn write_target(table: &mut Table, draft: &TargetDraft) -> anyhow::Result<()> {
     let kind = draft.kind;
     let shows = |field| draft.shows(field);
-    put(table, "name", Some(Value::from(draft.name.trim())));
+    // Each value as the form holds it: what is typed is trimmed as it is kept,
+    // and one left alone is written back as the file had it.
+    put(table, "name", Some(Value::from(draft.name.as_str())));
     put(table, "protocol", Some(Value::from(kind.protocol().name())));
     put(
         table,
         "subtype",
         kind.subtype().map(|subtype| Value::from(subtype.name())),
     );
-    put(table, "host", Some(Value::from(draft.host.trim())));
+    put(table, "host", Some(Value::from(draft.host.as_str())));
     let port = match draft.port.trim() {
         "" => None,
         port => {
@@ -494,7 +515,7 @@ pub(super) fn delete_target(doc: &mut DocumentMut, index: usize) -> anyhow::Resu
         if still.iter().any(|kept| kept == name) || dropped.iter().any(|gone| gone == name) {
             continue;
         }
-        if let Some(passwords) = doc.get_mut("passwords").and_then(Item::as_table_mut) {
+        if let Some(passwords) = doc.get_mut("passwords").and_then(Item::as_table_like_mut) {
             passwords.remove(name);
             dropped.push(name.to_owned());
         }
@@ -584,14 +605,21 @@ pub(super) fn rename_password(doc: &mut DocumentMut, from: &str, to: &str) -> an
         passwords.contains_key(from),
         "[passwords] no longer has {from}"
     );
-    // Rebuilt in order, so the renamed entry keeps its place.
+    // Rebuilt in order, so the renamed entry keeps its place, and with each
+    // key as written, so the comments above them stay.
     let entries: Vec<_> = passwords
         .iter()
-        .map(|(key, item)| (key.to_owned(), item.clone()))
+        .filter_map(|(key, _)| passwords.get_key_value(key))
+        .map(|(key, item)| (key.clone(), item.clone()))
         .collect();
     passwords.clear();
     for (key, item) in entries {
-        passwords.insert(if key == from { to } else { &key }, item);
+        let key = if key.get() == from {
+            toml_edit::Key::new(to).with_leaf_decor(key.leaf_decor().clone())
+        } else {
+            key
+        };
+        passwords.insert_formatted(&key, item);
     }
     if let Some(targets) = doc
         .get_mut("targets")
@@ -803,6 +831,116 @@ vnc_password_ref = \"pi\"
                 .is_err(),
             "a named password is not deleted"
         );
+    }
+
+    fn open_text(text: &str) -> (tempfile::TempDir, Document) {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("zdesk.toml");
+        std::fs::write(&path, text).unwrap();
+        let Opened::Valid(document) = open(&path) else {
+            panic!("refused: {text}");
+        };
+        (temp, *document)
+    }
+
+    /// Comments closing a file stay at its end through an edit elsewhere, and a
+    /// value nobody edited is written back as the file had it.
+    #[test]
+    fn an_edit_leaves_the_rest_of_the_file_as_written() {
+        let text = crate::config::vaulted(&FILE.replace("name = \"pi\"", "name = \"pi \""))
+            + "\n# the end\n";
+        let (_temp, document) = open_text(&text);
+        let mut draft = TargetDraft::read(&document, 2).unwrap();
+        draft.host = "pi.lan".to_owned();
+        let candidate = document
+            .candidate(|doc| save_target(doc, &document, &draft, None))
+            .unwrap();
+        assert!(
+            candidate.text.contains("name = \"pi \""),
+            "{}",
+            candidate.text
+        );
+        assert!(
+            candidate.text.trim_end().ends_with("# the end"),
+            "{}",
+            candidate.text
+        );
+        assert!(candidate.text.starts_with("# my machines\n"));
+    }
+
+    /// Sections written inline are read, and edited as tables; an empty
+    /// `targets = []` takes a first target, and an inline `[passwords]` loses the
+    /// one a deleted target alone named.
+    #[test]
+    fn inline_sections_are_read_and_edited() {
+        let (_temp, document) = open_text("branding = { text = \"Home\" }\ntargets = []\n");
+        assert_eq!(document.section_str("branding", "text"), "Home");
+        let candidate = document
+            .candidate(|doc| save_branding(doc, "Work", ""))
+            .unwrap();
+        assert!(
+            candidate.text.contains("[branding]\ntext = \"Work\""),
+            "{}",
+            candidate.text
+        );
+        let mut draft = TargetDraft::new(Kind::Vnc);
+        draft.name = "v".to_owned();
+        draft.host = "h".to_owned();
+        let candidate = document
+            .candidate(|doc| save_target(doc, &document, &draft, None))
+            .unwrap();
+        assert!(
+            candidate.text.contains("[[targets]]\nname = \"v\""),
+            "{}",
+            candidate.text
+        );
+
+        let (_temp, document) = open_text(
+            "passwords = { v = \"\" }\n[[targets]]\nname = \"v\"\nprotocol = \"vnc\"\nhost = \"h\"\nvnc_password_ref = \"v\"\n",
+        );
+        let candidate = document
+            .candidate(|doc| delete_target(doc, 0).map(|dropped| assert_eq!(dropped, ["v"])))
+            .unwrap();
+        assert!(!candidate.text.contains("v = "), "{}", candidate.text);
+    }
+
+    /// A rename keeps the comments written above every entry, its own included.
+    #[test]
+    fn a_rename_keeps_the_comments_in_passwords() {
+        let text =
+            crate::config::vaulted(FILE).replacen("[passwords]\n", "[passwords]\n# first\n", 1);
+        let text = text.replacen("\npi = ", "\n# the pi\npi = ", 1);
+        let (_temp, document) = open_text(&text);
+        let candidate = document
+            .candidate(|doc| rename_password(doc, "shared", "account"))
+            .unwrap();
+        assert!(
+            candidate.text.contains("# the pi\npi = "),
+            "{}",
+            candidate.text
+        );
+        assert!(candidate.text.contains("# first\n"), "{}", candidate.text);
+    }
+
+    /// A password typed for a row the kind no longer shows is not written.
+    #[test]
+    fn a_password_for_a_hidden_row_is_not_written() {
+        let (_temp, document) = open_text("# nothing yet\n");
+        let master = MasterPassword::new("correct horse battery staple".to_owned()).unwrap();
+        let mut draft = TargetDraft::new(Kind::Vnc);
+        draft.name = "box".to_owned();
+        draft.host = "box.lan".to_owned();
+        draft.username = "me".to_owned();
+        draft.password = Some("box".to_owned());
+        draft.vnc_password = Some("box-vnc".to_owned());
+        draft.secrets.insert("box".to_owned(), "one".to_owned());
+        draft.secrets.insert("box-vnc".to_owned(), "two".to_owned());
+        draft.kind = Kind::Rdp;
+        let candidate = document
+            .candidate(|doc| save_target(doc, &document, &draft, Some(&master)))
+            .unwrap();
+        assert!(candidate.text.contains("box = "), "{}", candidate.text);
+        assert!(!candidate.text.contains("box-vnc"), "{}", candidate.text);
     }
 
     /// A password set from the form is encrypted under the master password, in

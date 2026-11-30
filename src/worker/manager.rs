@@ -660,6 +660,9 @@ impl Master {
     fn key_for(&mut self, path: &Path) -> anyhow::Result<Option<Key>> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
+        // The whole check a worker starts with, before a running one is stopped
+        // for a restart that could not start again.
+        crate::worker::check(&text).with_context(|| format!("in {}", path.display()))?;
         let file = ConfigFile::parse_with(&text, Audience::Worker)?;
         if !file.needs_master() {
             return Ok(None);

@@ -109,8 +109,9 @@ impl Kind {
                  macOS account. Full or Adaptive picture, chosen in the browser."
             }
             Self::ArdHighPerformance => {
-                "macOS Screen Sharing in High Performance mode: a virtual display at the \
-                 window's size, with the Mac's HEVC picture and sound. Can lay out two displays."
+                "macOS Screen Sharing in High Performance mode: a virtual display that follows \
+                 the window or keeps a set size, with the Mac's HEVC or H.264 picture and its \
+                 sound. Can lay out two displays."
             }
             Self::Wlshare => {
                 "wlshare, our wlroots VNC server, with its extensions: H.264 video or tiles, \
