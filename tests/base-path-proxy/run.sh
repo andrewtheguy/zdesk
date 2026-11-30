@@ -7,8 +7,9 @@
 #       tests/base-path-proxy/run.sh
 #
 # GATEWAY is the gateway's listen address, BASE_PATH its [server].base_path,
-# and PROXY_PORT where the site is served; the specs then run against
-# ZDESK_PLAYWRIGHT_BASE_URL=http://127.0.0.1:$PROXY_PORT$BASE_PATH/. The
+# and PROXY_PORT where the site is served; the specs then run against the
+# base path with exactly one trailing slash, as in
+# ZDESK_PLAYWRIGHT_BASE_URL=http://127.0.0.1:6123/zdesk/. The
 # container shares the host's network, so the gateway is reached on loopback.
 # ZDESK_TEST_CONTAINER_RUNTIME picks docker over podman, as for the e2e tests.
 set -eu

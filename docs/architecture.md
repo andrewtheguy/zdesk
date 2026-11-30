@@ -4327,7 +4327,8 @@ cookie's `Path` to it, and names what its pages keep in the browser by it — th
 second display's relay channel and tab, the picker's remembered choices, and a
 tab's claim, its name for itself on a display's socket and whether it is muted —
 so two gateways on one origin do not cross, and a tab that visits one comes back
-to the other still holding its session there.
+to the other still holding its claim there, which resumes its session within
+the reattach grace that any page away from its session has.
 
 A path is not a security boundary. The origin is: a script served anywhere else
 on it can call the gateway with the login cookie the browser holds, whatever the

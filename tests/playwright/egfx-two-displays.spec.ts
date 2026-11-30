@@ -24,6 +24,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import {
   BASE_URL,
+  gatewayKey,
   chooseDisplay,
   gatewayUrl,
   leaveSession,
@@ -151,14 +152,15 @@ test.describe("a target that passes its pipeline over two virtual displays", () 
     await page.getByRole("button", { name: "Close menu" }).click();
     expect(context.pages()).toHaveLength(2);
     expect(await tab.evaluate(() => performance.timeOrigin)).toBe(loaded);
+    const claim = gatewayKey("zdesk.sessionId");
     expect(
-      await page.evaluate(() => sessionStorage.getItem("zdesk.sessionId")),
+      await page.evaluate((key) => sessionStorage.getItem(key), claim),
     ).not.toBeNull();
     expect(
-      await tab.evaluate(() => [
-        sessionStorage.getItem("zdesk.sessionId"),
-        window.opener,
-      ]),
+      await tab.evaluate(
+        (key) => [sessionStorage.getItem(key), window.opener],
+        claim,
+      ),
     ).toEqual([null, null]);
 
     // Its socket named the second column, beside its size, and carried no

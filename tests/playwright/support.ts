@@ -14,6 +14,12 @@ export const BASE_URL =
 /// `http://host/zdesk/`, or empty for one at the root of its origin.
 const BASE_PATH = new URL(BASE_URL).pathname.replace(/\/$/, "");
 
+/// A name the page keeps in the browser, as it names it under this gateway: the
+/// base path appended, as `gatewayScoped` (frontend/src/gateway.ts) does.
+export function gatewayKey(name: string): string {
+  return `${name}${BASE_PATH}`;
+}
+
 /// A URL the page asked for, its path as the gateway names it: the base path
 /// taken off, so `/zdesk/ws` is `/ws` for a gateway served under `/zdesk`.
 export function gatewayUrl(raw: string): URL {
