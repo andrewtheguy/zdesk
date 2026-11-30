@@ -25,7 +25,7 @@ password_ref = \"shared\"
 [[targets]]
 name = \"pi\"
 protocol = \"vnc\"
-host = \"192.168.1.40\"
+host = \"fdb8::40\"
 vnc_password_ref = \"pi\"
 ";
 
@@ -166,7 +166,7 @@ fn configure_lists_every_section_and_the_targets() {
         "passwords         2",
         "office           Windows Remote Desktop",
         "mac              Mac Screen Sharing · Standard",
-        "pi               VNC server",
+        "pi               VNC server                       [fdb8::40]:5900",
         "+ add a target",
     ] {
         assert!(screen.contains(row), "{row}: {screen}");

@@ -1769,7 +1769,10 @@ fn target_specs(target: &TargetConfig) -> Vec<String> {
         Some(subtype) => format!("{} {}", target.protocol.name(), subtype.name()),
     };
     lines.push(spec("protocol", &protocol));
-    lines.push(spec("address", &format!("{}:{}", target.host, target.port)));
+    lines.push(spec(
+        "address",
+        &crate::engine::host_port(&target.host, target.port),
+    ));
 
     let mut credentials = Vec::new();
     if !target.username.is_empty() {

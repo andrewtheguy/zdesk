@@ -1263,12 +1263,11 @@ impl Configure {
                 target.port
             };
             let text = format!(
-                "{} {:<16} {:<32} {}:{}",
+                "{} {:<16} {:<32} {}",
                 if chosen { '›' } else { ' ' },
                 target.name,
                 Kind::of(target.protocol, target.subtype).label(),
-                target.host,
-                port
+                crate::engine::host_port(&target.host, port)
             );
             body.push(vec![if chosen {
                 (text, Some(Color::Yellow), true)
