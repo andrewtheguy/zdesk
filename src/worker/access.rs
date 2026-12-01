@@ -146,23 +146,15 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    pub fn message(self) -> String {
+    /// The refusal as the page reads it: a `kind`, with the count it needs to
+    /// say it. The page writes the sentence, in its own language.
+    pub fn to_json(self) -> serde_json::Value {
         match self {
-            Self::NotSixDigits => "A PIN is six digits.".to_owned(),
-            Self::Wrong { left } => format!(
-                "That is not the PIN. {left} more wrong {} and it is withdrawn.",
-                if left == 1 { "entry" } else { "entries" }
-            ),
-            Self::Used => {
-                "The PIN has already logged a browser in. Press P in the zDesk TUI for a new one."
-                    .to_owned()
-            }
-            Self::Withdrawn => format!(
-                "The PIN was withdrawn after {MAX_WRONG} wrong entries. Press P in the zDesk TUI for a new one."
-            ),
-            Self::Expired => {
-                "The PIN has expired. Press P in the zDesk TUI for a new one.".to_owned()
-            }
+            Self::NotSixDigits => serde_json::json!({ "kind": "six_digits" }),
+            Self::Wrong { left } => serde_json::json!({ "kind": "wrong", "left": left }),
+            Self::Used => serde_json::json!({ "kind": "used" }),
+            Self::Withdrawn => serde_json::json!({ "kind": "withdrawn", "after": MAX_WRONG }),
+            Self::Expired => serde_json::json!({ "kind": "expired" }),
         }
     }
 }
@@ -286,12 +278,12 @@ pub fn cookie_values<'a>(cookie: Option<&'a str>, name: &'a str) -> impl Iterato
 }
 
 /// What the page's PIN form says before any entry, when no entry could succeed.
-pub fn pin_problem(state: &PinState) -> Option<String> {
+pub fn pin_problem(state: &PinState) -> Option<serde_json::Value> {
     match state {
         PinState::Open { .. } => None,
-        PinState::Used { .. } => Some(Refusal::Used.message()),
-        PinState::Expired => Some(Refusal::Expired.message()),
-        PinState::Withdrawn => Some(Refusal::Withdrawn.message()),
+        PinState::Used { .. } => Some(Refusal::Used.to_json()),
+        PinState::Expired => Some(Refusal::Expired.to_json()),
+        PinState::Withdrawn => Some(Refusal::Withdrawn.to_json()),
     }
 }
 

@@ -76,6 +76,14 @@ export const zhCN: Messages = {
   "pin.hint":
     "输入 zDesk TUI 访问面板中显示的 6 位 PIN，格式为 123-456 或 123456。",
   "pin.label": "PIN",
+  "pin.refusal.sixDigits": "PIN 是 6 位数字。",
+  "pin.refusal.wrong_one": "PIN 不正确。再输错 {left} 次，它将被作废。",
+  "pin.refusal.wrong_other": "PIN 不正确。再输错 {left} 次，它将被作废。",
+  "pin.refusal.used":
+    "此 PIN 已让一个浏览器登录。在 zDesk TUI 中按 P 获取新的 PIN。",
+  "pin.refusal.withdrawn":
+    "输错 {after} 次后，此 PIN 已被作废。在 zDesk TUI 中按 P 获取新的 PIN。",
+  "pin.refusal.expired": "此 PIN 已过期。在 zDesk TUI 中按 P 获取新的 PIN。",
 
   // Instances.tsx: the TUI control plane's landing page.
   "instances.heading": "zDesk 实例",

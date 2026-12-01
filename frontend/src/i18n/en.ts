@@ -85,6 +85,17 @@ export const en = {
   "pin.hint":
     "Enter the 6-digit PIN shown in the access panel of the zDesk TUI, as 123-456 or 123456.",
   "pin.label": "PIN",
+  "pin.refusal.sixDigits": "A PIN is six digits.",
+  "pin.refusal.wrong_one":
+    "That is not the PIN. {left} more wrong entry and it is withdrawn.",
+  "pin.refusal.wrong_other":
+    "That is not the PIN. {left} more wrong entries and it is withdrawn.",
+  "pin.refusal.used":
+    "The PIN has already logged a browser in. Press P in the zDesk TUI for a new one.",
+  "pin.refusal.withdrawn":
+    "The PIN was withdrawn after {after} wrong entries. Press P in the zDesk TUI for a new one.",
+  "pin.refusal.expired":
+    "The PIN has expired. Press P in the zDesk TUI for a new one.",
 
   // Instances.tsx: the TUI control plane's landing page.
   "instances.heading": "zDesk instances",

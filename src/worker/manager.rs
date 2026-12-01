@@ -3861,7 +3861,7 @@ async fn log_in(
             write_json(
                 &mut client,
                 "401 Unauthorized",
-                &serde_json::json!({ "error": refusal.message() }),
+                &serde_json::json!({ "refusal": refusal.to_json() }),
                 &[],
             )
             .await
@@ -5587,7 +5587,9 @@ mod tests {
             );
             let left = MAX_WRONG - 1;
             assert!(
-                response.contains(&format!("{left} more wrong entries")),
+                response.contains(&format!(
+                    r#"{{"refusal":{{"kind":"wrong","left":{left}}}}}"#
+                )),
                 "only this one counted: {host}: {response}"
             );
 
@@ -5614,7 +5616,7 @@ mod tests {
             let again = send(port, &post(host, format!("http://{host}:{port}"), &pin)).await;
             assert!(
                 again.starts_with("HTTP/1.1 401 Unauthorized")
-                    && again.contains("already logged a browser in"),
+                    && again.contains(r#"{"refusal":{"kind":"used"}}"#),
                 "{host}: {again}"
             );
 

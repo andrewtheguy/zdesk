@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { AppVersion } from "./AppVersion.tsx";
 import { gatewayFetch } from "./gateway.ts";
 import { t } from "./i18n/index.ts";
+import { refusalText } from "./pinRefusal.ts";
 
 // The TUI shows and copies the PIN as 123-456. The field keeps what was typed,
 // a dash or spaces included, and only the entry it sends drops them: rewriting
@@ -50,14 +51,14 @@ export default function PinLogin({
           (res) =>
             res.json() as Promise<{
               authenticated?: boolean;
-              problem?: string | null;
+              problem?: unknown;
             }>,
         )
         .then((status) => {
           if (status.authenticated) {
             setLoggedIn(true);
           } else {
-            setError(status.problem ?? null);
+            setError(refusalText(status.problem));
           }
         })
         .catch(() => {});
@@ -91,8 +92,12 @@ export default function PinLogin({
         globalThis.location.reload();
         return;
       }
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      setError(body.error ?? t("login.failed", { status: res.status }));
+      const body = (await res.json().catch(() => ({}))) as {
+        refusal?: unknown;
+      };
+      setError(
+        refusalText(body.refusal) ?? t("login.failed", { status: res.status }),
+      );
       setPin("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("login.unreachable"));
