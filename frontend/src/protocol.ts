@@ -143,16 +143,29 @@ export interface RemoteClipboard extends ClipboardSnapshot {
   seq: number;
 }
 
-// One of the remote's displays, as the picker lists it. The strings are built
-// by the remote end and shown verbatim: the Mac knows how its own displays are
-// named and numbered, and saying it once keeps every part of the panel consistent.
+// What a display is called, as the gateway sends it: the page words it in its
+// own language (displayLabel.ts). Only an output's name is the remote's own text.
+export type DisplayLabel =
+  | { kind: "number"; number: number }
+  | { kind: "virtual" }
+  | { kind: "output"; name: string }
+  | { kind: "all" };
+
+// The line under a display's label: its size in points and the scale beside it
+// where the engine states one, or "one browser tab each" under All Displays.
+export type DisplayDetail =
+  | { kind: "size"; width: number; height: number; scale: number | null }
+  | { kind: "tabs" }
+  | { kind: "none" };
+
+// One of the remote's displays, as the picker lists it.
 export interface DisplayInfo {
   // Opaque here — whatever goes back in a "selectDisplay".
   id: number;
-  // Short enough for a button: "Display 2", or "Virtual display".
-  label: string;
-  // The line under it: "1600×1000 at 2x".
-  detail: string;
+  // Short enough for a button: Display 2, or Virtual display.
+  label: DisplayLabel;
+  // The line under it: 1600×1000 at 2x.
+  detail: DisplayDetail;
   main: boolean;
   // A display the remote made for this purpose rather than one of its screens.
   virtual: boolean;

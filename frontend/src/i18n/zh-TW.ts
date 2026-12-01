@@ -215,6 +215,11 @@ export const zhTW: Messages = {
   "help.gesture.swipeAction": "捲動",
 
   // DisplayMenu.tsx and DisplayPanel.tsx: a display's tab and the display picker.
+  "display.label.virtual": "虛擬顯示器",
+  "display.label.all": "所有顯示器",
+  "display.detail.tabs": "每個顯示器一個瀏覽器分頁",
+  "display.detail.size": "{width}×{height}",
+  "display.detail.scaled": "{width}×{height}，{scale}x",
   "display.numbered": "顯示器 {display}",
   "display.disconnect": "中斷連線",
   "display.disconnect.title": "不再於這個分頁中顯示這個顯示器",
@@ -521,7 +526,7 @@ export const zhTW: Messages = {
   "session.tab.noSession":
     "這個瀏覽器沒有開啟中的工作階段。請先在另一個分頁中開始一個。",
   "session.tab.notShown":
-    "只有在提供「All Displays」的目標上，並在工作階段的顯示器選單中選取它時，顯示器 {display} 才會在這裡顯示。",
+    "只有在提供「所有顯示器」的目標上，並在工作階段的顯示器選單中選取它時，顯示器 {display} 才會在這裡顯示。",
 
   // gatewayVersion.ts: a page that outlived its gateway.
   "version.unstated":

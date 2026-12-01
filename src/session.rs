@@ -4014,8 +4014,8 @@ mod tests {
             active: 0,
             displays: vec![crate::protocol::DisplayInfo {
                 id: 1,
-                label: "Display 2".into(),
-                detail: String::new(),
+                label: crate::protocol::DisplayLabel::Number { number: 2 },
+                detail: crate::protocol::DisplayDetail::None,
                 main: false,
                 virtual_display: true,
                 tab,
@@ -4198,8 +4198,8 @@ mod tests {
                 active: 0,
                 displays: vec![crate::protocol::DisplayInfo {
                     id: 1,
-                    label: "Display 2".into(),
-                    detail: String::new(),
+                    label: crate::protocol::DisplayLabel::Number { number: 2 },
+                    detail: crate::protocol::DisplayDetail::None,
                     main: false,
                     virtual_display: true,
                     tab: Some(2),

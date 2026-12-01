@@ -137,7 +137,10 @@ interface Session {
   /** Every control message's `type`, in arrival order. */
   controlTypes: string[];
   /** The last display list, and the entry being shared. */
-  displays?: { active: number; displays: { id: number; label: string }[] };
+  displays?: {
+    active: number;
+    displays: { id: number; label: { kind: string; number?: number } }[];
+  };
   /** Every `mosaic`'s regions, in arrival order: empty ends a composition. */
   mosaics: { pixels: MosaicRect; points: MosaicRect }[][];
   /** The last `oversize`'s cause: why the desktop is held, or null. */
@@ -497,8 +500,12 @@ test.describe("a Standard Mac of two screens shown one at a time", () => {
       seen.displays?.displays.map((display) => display.id),
       "no Combined Display entry",
     ).not.toContain(COMBINED);
-    const label = (id: number) =>
-      seen.displays?.displays.find((display) => display.id === id)?.label ?? "";
+    // A Mac's screens are numbered; the English page says "Display N".
+    const label = (id: number) => {
+      const number = seen.displays?.displays.find((display) => display.id === id)
+        ?.label.number;
+      return number === undefined ? "" : `Display ${number}`;
+    };
 
     // The view the Mac names, then batches painted after it.
     const shows = async (id: number) => {

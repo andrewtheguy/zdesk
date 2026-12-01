@@ -1305,11 +1305,10 @@ pub const UNSCALED: f32 = 1.0;
 
 /// One of the remote's displays, as a client lists it for the user to pick from.
 ///
-/// The strings are built by the engine from what the remote said and passed
-/// through: the Mac knows how its displays are named and numbered and a
-/// compositor knows what it calls its outputs, and having them say so once keeps
-/// the browser panel reading it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What it is called and how big it is, rather than sentences: the page words
+/// them in its own language. Only a compositor's output name is the remote's own
+/// text, passed through as it is.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DisplayInfo {
     /// Opaque to every client — whatever the engine wants back in
     /// [`ClientMsg::SelectDisplay`]. On the Apple dialect it is a
@@ -1318,10 +1317,10 @@ pub struct DisplayInfo {
     /// against wlshare it is the output's `wl_output` global; on RDP it is the
     /// display's place in the row the host laid out, from zero.
     pub id: u32,
-    /// Short enough for a menu item: `"Display 2"`, or `"Virtual display"`.
-    pub label: String,
-    /// The line under it: `"1600×1000 at 2x"`.
-    pub detail: String,
+    /// What a menu item calls it: *Display 2*, or *Virtual display*.
+    pub label: DisplayLabel,
+    /// The line under it: *1600×1000 at 2x*.
+    pub detail: DisplayDetail,
     /// The remote's primary screen.
     pub main: bool,
     /// A display the remote made for this purpose rather than one of its own
@@ -1336,6 +1335,68 @@ pub struct DisplayInfo {
     /// a column of its framebuffer, and by the VNC engine for a High Performance
     /// Mac's second display.
     pub tab: Option<u32>,
+}
+
+/// What a [`DisplayInfo`] is called. Its `Display` is the English, for logs and
+/// tests; the page says it in its own language.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DisplayLabel {
+    /// *Display N*, counted from one.
+    Number { number: u32 },
+    /// The one virtual display a Mac made for this session.
+    Virtual,
+    /// What the compositor calls its output, such as `DP-2`.
+    Output { name: String },
+    /// The engine's own entry for every display at once.
+    All,
+}
+
+impl std::fmt::Display for DisplayLabel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number { number } => write!(f, "Display {number}"),
+            Self::Virtual => f.write_str("Virtual display"),
+            Self::Output { name } => f.write_str(name),
+            Self::All => f.write_str("All Displays"),
+        }
+    }
+}
+
+/// The line under a [`DisplayLabel`]. Its `Display` is the English, as the
+/// label's is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DisplayDetail {
+    /// Its size in points, and the scale beside it where the engine states one.
+    Size {
+        width: u32,
+        height: u32,
+        scale: Option<f32>,
+    },
+    /// *All Displays*: one browser tab each.
+    Tabs,
+    /// Nothing to say under it.
+    None,
+}
+
+impl std::fmt::Display for DisplayDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Size {
+                width,
+                height,
+                scale: None,
+            } => write!(f, "{width}×{height}"),
+            Self::Size {
+                width,
+                height,
+                scale: Some(scale),
+            } => write!(f, "{width}×{height} at {scale}x"),
+            Self::Tabs => f.write_str("One browser tab each"),
+            Self::None => Ok(()),
+        }
+    }
 }
 
 /// Why a desktop has no picture: see [`ServerMsg::Oversize`].
@@ -1927,8 +1988,8 @@ enum ControlMsg<'a> {
 #[derive(Serialize)]
 struct WireDisplay<'a> {
     id: u32,
-    label: &'a str,
-    detail: &'a str,
+    label: &'a DisplayLabel,
+    detail: &'a DisplayDetail,
     main: bool,
     #[serde(rename = "virtual")]
     virtual_display: bool,
@@ -2740,16 +2801,24 @@ mod tests {
             displays: vec![
                 DisplayInfo {
                     id: 7,
-                    label: "Display 1".to_owned(),
-                    detail: "1920×1080 at 1x".to_owned(),
+                    label: DisplayLabel::Number { number: 1 },
+                    detail: DisplayDetail::Size {
+                        width: 1920,
+                        height: 1080,
+                        scale: Some(1.0),
+                    },
                     main: true,
                     virtual_display: false,
                     tab: None,
                 },
                 DisplayInfo {
                     id: 9,
-                    label: "Virtual display".to_owned(),
-                    detail: "3200×2000 at 2x".to_owned(),
+                    label: DisplayLabel::Virtual,
+                    detail: DisplayDetail::Size {
+                        width: 3200,
+                        height: 2000,
+                        scale: Some(2.0),
+                    },
                     main: false,
                     virtual_display: true,
                     tab: None,
@@ -2761,7 +2830,7 @@ mod tests {
             // `virtual` on the wire: reserved in Rust, ordinary in JavaScript.
             Some(json) => assert_eq!(
                 json,
-                r#"{"type":"displays","active":7,"displays":[{"id":7,"label":"Display 1","detail":"1920×1080 at 1x","main":true,"virtual":false,"tab":null},{"id":9,"label":"Virtual display","detail":"3200×2000 at 2x","main":false,"virtual":true,"tab":null}]}"#
+                r#"{"type":"displays","active":7,"displays":[{"id":7,"label":{"kind":"number","number":1},"detail":{"kind":"size","width":1920,"height":1080,"scale":1.0},"main":true,"virtual":false,"tab":null},{"id":9,"label":{"kind":"virtual"},"detail":{"kind":"size","width":3200,"height":2000,"scale":2.0},"main":false,"virtual":true,"tab":null}]}"#
             ),
             None => panic!("displays must be a text frame"),
         }

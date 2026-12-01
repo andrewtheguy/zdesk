@@ -211,6 +211,11 @@ export const zhCN: Messages = {
   "help.gesture.swipeAction": "滚动",
 
   // DisplayMenu.tsx and DisplayPanel.tsx: a display's tab and the display picker.
+  "display.label.virtual": "虚拟显示器",
+  "display.label.all": "所有显示器",
+  "display.detail.tabs": "每个显示器一个浏览器标签页",
+  "display.detail.size": "{width}×{height}",
+  "display.detail.scaled": "{width}×{height}，{scale}x",
   "display.numbered": "显示器 {display}",
   "display.disconnect": "断开连接",
   "display.disconnect.title": "不再在此标签页中显示此显示器",
@@ -514,7 +519,7 @@ export const zhCN: Messages = {
   "session.tab.noSession":
     "此浏览器没有打开的会话。请先在另一个标签页中开始一个会话。",
   "session.tab.notShown":
-    "只有在提供“All Displays”的目标上，并在会话的显示器菜单中选中它时，显示器 {display} 才会在这里显示。",
+    "只有在提供“所有显示器”的目标上，并在会话的显示器菜单中选中它时，显示器 {display} 才会在这里显示。",
 
   // gatewayVersion.ts: a page that outlived its gateway.
   "version.unstated":

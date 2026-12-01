@@ -18,6 +18,7 @@
 // session exposes one framebuffer and no list.
 
 import { type ReactNode, useRef } from "react";
+import { displayDetail, displayLabel } from "./displayLabel.ts";
 import { displayTabName, displayTabUrl, showDisplayTab } from "./displayTab.ts";
 import { useDockedHeight, useIsDesktop } from "./dockedPanel.ts";
 import { t } from "./i18n/index.ts";
@@ -120,8 +121,8 @@ export default function DisplayPanel({
                 {active ? "✓" : ""}
               </span>
               <span className="dp-text">
-                <span className="dp-label">{display.label}</span>
-                <span className="dp-detail">{display.detail}</span>
+                <span className="dp-label">{displayLabel(display)}</span>
+                <span className="dp-detail">{displayDetail(display)}</span>
               </span>
             </button>
           );
@@ -134,7 +135,9 @@ export default function DisplayPanel({
             (display) =>
               display.tab !== null && (
                 <DisplayTabLink key={display.id} tab={display.tab}>
-                  {t("display.picker.openInTab", { display: display.label })}
+                  {t("display.picker.openInTab", {
+                    display: displayLabel(display),
+                  })}
                 </DisplayTabLink>
               ),
           )}

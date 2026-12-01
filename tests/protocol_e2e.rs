@@ -3052,7 +3052,7 @@ async fn high_performance_configures_a_virtual_display_and_round_trips_clipboard
     let displays = msg["displays"].as_array().expect("a display array");
     assert_eq!(displays.len(), 1, "{msg}");
     assert_eq!(displays[0]["id"], MAC_VIRTUAL_DISPLAY, "{msg}");
-    assert_eq!(displays[0]["label"], "Virtual display", "{msg}");
+    assert_eq!(displays[0]["label"]["kind"], "virtual", "{msg}");
     assert_eq!(displays[0]["virtual"], true, "{msg}");
     assert_eq!(msg["active"], MAC_VIRTUAL_DISPLAY, "{msg}");
     // No picture: the Mac's ZRLE is stepped over, and the picture is the media

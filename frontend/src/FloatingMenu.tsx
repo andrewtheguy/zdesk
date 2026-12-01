@@ -12,6 +12,7 @@ import { appWindow, onAppWindowChange } from "./appWindow.ts";
 import { ClipboardPanel } from "./ClipboardPanel.tsx";
 import DisplayPanel, { DisplayTabLink } from "./DisplayPanel.tsx";
 import { desktopViewportSize, sizeWindowToDesktop } from "./desktopWindow.ts";
+import { displayLabel } from "./displayLabel.ts";
 import {
   FloatingButton,
   hideChromeShortcut,
@@ -474,7 +475,11 @@ function DisplaySection({
         aria-pressed={open}
         title={t("menu.display.title")}
       >
-        {open ? t("menu.display.hide") : (active?.label ?? t("menu.display"))}
+        {open
+          ? t("menu.display.hide")
+          : active
+            ? displayLabel(active)
+            : t("menu.display")}
       </button>
       {/* A display shown in a tab of its own is one click from the drawer: All
           Displays is what a session of two starts on, and the other display is
@@ -486,9 +491,11 @@ function DisplaySection({
               key={display.id}
               tab={display.tab}
               className="toolbar-btn toolbar-link"
-              title={t("menu.display.tabTitle", { display: display.label })}
+              title={t("menu.display.tabTitle", {
+                display: displayLabel(display),
+              })}
             >
-              {t("menu.display.open", { display: display.label })}
+              {t("menu.display.open", { display: displayLabel(display) })}
             </DisplayTabLink>
           ),
       )}
@@ -743,8 +750,8 @@ function DisplaysHelp({ shown }: { shown: DisplayInfo[] }) {
           <div key={display.id} className="help-item">
             <dt>
               {display.tab === null
-                ? t("info.displays.current", { display: display.label })
-                : display.label}
+                ? t("info.displays.current", { display: displayLabel(display) })
+                : displayLabel(display)}
             </dt>
             <dd>
               {display.tab === null ? (

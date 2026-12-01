@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import DisplayMenu from "./DisplayMenu.tsx";
+import { displayLabel } from "./displayLabel.ts";
 import FloatingMenu from "./FloatingMenu.tsx";
 import { type PlainKey, t } from "./i18n/index.ts";
 import { keepsEndedWorkers, saysOutOfMemory } from "./memoryBudget.ts";
@@ -75,7 +76,7 @@ function OversizeNotice({
                 className="status-action"
                 onClick={() => onSelectDisplay(display.id)}
               >
-                {display.label}
+                {displayLabel(display)}
               </button>
             ))}
           </div>

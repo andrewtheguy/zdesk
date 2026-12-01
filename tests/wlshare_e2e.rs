@@ -292,7 +292,7 @@ impl View {
                     .map(|d| {
                         (
                             d["id"].as_u64().unwrap(),
-                            d["label"].as_str().unwrap().to_owned(),
+                            english_label(&d["label"]),
                         )
                     })
                     .collect();
@@ -1703,4 +1703,15 @@ async fn wlshare_lends_the_desktop_the_browsers_camera() {
     camera.close(None).await.unwrap();
     until_node(&container, "wlshare-camera-", false).await;
     session.abort();
+}
+
+/// A display's label as the English page says it, from the kind the gateway sends.
+fn english_label(label: &serde_json::Value) -> String {
+    match label["kind"].as_str() {
+        Some("output") => label["name"].as_str().unwrap().to_owned(),
+        Some("all") => "All Displays".to_owned(),
+        Some("number") => format!("Display {}", label["number"]),
+        Some("virtual") => "Virtual display".to_owned(),
+        _ => panic!("not a display label: {label}"),
+    }
 }

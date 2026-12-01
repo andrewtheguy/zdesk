@@ -225,6 +225,11 @@ export const en = {
   "help.gesture.swipeAction": "Scroll",
 
   // DisplayMenu.tsx and DisplayPanel.tsx: a display's tab and the display picker.
+  "display.label.virtual": "Virtual display",
+  "display.label.all": "All Displays",
+  "display.detail.tabs": "One browser tab each",
+  "display.detail.size": "{width}×{height}",
+  "display.detail.scaled": "{width}×{height} at {scale}x",
   "display.numbered": "Display {display}",
   "display.disconnect": "Disconnect",
   "display.disconnect.title": "Stop showing this display in this tab",
