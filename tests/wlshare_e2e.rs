@@ -289,12 +289,7 @@ impl View {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|d| {
-                        (
-                            d["id"].as_u64().unwrap(),
-                            english_label(&d["label"]),
-                        )
-                    })
+                    .map(|d| (d["id"].as_u64().unwrap(), english_label(&d["label"])))
                     .collect();
                 self.displays = Some((msg["active"].as_u64().unwrap(), entries));
             }
