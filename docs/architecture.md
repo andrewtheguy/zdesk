@@ -492,7 +492,8 @@ The other two say which passthrough the browser
 can take. The Mac's greys its HEVC at the picker, where a browser that says
 no can instead choose H.264 if it has `VideoDecoder`; without either path it
 cannot start the target. The pipeline's, which is no choice, disables Start for
-an RDP target with the pipeline on. No question is asked about a Mac's
+an RDP target with the pipeline on where the browser cannot play it under H.264
+full screen either. No question is asked about a Mac's
 H.264: it is offered to every browser with a `VideoDecoder`, and one whose
 decoder does not take it finds out from that decoder, in the session.
 wlshare's is asked, at High profile, which wlshare codes in hardware and in

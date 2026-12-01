@@ -191,7 +191,12 @@ mkdir -m 700 secrets
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets \
   ghcr.io/andrewtheguy/zdesk:latest password master create -c /opt/zdesk/etc/zdesk.toml
-# paste the [master] block it printed into zdesk.toml: the next two read it
+```
+
+Paste the `[master]` block it prints into `zdesk.toml` before going on, since the next two
+commands read it:
+
+```sh
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
   ghcr.io/andrewtheguy/zdesk:latest password hash
