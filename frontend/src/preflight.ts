@@ -41,14 +41,15 @@
 // A LAN address on plain http is the case this refuses, and the message names the
 // three ways out.
 
+import { t } from "./i18n/index.ts";
+
 /** Why the client will not start, in the words it goes on screen in. */
-const INSECURE = {
-  heading: "This gateway needs a secure connection",
-  detail: [
-    "The remote desktop needs a secure context for its video, audio, clipboard and keyboard.",
-    "Reach it over HTTPS, over an SSH tunnel to localhost, or at http://localhost.",
-  ],
-};
+function insecure(): { heading: string; detail: string[] } {
+  return {
+    heading: t("boot.insecure.heading"),
+    detail: [t("boot.insecure.why"), t("boot.insecure.ways")],
+  };
+}
 
 /**
  * Whether this browser has a WebCodecs audio decoder, and so can play a remote's
@@ -61,8 +62,9 @@ export function decodesAudio(): boolean {
 }
 
 /** Why a sound that needs an audio decoder is greyed where `decodesAudio` says no. */
-export const NO_AUDIO_DECODER =
-  "This browser has no WebCodecs AudioDecoder, so it cannot play the remote's sound.";
+export function noAudioDecoder(): string {
+  return t("audio.noDecoder");
+}
 
 /**
  * Put the refusal on screen, in place of the client, with the origin underneath:
@@ -77,9 +79,10 @@ function renderRefusal(root: HTMLElement): void {
   const panel = document.createElement("main");
   panel.className = "boot-refusal";
   const heading = document.createElement("h1");
-  heading.textContent = INSECURE.heading;
+  const refusal = insecure();
+  heading.textContent = refusal.heading;
   panel.append(heading);
-  for (const line of INSECURE.detail) {
+  for (const line of refusal.detail) {
     const paragraph = document.createElement("p");
     paragraph.textContent = line;
     panel.append(paragraph);

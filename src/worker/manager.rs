@@ -30,6 +30,7 @@ use super::access::{Access, LOGIN_COOKIE_PREFIX, MAX_WRONG, PinState, pin_proble
 use super::configure::{Configure, Outcome};
 use super::{Handshake, transport};
 use crate::config::{Audience, ConfigFile, DEFAULT_BRANDING, DEFAULT_SIZE, Protocol, TargetConfig};
+use crate::language::Language;
 use crate::vault::{Key, MasterPassword};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -88,6 +89,11 @@ const SETTINGS_TEMPLATE: &str = r#"# zDesk TUI settings. Edit them with E in the
 # passed over. K and J in the TUI move the selected instance and write it here.
 #
 # order = ["work", "home"]
+
+# The language of the TUI and of every page it serves: en, zh-CN or zh-TW. The
+# TUI asks for it on its first start, and L changes it.
+#
+# language = "en"
 "#;
 
 /// The TUI's settings, read from [`SETTINGS_FILE`].
@@ -97,6 +103,10 @@ struct Settings {
     /// The instances listed first, in this order.
     #[serde(default)]
     order: Vec<String>,
+    /// The TUI's language and its pages'; `None` until it has been chosen, which
+    /// the TUI asks for before anything else.
+    #[serde(default)]
+    language: Option<Language>,
 }
 
 impl Settings {
@@ -108,8 +118,9 @@ impl Settings {
         let Some(text) = read_settings(&path)? else {
             return Ok((Self::default(), None));
         };
-        let settings =
-            Self::parse(&text).with_context(|| format!("{} is not valid", path.display()))?;
+        let settings = Self::parse(&text).with_context(|| {
+            rust_i18n::t!("tui.settings.invalid", path = path.display()).into_owned()
+        })?;
         Ok((settings, Some(text)))
     }
 
@@ -121,30 +132,52 @@ impl Settings {
     /// `order` is the list as the TUI shows it, and a file saved since may hold
     /// another. Returns the text written, the next `seen`.
     fn store_order(root: &Path, order: &[String], seen: Option<&str>) -> anyhow::Result<String> {
+        let mut array: toml_edit::Array = order.iter().collect();
+        array.fmt();
+        Self::store(root, "order", array.into(), seen)
+    }
+
+    /// Write `language` into the settings file in `root`, as [`Self::store_order`]
+    /// writes the order, under the same conditions.
+    fn store_language(
+        root: &Path,
+        language: Language,
+        seen: Option<&str>,
+    ) -> anyhow::Result<String> {
+        Self::store(root, "language", language.id().into(), seen)
+    }
+
+    /// Set top-level `key` to `value` in the settings file, keeping the rest of
+    /// it; see [`Self::store_order`].
+    fn store(
+        root: &Path,
+        key: &str,
+        value: toml_edit::Value,
+        seen: Option<&str>,
+    ) -> anyhow::Result<String> {
         let path = root.join(SETTINGS_FILE);
         let current = read_settings(&path)?;
         let text = current.as_deref().unwrap_or(SETTINGS_TEMPLATE);
-        Self::parse(text)
-            .with_context(|| format!("{} is not valid; E edits it", path.display()))?;
+        Self::parse(text).with_context(|| {
+            rust_i18n::t!("tui.settings.invalid_edit", path = path.display()).into_owned()
+        })?;
         anyhow::ensure!(
             current.as_deref() == seen,
-            "{} changed since the TUI read it; R reloads it",
-            path.display()
+            "{}",
+            rust_i18n::t!("tui.settings.changed", path = path.display())
         );
-        let mut document: toml_edit::DocumentMut = text
-            .parse()
-            .with_context(|| format!("{} is not valid", path.display()))?;
-        let mut array: toml_edit::Array = order.iter().collect();
-        array.fmt();
+        let mut document: toml_edit::DocumentMut = text.parse().with_context(|| {
+            rust_i18n::t!("tui.settings.invalid", path = path.display()).into_owned()
+        })?;
         let updated = match document
-            .get_mut("order")
+            .get_mut(key)
             .and_then(toml_edit::Item::as_value_mut)
         {
             // In place, keeping the comment after it.
-            Some(value) => {
-                let decor = value.decor().clone();
-                *value = array.into();
-                *value.decor_mut() = decor;
+            Some(old) => {
+                let decor = old.decor().clone();
+                *old = value;
+                *old.decor_mut() = decor;
                 document.to_string()
             }
             // At the end: a key toml_edit adds goes above the comments that
@@ -154,7 +187,7 @@ impl Settings {
                 if !text.is_empty() && !text.ends_with('\n') {
                     text.push('\n');
                 }
-                text.push_str(&format!("order = {array}\n"));
+                text.push_str(&format!("{key} = {value}\n"));
                 text
             }
         };
@@ -166,8 +199,14 @@ impl Settings {
         let settings: Self = toml::from_str(text)?;
         let mut seen = BTreeSet::new();
         for name in &settings.order {
-            valid_instance_name(name).with_context(|| format!("order names {name:?}"))?;
-            anyhow::ensure!(seen.insert(name), "order names {name:?} twice");
+            valid_instance_name(name).with_context(|| {
+                rust_i18n::t!("tui.settings.order_names", name = format!("{name:?}")).into_owned()
+            })?;
+            anyhow::ensure!(
+                seen.insert(name),
+                "{}",
+                rust_i18n::t!("tui.settings.order_twice", name = format!("{name:?}"))
+            );
         }
         Ok(settings)
     }
@@ -178,7 +217,8 @@ fn read_settings(path: &Path) -> anyhow::Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
+        Err(error) => Err(error)
+            .with_context(|| rust_i18n::t!("tui.cannot_read", path = path.display()).into_owned()),
     }
 }
 
@@ -219,14 +259,37 @@ pub fn default_instances_dir() -> anyhow::Result<PathBuf> {
 
 /// Run the terminal UI and its shared-port router until `q` or a shutdown signal.
 pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
+    // The language first, so that everything said from here on is in it; the
+    // supervisor reads the file again below, and says what is wrong with it.
+    let configured = Settings::load(&options.instances_dir)
+        .ok()
+        .and_then(|(settings, _)| settings.language);
+    configured.unwrap_or_default().activate();
     let mocked = crate::keychain::mocked()?;
     let mut master = Master::default();
-    let keychain = master.get().map(|_| ());
-    let binary = std::env::current_exe().context("cannot locate the zdesk executable")?;
+    let keychain = master
+        .get()
+        .map(|_| ())
+        .map_err(|error| format!("{error:#}"));
+    let binary = std::env::current_exe()
+        .with_context(|| rust_i18n::t!("tui.cannot_locate_binary").into_owned())?;
     let mut supervisor = Supervisor::open(options.instances_dir.clone(), binary).await?;
-    let settings = supervisor.reload_settings().await;
+    let settings = supervisor
+        .reload_settings()
+        .await
+        .map_err(|error| format!("{error:#}"));
+    let current = supervisor.language().unwrap_or_default();
+    if Some(current) != configured {
+        current.activate();
+    }
     let access = Access::open(options.port);
     let router = SharedPort::bind(options.port, supervisor.routes(), access.clone()).await?;
+    let opening = Opening {
+        keychain: keychain.err(),
+        settings: settings.as_ref().err().cloned(),
+        mocked,
+        port: router.port(),
+    };
 
     let mut terminal = TerminalSession::enter()?;
     let mut screen = Screen::default();
@@ -239,36 +302,14 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
     // outranks the selected instance's detail on the status line; the next key
     // gives the line back.
     let mut notice = false;
-    let mut view = View::List;
-    let mut problems = Vec::new();
-    if let Err(error) = keychain {
-        problems.push(format!(
-            "{error:#}; an instance whose config names passwords cannot start until it answers"
-        ));
-    }
-    if let Err(error) = settings {
-        problems.push(format!(
-            "{error:#}; instances are listed by name until it is fixed (E edits it)"
-        ));
-    }
-    let mut message = if !problems.is_empty() {
-        problems.join(" · ")
-    } else if mocked {
-        format!(
-            "{}=mock: passwords set now open only until the TUI quits",
-            crate::keychain::MOCK_ENV
-        )
-    } else {
-        format!(
-            "control plane listening on http://{MASTER_HOST}:{}",
-            router.port()
-        )
-    };
+    let mut view = opening_view(settings.is_ok(), supervisor.language());
+    let mut message = opening.message();
 
     loop {
         let instances = supervisor.instances();
         selected = selected.min(instances.len().saturating_sub(1));
-        let size = terminal::size().context("cannot read terminal size")?;
+        let size =
+            terminal::size().with_context(|| rust_i18n::t!("tui.cannot_read_size").into_owned())?;
         screen.draw(
             render(
                 size,
@@ -289,17 +330,55 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                 }
             }
             result = &mut interrupt => {
-                result.context("cannot listen for Ctrl+C")?;
+                result.with_context(|| rust_i18n::t!("tui.cannot_listen_interrupt").into_owned())?;
                 break;
             }
             event = events.next() => {
                 let Some(event) = event else {
-                    anyhow::bail!("terminal input ended");
+                    anyhow::bail!("{}", rust_i18n::t!("tui.input_ended"));
                 };
-                let event = event.context("cannot read terminal input")?;
+                let event = event.with_context(|| rust_i18n::t!("tui.cannot_read_input").into_owned())?;
                 let Event::Key(key) = event else { continue };
                 if key.kind != KeyEventKind::Press { continue; }
                 notice = false;
+
+                if let View::Language { selected: chosen, first } = &mut view {
+                    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                        break;
+                    }
+                    let first = *first;
+                    let language = match key.code {
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            *chosen = chosen.saturating_sub(1);
+                            continue;
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            *chosen = (*chosen + 1).min(Language::ALL.len() - 1);
+                            continue;
+                        }
+                        KeyCode::Enter => Language::ALL[*chosen],
+                        // Asked once: leaving the first question keeps English.
+                        KeyCode::Esc if first => Language::En,
+                        KeyCode::Esc => {
+                            view = View::List;
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    // Spoken from now on even when it cannot be kept, which the
+                    // status line then says.
+                    language.activate();
+                    message = match supervisor.set_language(language) {
+                        Err(error) => format!("{error:#}"),
+                        Ok(()) if first => opening.message(),
+                        Ok(()) => {
+                            notice = true;
+                            rust_i18n::t!("tui.language.switched", language = language.label()).into_owned()
+                        }
+                    };
+                    view = View::List;
+                    continue;
+                }
 
                 if let View::Prompt(prompt) = &mut view {
                     if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
@@ -331,10 +410,18 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                             &supervisor.instances()[index].dir,
                                             editor(),
                                         );
-                                        configure.say(format!("created {requested}; add its first target"), false);
+                                        configure.say(
+                                            rust_i18n::t!("tui.created", name = requested).into_owned(),
+                                            false,
+                                        );
                                         view = View::Configure(Box::new(configure));
                                     }
-                                    Err(error) => prompt.error = Some(format!("cannot create instance: {error:#}")),
+                                    Err(error) => {
+                                        prompt.error = Some(
+                                            rust_i18n::t!("tui.cannot_create_instance", error = format!("{error:#}"))
+                                                .into_owned(),
+                                        );
+                                    }
                                 }
                             }
                             Purpose::Rename(from) => {
@@ -349,7 +436,7 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                     }
                                     renamed => {
                                         message = match renamed {
-                                            Ok(()) => format!("renamed {from} to {to}"),
+                                            Ok(()) => rust_i18n::t!("tui.renamed", from = from, to = to).into_owned(),
                                             Err(error) => format!("{error:#}"),
                                         };
                                         notice = true;
@@ -360,14 +447,16 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                             }
                             Purpose::Delete(name) if prompt.text == DELETE_WORD => {
                                 message = match supervisor.delete(&name).await {
-                                    Ok(()) => format!("deleted {name}"),
+                                    Ok(()) => rust_i18n::t!("tui.deleted", name = name).into_owned(),
                                     Err(error) => format!("{error:#}"),
                                 };
                                 notice = true;
                                 view = View::List;
                             }
                             Purpose::Delete(_) => {
-                                prompt.error = Some(format!("type {DELETE_WORD} exactly, or Esc to keep it"));
+                                prompt.error = Some(
+                                    rust_i18n::t!("tui.delete.type_exactly", word = DELETE_WORD).into_owned(),
+                                );
                             }
                         },
                         _ => {}
@@ -409,11 +498,14 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                     Ok(key) => supervisor.restart(&name, key.as_ref()).await,
                                     Err(error) => Err(error),
                                 },
-                                None => Err(anyhow::anyhow!("{name} is no longer listed")),
+                                None => Err(anyhow::anyhow!(
+                                    "{}",
+                                    rust_i18n::t!("tui.no_longer_listed", name = name)
+                                )),
                             };
                             match restarted {
-                                Ok(()) => configure.say(format!("restarted {name}"), false),
-                                Err(error) => configure.say(format!("{name}: {error:#}"), true),
+                                Ok(()) => configure.say(rust_i18n::t!("tui.restarted", name = name).into_owned(), false),
+                                Err(error) => configure.say(about(&name, &error), true),
                             }
                         }
                     }
@@ -455,24 +547,38 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                     Action::NewPin => {
                         access.generate();
                         message = match access.pin() {
-                            PinState::Open { expires_at, .. } => format!("new PIN; it expires at {expires_at}"),
-                            _ => "new PIN".to_owned(),
+                            PinState::Open { expires_at, .. } => {
+                                rust_i18n::t!("tui.pin.new_expires", time = expires_at).into_owned()
+                            }
+                            _ => rust_i18n::t!("tui.pin.new").into_owned(),
                         };
                     }
                     Action::CopyPin => {
                         message = match access.pin() {
                             PinState::Open { digits, .. } => match copy_pin(&dashed(&digits)).await {
-                                Ok(()) => UNCONFIRMED_COPY.to_owned(),
-                                Err(error) => format!("cannot copy the PIN: {error:#}"),
+                                Ok(()) => rust_i18n::t!("tui.pin.copied").into_owned(),
+                                Err(error) => {
+                                    rust_i18n::t!("tui.pin.cannot_copy", error = format!("{error:#}")).into_owned()
+                                }
                             },
-                            _ => "no PIN is open; press P for a new one".to_owned(),
+                            _ => rust_i18n::t!("tui.pin.none_open").into_owned(),
                         };
                     }
                     Action::Keys => {
                         view = View::Page {
-                            title: "keys".to_owned(),
+                            title: rust_i18n::t!("tui.keys.title").into_owned(),
                             lines: key_lines(),
                             offset: 0,
+                        };
+                    }
+                    Action::Language => {
+                        let current = supervisor.language().unwrap_or_default();
+                        view = View::Language {
+                            selected: Language::ALL
+                                .iter()
+                                .position(|language| *language == current)
+                                .unwrap_or(0),
+                            first: false,
                         };
                     }
                     Action::New => view = View::Prompt(Prompt::new(Purpose::Create)),
@@ -480,7 +586,8 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                         if let Some(instance) = instances.get(selected) {
                             let name = instance.name.clone();
                             if matches!(instance.status, InstanceStatus::Running | InstanceStatus::Starting) {
-                                message = format!("{name} is {}; x stops it first", instance.status.label());
+                                message = rust_i18n::t!("tui.busy", name = name, state = instance.status.shown())
+                                    .into_owned();
                             } else {
                                 view = View::Prompt(Prompt::new(if action == Action::Rename {
                                     Purpose::Rename(name)
@@ -493,8 +600,11 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                     Action::Rescan => {
                         let kept = instances.get(selected).map(|instance| instance.name.clone());
                         supervisor.rescan().await?;
-                        message = match supervisor.reload_settings().await {
-                            Ok(()) => "rescanned the instances directory".to_owned(),
+                        // The language first: the settings just read may change it.
+                        let reloaded = supervisor.reload_settings().await;
+                        follow_language(&supervisor);
+                        message = match reloaded {
+                            Ok(()) => rust_i18n::t!("tui.rescanned").into_owned(),
                             Err(error) => format!("{error:#}"),
                         };
                         selected = kept.and_then(|name| supervisor.position(&name)).unwrap_or(selected);
@@ -504,18 +614,24 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                             let name = instance.name.clone();
                             let up = action == Action::MoveUp;
                             message = match supervisor.move_instance(&name, up).await {
-                                Ok(true) => format!("moved {name}; the order is kept in {SETTINGS_FILE}"),
-                                Ok(false) => format!("{name} is already {}", if up { "first" } else { "last" }),
+                                Ok(true) => {
+                                    rust_i18n::t!("tui.moved", name = name, file = SETTINGS_FILE).into_owned()
+                                }
+                                Ok(false) if up => rust_i18n::t!("tui.already_first", name = name).into_owned(),
+                                Ok(false) => rust_i18n::t!("tui.already_last", name = name).into_owned(),
                                 Err(error) => format!("{error:#}"),
                             };
                             selected = supervisor.position(&name).unwrap_or(selected);
                         }
                     }
                     Action::OpenDirectory => {
-                        let dir = &options.instances_dir;
-                        message = match open_directory(dir) {
-                            Ok(()) => format!("opening {}", dir.display()),
-                            Err(error) => format!("cannot open {}: {error:#}", dir.display()),
+                        let dir = options.instances_dir.display();
+                        message = match open_directory(&options.instances_dir) {
+                            Ok(()) => rust_i18n::t!("tui.opening", target = dir).into_owned(),
+                            Err(error) => {
+                                rust_i18n::t!("tui.cannot_open", target = dir, error = format!("{error:#}"))
+                                    .into_owned()
+                            }
                         };
                     }
                     Action::EditSettings => {
@@ -532,8 +648,10 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                 events = EventStream::new();
                                 // Read whatever the editor left, even when it failed: the file
                                 // may have been created above or saved before it failed.
-                                match (edited, supervisor.reload_settings().await) {
-                                    (Ok(()), Ok(())) => "TUI settings applied".to_owned(),
+                                let reloaded = supervisor.reload_settings().await;
+                                follow_language(&supervisor);
+                                match (edited, reloaded) {
+                                    (Ok(()), Ok(())) => rust_i18n::t!("tui.settings.applied").into_owned(),
                                     (Err(error), _) | (Ok(()), Err(error)) => format!("{error:#}"),
                                 }
                             }
@@ -554,27 +672,27 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                 Err(error) => Err(error),
                             };
                             if let Err(error) = started {
-                                message = format!("{name}: {error:#}");
+                                message = about(&name, &error);
                                 failed = true;
                             }
                         }
                         if !failed {
-                            message = "started every stopped instance".to_owned();
+                            message = rust_i18n::t!("tui.started_all").into_owned();
                         }
                     }
                     Action::Start => {
                         if let Some(instance) = instances.get(selected) {
                             let name = instance.name.clone();
                             message = if instance.status == InstanceStatus::Running {
-                                format!("{name} is already running; x stops it")
+                                rust_i18n::t!("tui.already_running", name = name).into_owned()
                             } else {
                                 let started = match master.key_for(&instance.config_path()) {
                                     Ok(key) => supervisor.start(&name, key.as_ref()).await,
                                     Err(error) => Err(error),
                                 };
                                 match started {
-                                    Ok(()) => format!("started {name}"),
-                                    Err(error) => format!("{name}: {error:#}"),
+                                    Ok(()) => rust_i18n::t!("tui.started", name = name).into_owned(),
+                                    Err(error) => about(&name, &error),
                                 }
                             };
                         }
@@ -582,7 +700,7 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                     Action::Specs => {
                         if let Some(instance) = instances.get(selected) {
                             view = View::Page {
-                                title: format!("instance {}", instance.name),
+                                title: rust_i18n::t!("tui.specs.title", name = instance.name).into_owned(),
                                 lines: describe_instance(instance, router.port()),
                                 offset: 0,
                             };
@@ -592,8 +710,8 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                         if let Some(instance) = instances.get(selected) {
                             let name = instance.name.clone();
                             message = match supervisor.stop(&name).await {
-                                Ok(()) => format!("stopped {name}"),
-                                Err(error) => format!("{name}: {error:#}"),
+                                Ok(()) => rust_i18n::t!("tui.stopped", name = name).into_owned(),
+                                Err(error) => about(&name, &error),
                             };
                         }
                     }
@@ -605,8 +723,8 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                 Err(error) => Err(error),
                             };
                             message = match restarted {
-                                Ok(()) => format!("restarted {name}"),
-                                Err(error) => format!("{name}: {error:#}"),
+                                Ok(()) => rust_i18n::t!("tui.restarted", name = name).into_owned(),
+                                Err(error) => about(&name, &error),
                             };
                         }
                     }
@@ -614,11 +732,19 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                         if let Some(instance) = instances.get(selected) {
                             let url = instance_url(&instance.name, router.port());
                             message = if instance.status != InstanceStatus::Running {
-                                format!("{} is {}; s starts it", instance.name, instance.status.label())
+                                rust_i18n::t!(
+                                    "tui.not_running",
+                                    name = instance.name,
+                                    state = instance.status.shown()
+                                )
+                                .into_owned()
                             } else {
                                 match open_browser(&url) {
-                                    Ok(()) => format!("opening {url}"),
-                                    Err(error) => format!("cannot open {url}: {error:#}"),
+                                    Ok(()) => rust_i18n::t!("tui.opening", target = url).into_owned(),
+                                    Err(error) => {
+                                        rust_i18n::t!("tui.cannot_open", target = url, error = format!("{error:#}"))
+                                            .into_owned()
+                                    }
                                 }
                             };
                         }
@@ -640,8 +766,74 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
     terminal.suspend()?;
     supervisor.shutdown().await;
     drop(router);
-    println!("zdesk: every instance stopped");
+    println!("zdesk: {}", rust_i18n::t!("tui.every_instance_stopped"));
     Ok(())
+}
+
+/// What the status line says when the TUI opens: what is wrong, if anything,
+/// else where it listens. Kept to be said again in the language chosen on a
+/// first start.
+struct Opening {
+    keychain: Option<String>,
+    settings: Option<String>,
+    mocked: bool,
+    port: u16,
+}
+
+impl Opening {
+    fn message(&self) -> String {
+        let mut problems = Vec::new();
+        if let Some(error) = &self.keychain {
+            problems
+                .push(rust_i18n::t!("tui.startup.keychain_problem", error = error).into_owned());
+        }
+        if let Some(error) = &self.settings {
+            problems
+                .push(rust_i18n::t!("tui.startup.settings_problem", error = error).into_owned());
+        }
+        if !problems.is_empty() {
+            problems.join(" · ")
+        } else if self.mocked {
+            rust_i18n::t!("tui.startup.mock", variable = crate::keychain::MOCK_ENV).into_owned()
+        } else {
+            rust_i18n::t!(
+                "tui.startup.listening",
+                url = format!("http://{MASTER_HOST}:{}", self.port)
+            )
+            .into_owned()
+        }
+    }
+}
+
+/// What the TUI opens on: the language chooser when the settings name no
+/// language, so it is asked before anything else and only until it is answered,
+/// else the list. Settings that cannot be read open the list, which says why.
+fn opening_view(settings_read: bool, language: Option<Language>) -> View {
+    if settings_read && language.is_none() {
+        View::Language {
+            selected: 0,
+            first: true,
+        }
+    } else {
+        View::List
+    }
+}
+
+/// `error` said of instance `name`, on the status line.
+fn about(name: &str, error: &anyhow::Error) -> String {
+    rust_i18n::t!(
+        "tui.instance_error",
+        name = name,
+        error = format!("{error:#}")
+    )
+    .into_owned()
+}
+
+/// Speak the language the settings just read name: an edit of tui.toml can
+/// change it as `L` does. Settings that name none are English, as the pages
+/// the control plane serves and the workers it starts from now on are.
+fn follow_language(supervisor: &Supervisor) {
+    supervisor.language().unwrap_or_default().activate();
 }
 
 /// The master password this control plane opens its instances' configs with:
@@ -664,11 +856,14 @@ impl Master {
     pub(super) fn get(&mut self) -> anyhow::Result<&MasterPassword> {
         if self.0.is_none() {
             let _one_at_a_time = Self::lock()?;
-            let master = match crate::keychain::load().context("cannot read the master password")? {
+            let master = match crate::keychain::load()
+                .with_context(|| rust_i18n::t!("tui.master.cannot_read").into_owned())?
+            {
                 Some(master) => master,
                 None => {
                     let master = MasterPassword::generate();
-                    crate::keychain::save(&master).context("cannot keep a new master password")?;
+                    crate::keychain::save(&master)
+                        .with_context(|| rust_i18n::t!("tui.master.cannot_keep").into_owned())?;
                     master
                 }
             };
@@ -691,18 +886,17 @@ impl Master {
         let instances = default_instances_dir()?;
         let root = instances
             .parent()
-            .context("the instances directory has no parent")?;
-        std::fs::create_dir_all(root)
-            .with_context(|| format!("cannot create {}", root.display()))?;
+            .with_context(|| rust_i18n::t!("tui.master.no_parent").into_owned())?;
+        std::fs::create_dir_all(root).with_context(|| cannot("tui.cannot_create", root))?;
         let path = root.join("master.lock");
         let file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(&path)
-            .with_context(|| format!("cannot open {}", path.display()))?;
+            .with_context(|| cannot("tui.cannot_open_file", &path))?;
         file.lock()
-            .with_context(|| format!("cannot lock {}", path.display()))?;
+            .with_context(|| cannot("tui.cannot_lock", &path))?;
         Ok(Some(file))
     }
 
@@ -711,11 +905,11 @@ impl Master {
     /// keychain's master password does not open was made under another account's,
     /// and is told as one.
     fn key_for(&mut self, path: &Path) -> anyhow::Result<Option<Key>> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| cannot("tui.cannot_read", path))?;
         // The whole check a worker starts with, before a running one is stopped
         // for a restart that could not start again.
-        crate::worker::check(&text).with_context(|| format!("in {}", path.display()))?;
+        crate::worker::check(&text).with_context(|| cannot("tui.in_file", path))?;
         let file = ConfigFile::parse_with(&text, Audience::Worker)?;
         // The one thing the start opens that the check above cannot see: the
         // meter's database, which an existing file has to be.
@@ -737,12 +931,13 @@ impl Master {
 /// is told: it was made under another account's, and nothing here can derive
 /// that key again.
 pub(super) fn foreign_master(path: &Path) -> String {
-    format!(
-        "{} was encrypted under another account's master password: remove its [master], empty \
-         each value under [passwords] (name = \"\") and set each target's password again from \
-         its form (e)",
-        path.display()
-    )
+    cannot("tui.master.foreign", path)
+}
+
+/// The text at `key`, which names a file as `%{path}`: what could not be done
+/// to it, as the context of the error that says why.
+pub(super) fn cannot(key: &str, path: &Path) -> String {
+    rust_i18n::t!(key, path = path.display()).into_owned()
 }
 
 /// The operator's editor: `VISUAL`, else `EDITOR`, else the platform's own.
@@ -768,8 +963,12 @@ async fn edit_config(editor: &str, path: &Path) -> anyhow::Result<()> {
     let status = editor_command(editor, path)
         .status()
         .await
-        .with_context(|| format!("cannot start editor {editor}"))?;
-    anyhow::ensure!(status.success(), "editor {editor} exited with {status}");
+        .with_context(|| rust_i18n::t!("tui.editor.cannot_start", editor = editor).into_owned())?;
+    anyhow::ensure!(
+        status.success(),
+        "{}",
+        rust_i18n::t!("tui.editor.failed", editor = editor, status = status)
+    );
     Ok(())
 }
 
@@ -820,13 +1019,15 @@ fn instance_url(name: &str, port: u16) -> String {
 /// launchers stay until the browser exits. None of them gets the terminal, which
 /// the TUI is drawing on.
 fn open_browser(url: &str) -> anyhow::Result<()> {
-    detach(browser_command(url)).context("cannot start the browser launcher")
+    detach(browser_command(url))
+        .with_context(|| rust_i18n::t!("tui.cannot_start_browser").into_owned())
 }
 
 /// Shows `dir` in the desktop's file manager, without waiting for it, as
 /// [`open_browser`] hands over a URL.
 fn open_directory(dir: &Path) -> anyhow::Result<()> {
-    detach(directory_command(dir)).context("cannot start the file manager")
+    detach(directory_command(dir))
+        .with_context(|| rust_i18n::t!("tui.cannot_start_file_manager").into_owned())
 }
 
 fn detach(mut command: Command) -> std::io::Result<()> {
@@ -890,8 +1091,7 @@ fn refused(dir: &Path) -> bool {
 }
 
 fn validate_config(path: &Path) -> anyhow::Result<()> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = std::fs::read_to_string(path).with_context(|| cannot("tui.cannot_read", path))?;
     super::check(&text)
 }
 
@@ -915,17 +1115,16 @@ enum Terminal {
 impl TerminalSession {
     fn enter() -> anyhow::Result<Self> {
         anyhow::ensure!(
-            std::io::IsTerminal::is_terminal(&std::io::stdin()),
-            "the TUI needs a terminal"
+            std::io::IsTerminal::is_terminal(&std::io::stdin())
+                && std::io::IsTerminal::is_terminal(&std::io::stdout()),
+            "{}",
+            rust_i18n::t!("tui.needs_terminal")
         );
-        anyhow::ensure!(
-            std::io::IsTerminal::is_terminal(&std::io::stdout()),
-            "the TUI needs a terminal"
-        );
-        terminal::enable_raw_mode().context("cannot enable terminal raw mode")?;
+        terminal::enable_raw_mode()
+            .with_context(|| rust_i18n::t!("tui.terminal.raw_mode").into_owned())?;
         if let Err(error) = execute!(std::io::stdout(), EnterAlternateScreen, Hide) {
             let _ = terminal::disable_raw_mode();
-            return Err(error).context("cannot enter the alternate screen");
+            return Err(error).with_context(|| rust_i18n::t!("tui.terminal.enter").into_owned());
         }
         Ok(Self {
             state: Terminal::Drawn,
@@ -937,8 +1136,9 @@ impl TerminalSession {
             Terminal::Suspended => {}
             Terminal::Drawn | Terminal::Editing => {
                 execute!(std::io::stdout(), Show, LeaveAlternateScreen)
-                    .context("cannot leave the alternate screen")?;
-                terminal::disable_raw_mode().context("cannot restore terminal input")?;
+                    .with_context(|| rust_i18n::t!("tui.terminal.leave").into_owned())?;
+                terminal::disable_raw_mode()
+                    .with_context(|| rust_i18n::t!("tui.terminal.restore").into_owned())?;
                 self.state = Terminal::Suspended;
             }
         }
@@ -957,8 +1157,9 @@ impl TerminalSession {
             stdout
                 .write_all(&notice)
                 .and_then(|()| stdout.flush())
-                .context("cannot write to the terminal")?;
-            terminal::disable_raw_mode().context("cannot restore terminal input")?;
+                .with_context(|| rust_i18n::t!("tui.terminal.write").into_owned())?;
+            terminal::disable_raw_mode()
+                .with_context(|| rust_i18n::t!("tui.terminal.restore").into_owned())?;
             self.state = Terminal::Editing;
         }
         Ok(())
@@ -969,11 +1170,12 @@ impl TerminalSession {
             discard_typed_ahead()?;
         }
         if self.state != Terminal::Drawn {
-            terminal::enable_raw_mode().context("cannot enable terminal raw mode")?;
+            terminal::enable_raw_mode()
+                .with_context(|| rust_i18n::t!("tui.terminal.raw_mode").into_owned())?;
             // Entered again from `Editing` too: an editor in the terminal leaves the
             // alternate screen as it exits, whether or not it found the TUI there.
             execute!(std::io::stdout(), EnterAlternateScreen, Hide)
-                .context("cannot enter the alternate screen")?;
+                .with_context(|| rust_i18n::t!("tui.terminal.enter").into_owned())?;
             self.state = Terminal::Drawn;
         }
         Ok(())
@@ -997,7 +1199,8 @@ impl Drop for TerminalSession {
 fn discard_typed_ahead() -> anyhow::Result<()> {
     // SAFETY: tcflush only discards the queue of the descriptor it is given.
     if unsafe { libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH) } != 0 {
-        return Err(std::io::Error::last_os_error()).context("cannot discard typed-ahead keys");
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| rust_i18n::t!("tui.terminal.discard").into_owned());
     }
     Ok(())
 }
@@ -1010,7 +1213,8 @@ fn discard_typed_ahead() -> anyhow::Result<()> {
     // SAFETY: both take and return plain handles; the input handle is this
     // process's console, which outlives the call.
     if unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) } == 0 {
-        return Err(std::io::Error::last_os_error()).context("cannot discard typed-ahead keys");
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| rust_i18n::t!("tui.terminal.discard").into_owned());
     }
     Ok(())
 }
@@ -1029,23 +1233,19 @@ fn editing_notice(
         out,
         0,
         width,
-        &format!("zDesk {VERSION} · editing in {editor}"),
+        &rust_i18n::t!("tui.editing.title", version = VERSION, editor = editor),
         Some(Color::Cyan),
         true,
     )?;
     let path = path.display().to_string();
     queue!(out, MoveTo(0, 2), Print(&path))?;
-    let rows = path
-        .chars()
-        .count()
-        .div_ceil(usize::from(width.max(1)))
-        .max(1);
+    let rows = columns(&path).div_ceil(usize::from(width.max(1))).max(1);
     let next = 2 + u16::try_from(rows).unwrap_or(u16::MAX - 4);
     line(
         out,
         next.saturating_add(1),
         width,
-        "Save it and close the editor to come back here.",
+        &rust_i18n::t!("tui.editing.back"),
         None,
         false,
     )?;
@@ -1071,8 +1271,9 @@ impl Screen {
             return Ok(());
         }
         out.write_all(&frame)
-            .context("cannot write to the terminal")?;
-        out.flush().context("cannot write to the terminal")?;
+            .with_context(|| rust_i18n::t!("tui.terminal.write").into_owned())?;
+        out.flush()
+            .with_context(|| rust_i18n::t!("tui.terminal.write").into_owned())?;
         self.shown = frame;
         Ok(())
     }
@@ -1098,6 +1299,12 @@ enum View {
     },
     /// The selected instance's configure screens.
     Configure(Box<Configure>),
+    /// The languages to choose from, `selected` the one the cursor is on: the
+    /// first thing a TUI with no language chosen shows, and `L`'s.
+    Language {
+        selected: usize,
+        first: bool,
+    },
 }
 
 /// A line typed under the list, and what Enter does with it.
@@ -1145,23 +1352,23 @@ impl Prompt {
     fn rows(&self, width: u16) -> (String, String, Color) {
         let (question, label, color) = match &self.purpose {
             Purpose::Create => (
-                "create an instance".to_owned(),
-                "name: ".to_owned(),
+                rust_i18n::t!("tui.prompt.create"),
+                rust_i18n::t!("tui.prompt.name"),
                 Color::Yellow,
             ),
             Purpose::Rename(from) => (
-                format!("rename {from}"),
-                "new name: ".to_owned(),
+                rust_i18n::t!("tui.prompt.rename", name = from),
+                rust_i18n::t!("tui.prompt.new_name"),
                 Color::Yellow,
             ),
             Purpose::Delete(name) => (
-                format!("delete {name}"),
-                format!("type {DELETE_WORD} to delete it and everything in its directory: "),
+                rust_i18n::t!("tui.prompt.delete", name = name),
+                rust_i18n::t!("tui.prompt.delete_word", word = DELETE_WORD),
                 Color::Red,
             ),
         };
         // Its columns less the label's and the cursor's.
-        let room = (width as usize).saturating_sub(label.chars().count() + 1);
+        let room = (width as usize).saturating_sub(columns(&label) + 1);
         let typed = self.text.chars().count();
         let shown: String = if typed <= room {
             self.text.clone()
@@ -1172,25 +1379,27 @@ impl Prompt {
                 .take(room)
                 .collect()
         };
-        (question, format!("{label}{shown}_"), color)
+        (question.into_owned(), format!("{label}{shown}_"), color)
     }
 
     /// The word Enter's key is shown with.
-    fn enter(&self) -> &'static str {
+    fn enter(&self) -> String {
         match self.purpose {
-            Purpose::Create => "create",
-            Purpose::Rename(_) => "rename",
-            Purpose::Delete(_) => "delete",
+            Purpose::Create => rust_i18n::t!("tui.prompt.enter_create"),
+            Purpose::Rename(_) => rust_i18n::t!("tui.prompt.enter_rename"),
+            Purpose::Delete(_) => rust_i18n::t!("tui.prompt.enter_delete"),
         }
+        .into_owned()
     }
 
     /// What the status line says when Esc leaves the prompt.
     fn cancelled(&self) -> String {
         match &self.purpose {
-            Purpose::Create => "instance creation cancelled".to_owned(),
-            Purpose::Rename(from) => format!("{from} not renamed"),
-            Purpose::Delete(name) => format!("{name} not deleted"),
+            Purpose::Create => rust_i18n::t!("tui.prompt.create_cancelled"),
+            Purpose::Rename(from) => rust_i18n::t!("tui.prompt.not_renamed", name = from),
+            Purpose::Delete(name) => rust_i18n::t!("tui.prompt.not_deleted", name = name),
         }
+        .into_owned()
     }
 }
 
@@ -1216,6 +1425,7 @@ enum Action {
     EditSettings,
     NewPin,
     CopyPin,
+    Language,
     Keys,
     Quit,
 }
@@ -1231,12 +1441,13 @@ enum Group {
 impl Group {
     const ALL: [Self; 3] = [Self::Selected, Self::Instances, Self::ControlPlane];
 
-    fn heading(self) -> &'static str {
+    fn heading(self) -> String {
         match self {
-            Self::Selected => "the selected instance",
-            Self::Instances => "instances",
-            Self::ControlPlane => "control plane",
+            Self::Selected => rust_i18n::t!("tui.group.selected"),
+            Self::Instances => rust_i18n::t!("tui.group.instances"),
+            Self::ControlPlane => rust_i18n::t!("tui.group.control_plane"),
         }
+        .into_owned()
     }
 }
 
@@ -1244,9 +1455,9 @@ impl Group {
 struct Binding {
     action: Action,
     codes: &'static [KeyCode],
-    /// The word the key bar shows after the key.
+    /// The key of the word the key bar shows after the key.
     label: &'static str,
-    /// The keys page's sentence.
+    /// The key of the keys page's sentence.
     about: &'static str,
     group: Group,
     /// Where the key bar under the list ranks it, if the bar shows it at all.
@@ -1264,168 +1475,176 @@ const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Up,
         codes: &[KeyCode::Up, KeyCode::Char('k')],
-        label: "up",
-        about: "select the instance above",
+        label: "tui.key.up.label",
+        about: "tui.key.up.about",
         group: Group::Instances,
         bar: None,
     },
     Binding {
         action: Action::Down,
         codes: &[KeyCode::Down, KeyCode::Char('j')],
-        label: "down",
-        about: "select the instance below",
+        label: "tui.key.down.label",
+        about: "tui.key.down.about",
         group: Group::Instances,
         bar: None,
     },
     Binding {
         action: Action::Specs,
         codes: &[KeyCode::Enter],
-        label: "specs",
-        about: "show its settings and what each target will do",
+        label: "tui.key.specs.label",
+        about: "tui.key.specs.about",
         group: Group::Selected,
         bar: Some(2),
     },
     Binding {
         action: Action::Start,
         codes: &[KeyCode::Char('s')],
-        label: "start",
-        about: "start it",
+        label: "tui.key.start.label",
+        about: "tui.key.start.about",
         group: Group::Selected,
         bar: Some(2),
     },
     Binding {
         action: Action::Stop,
         codes: &[KeyCode::Char('x')],
-        label: "stop",
-        about: "stop it",
+        label: "tui.key.stop.label",
+        about: "tui.key.stop.about",
         group: Group::Selected,
         bar: Some(2),
     },
     Binding {
         action: Action::Restart,
         codes: &[KeyCode::Char('r')],
-        label: "restart",
-        about: "restart it, which applies an edited config",
+        label: "tui.key.restart.label",
+        about: "tui.key.restart.about",
         group: Group::Selected,
         bar: Some(3),
     },
     Binding {
         action: Action::Open,
         codes: &[KeyCode::Char('o')],
-        label: "open",
-        about: "open it in the browser, once it is running",
+        label: "tui.key.open.label",
+        about: "tui.key.open.about",
         group: Group::Selected,
         bar: Some(2),
     },
     Binding {
         action: Action::Configure,
         codes: &[KeyCode::Char('e')],
-        label: "configure",
-        about: "configure its targets, passwords and settings; f there edits zdesk.toml in $VISUAL or $EDITOR",
+        label: "tui.key.configure.label",
+        about: "tui.key.configure.about",
         group: Group::Selected,
         bar: Some(2),
     },
     Binding {
         action: Action::Rename,
         codes: &[KeyCode::Char('m')],
-        label: "rename",
-        about: "rename it, once it is stopped; its address changes with its name",
+        label: "tui.key.rename.label",
+        about: "tui.key.rename.about",
         group: Group::Selected,
         bar: Some(3),
     },
     Binding {
         action: Action::Delete,
         codes: &[KeyCode::Char('D')],
-        label: "delete",
-        about: "delete it and everything in its directory, once it is stopped and the word delete is typed",
+        label: "tui.key.delete.label",
+        about: "tui.key.delete.about",
         group: Group::Selected,
         bar: Some(3),
     },
     Binding {
         action: Action::New,
         codes: &[KeyCode::Char('n')],
-        label: "new",
-        about: "create an instance",
+        label: "tui.key.new.label",
+        about: "tui.key.new.about",
         group: Group::Instances,
         bar: Some(2),
     },
     Binding {
         action: Action::StartAll,
         codes: &[KeyCode::Char('a')],
-        label: "start all",
-        about: "start every stopped instance",
+        label: "tui.key.start_all.label",
+        about: "tui.key.start_all.about",
         group: Group::Instances,
         bar: Some(3),
     },
     Binding {
         action: Action::Rescan,
         codes: &[KeyCode::Char('R')],
-        label: "rescan",
-        about: "rescan the instances directory and reload the TUI settings",
+        label: "tui.key.rescan.label",
+        about: "tui.key.rescan.about",
         group: Group::Instances,
         bar: Some(3),
     },
     Binding {
         action: Action::MoveUp,
         codes: &[KeyCode::Char('K')],
-        label: "move up",
-        about: "move the selected instance up the list, keeping the order in tui.toml",
+        label: "tui.key.move_up.label",
+        about: "tui.key.move_up.about",
         group: Group::Instances,
         bar: Some(3),
     },
     Binding {
         action: Action::MoveDown,
         codes: &[KeyCode::Char('J')],
-        label: "move down",
-        about: "move the selected instance down the list, keeping the order in tui.toml",
+        label: "tui.key.move_down.label",
+        about: "tui.key.move_down.about",
         group: Group::Instances,
         bar: Some(3),
     },
     Binding {
         action: Action::OpenDirectory,
         codes: &[KeyCode::Char('d')],
-        label: "directory",
-        about: "open the instances directory in the file manager",
+        label: "tui.key.open_directory.label",
+        about: "tui.key.open_directory.about",
         group: Group::Instances,
         bar: Some(3),
     },
     Binding {
         action: Action::EditSettings,
         codes: &[KeyCode::Char('E')],
-        label: "settings",
-        about: "edit the TUI settings (tui.toml), such as the order instances are listed in",
+        label: "tui.key.edit_settings.label",
+        about: "tui.key.edit_settings.about",
         group: Group::Instances,
         bar: Some(3),
     },
     Binding {
         action: Action::NewPin,
         codes: &[KeyCode::Char('P')],
-        label: "new PIN",
-        about: "generate a new PIN",
+        label: "tui.key.new_pin.label",
+        about: "tui.key.new_pin.about",
         group: Group::ControlPlane,
         bar: None,
     },
     Binding {
         action: Action::CopyPin,
         codes: &[KeyCode::Char('c')],
-        label: "copy PIN",
-        about: "send the PIN to the clipboard through the terminal (OSC 52, or a tmux buffer); Apple's Terminal.app drops it",
+        label: "tui.key.copy_pin.label",
+        about: "tui.key.copy_pin.about",
         group: Group::ControlPlane,
         bar: None,
     },
     Binding {
+        action: Action::Language,
+        codes: &[KeyCode::Char('L')],
+        label: "tui.key.language.label",
+        about: "tui.key.language.about",
+        group: Group::ControlPlane,
+        bar: Some(3),
+    },
+    Binding {
         action: Action::Keys,
         codes: &[KeyCode::Char('?')],
-        label: "help",
-        about: "show every key",
+        label: "tui.key.keys.label",
+        about: "tui.key.keys.about",
         group: Group::ControlPlane,
         bar: Some(1),
     },
     Binding {
         action: Action::Quit,
         codes: &[KeyCode::Char('q'), KeyCode::Esc],
-        label: "quit",
-        about: "stop every instance and quit, as Ctrl+C does",
+        label: "tui.key.quit.label",
+        about: "tui.key.quit.about",
         group: Group::ControlPlane,
         bar: Some(0),
     },
@@ -1456,10 +1675,14 @@ fn key_lines() -> Vec<String> {
         if !lines.is_empty() {
             lines.push(String::new());
         }
-        lines.push(group.heading().to_owned());
+        lines.push(group.heading());
         for binding in BINDINGS.iter().filter(|binding| binding.group == group) {
             let keys: Vec<_> = binding.codes.iter().map(|code| key_name(*code)).collect();
-            lines.push(format!("  {:<10} {}", keys.join(" "), binding.about));
+            lines.push(format!(
+                "  {} {}",
+                pad(&keys.join(" "), 10),
+                rust_i18n::t!(binding.about)
+            ));
         }
     }
     lines
@@ -1469,7 +1692,7 @@ fn key_lines() -> Vec<String> {
 /// it as fits `width`. What does not fit goes by [`Binding::bar`]: the keys
 /// only the keys page names otherwise, then the everyday instance keys, then
 /// the keys page, so quitting is the last key named.
-fn list_bar(width: u16) -> Vec<(String, &'static str)> {
+fn list_bar(width: u16) -> Vec<(String, String)> {
     let mut shown: Vec<_> = BINDINGS
         .iter()
         .filter(|binding| binding.bar.is_some())
@@ -1487,7 +1710,12 @@ fn list_bar(width: u16) -> Vec<(String, &'static str)> {
     }
     shown
         .iter()
-        .map(|binding| (key_name(binding.codes[0]), binding.label))
+        .map(|binding| {
+            (
+                key_name(binding.codes[0]),
+                rust_i18n::t!(binding.label).into_owned(),
+            )
+        })
         .collect()
 }
 
@@ -1497,7 +1725,7 @@ fn bar_width(bindings: &[&Binding]) -> usize {
     let pairs: usize = bindings
         .iter()
         .map(|binding| {
-            key_name(binding.codes[0]).chars().count() + 1 + binding.label.chars().count()
+            columns(&key_name(binding.codes[0])) + 1 + columns(&rust_i18n::t!(binding.label))
         })
         .sum();
     pairs + 2 * bindings.len().saturating_sub(1)
@@ -1538,14 +1766,8 @@ async fn copy_pin(text: &str) -> anyhow::Result<()> {
     let mut out = std::io::stdout().lock();
     out.write_all(&clipboard_write(text))
         .and_then(|()| out.flush())
-        .context("cannot write to the terminal")
+        .with_context(|| rust_i18n::t!("tui.terminal.write").into_owned())
 }
-
-/// What the status line says once the clipboard write has gone out. No terminal
-/// answers it, and the environment here says nothing sure about the terminal at
-/// the other end of an SSH session, so the write is reported as sent, not done.
-const UNCONFIRMED_COPY: &str =
-    "PIN sent to the clipboard; if a paste does not give it, select the PIN instead";
 
 /// A six-digit PIN as it is read out and typed: `123-456`. The dash keeps it one
 /// word for a double-click, and the PIN field drops it.
@@ -1561,13 +1783,13 @@ fn dashed(digits: &str) -> String {
 /// PIN that has logged a browser in leaves the panel, and the panel says so.
 fn access_rows(pin: &PinState) -> [Vec<Run>; 3] {
     let hint = (
-        "press P for a new PIN · c copies it".to_owned(),
+        rust_i18n::t!("tui.access.hint").into_owned(),
         Some(Color::DarkGrey),
         false,
     );
     // Browsers already logged in stay in whatever the PIN's state; only a new
     // login needs it.
-    let refused = "no new browser can log in · logged-in ones stay in";
+    let refused = rust_i18n::t!("tui.access.refused").into_owned();
     let (heading, detail) = match pin {
         PinState::Open {
             digits,
@@ -1579,32 +1801,41 @@ fn access_rows(pin: &PinState) -> [Vec<Run>; 3] {
                 (dashed(digits), Some(Color::Magenta), true),
                 // The PIN form takes it either way, as its own hint says.
                 (
-                    " · enter it with or without the dash".to_owned(),
+                    rust_i18n::t!("tui.access.dash").into_owned(),
                     Some(Color::DarkGrey),
                     false,
                 ),
             ],
-            format!("expires {expires_at} · {minutes_left} min left"),
+            rust_i18n::t!(
+                "tui.access.expires",
+                time = expires_at,
+                minutes = minutes_left
+            )
+            .into_owned(),
         ),
         PinState::Used { at } => (
             vec![(
-                format!("PIN used: a browser logged in at {at}"),
+                rust_i18n::t!("tui.access.used", time = at).into_owned(),
                 Some(Color::Green),
                 true,
             )],
-            refused.to_owned(),
+            refused,
         ),
         PinState::Expired => (
-            vec![("PIN expired".to_owned(), Some(Color::Yellow), true)],
-            refused.to_owned(),
+            vec![(
+                rust_i18n::t!("tui.access.expired").into_owned(),
+                Some(Color::Yellow),
+                true,
+            )],
+            refused,
         ),
         PinState::Withdrawn => (
             vec![(
-                format!("PIN withdrawn after {MAX_WRONG} wrong entries"),
+                rust_i18n::t!("tui.access.withdrawn", count = MAX_WRONG).into_owned(),
                 Some(Color::Red),
                 true,
             )],
-            refused.to_owned(),
+            refused,
         ),
     };
     [heading, vec![(detail, None, false)], vec![hint]]
@@ -1625,7 +1856,7 @@ fn status_line(instances: &[InstanceInfo], selected: usize, message: &str, notic
         return detail.to_owned();
     }
     match instance.filter(|instance| instance.refused()) {
-        Some(instance) => format!("{}: its zdesk.toml is refused; e shows why", instance.name),
+        Some(instance) => rust_i18n::t!("tui.refused_config", name = instance.name).into_owned(),
         None => message.to_owned(),
     }
 }
@@ -1663,6 +1894,10 @@ fn render(
         configure.render(&mut frame, width, height, running)?;
         return Ok(frame);
     }
+    if let View::Language { selected, first } = view {
+        render_languages(&mut frame, width, height, *selected, *first)?;
+        return Ok(frame);
+    }
     line(
         &mut frame,
         0,
@@ -1675,17 +1910,28 @@ fn render(
         &mut frame,
         1,
         width,
-        &format!("instances directory {}", options.instances_dir.display()),
+        &rust_i18n::t!("tui.list.directory", path = options.instances_dir.display()),
         Some(Color::DarkGrey),
         false,
     )?;
     let access = access_rows(pin);
-    panel(&mut frame, 3, width, "access PIN", &access)?;
+    panel(
+        &mut frame,
+        3,
+        width,
+        &rust_i18n::t!("tui.access.title"),
+        &access,
+    )?;
     line(
         &mut frame,
         LIST_TOP - 1,
         width,
-        "  instance             state      URL",
+        &format!(
+            "  {}{}{}",
+            pad(&rust_i18n::t!("tui.list.instance"), 21),
+            pad(&rust_i18n::t!("tui.list.state"), 11),
+            rust_i18n::t!("tui.list.url")
+        ),
         Some(Color::DarkGrey),
         false,
     )?;
@@ -1706,13 +1952,16 @@ fn render(
         let marker = if index == selected { '›' } else { ' ' };
         let chosen = index == selected;
         let color = chosen.then_some(Color::Yellow);
-        let name = format!("{marker} {:<20} ", instance.name);
+        let name = format!("{marker} {} ", pad(&instance.name, 20));
         let (state, state_color) = if instance.refused() {
-            ("invalid", Some(Color::Red))
+            (
+                rust_i18n::t!("tui.state.invalid").into_owned(),
+                Some(Color::Red),
+            )
         } else {
-            (instance.status.label(), color)
+            (instance.status.shown(), color)
         };
-        let state = format!("{state:<10} ");
+        let state = format!("{} ", pad(&state, 10));
         let url = instance_url(&instance.name, port);
         spans(
             &mut frame,
@@ -1730,7 +1979,7 @@ fn render(
             &mut frame,
             LIST_TOP,
             width,
-            "  no instances — press n to create one",
+            &rust_i18n::t!("tui.list.empty"),
             Some(Color::Yellow),
             false,
         )?;
@@ -1762,7 +2011,10 @@ fn render(
                 width,
                 &[
                     ("Enter".to_owned(), prompt.enter()),
-                    ("Esc".to_owned(), "cancel"),
+                    (
+                        "Esc".to_owned(),
+                        rust_i18n::t!("tui.bar.cancel").into_owned(),
+                    ),
                 ],
             )?,
         }
@@ -1786,16 +2038,100 @@ fn render_page(
     for (row, text) in lines.iter().skip(offset).take(available).enumerate() {
         line(frame, 2 + row as u16, width, text, None, false)?;
     }
-    let mut keys = vec![("↑↓".to_owned(), "scroll"), ("Esc".to_owned(), "back")];
+    let mut keys = vec![
+        ("↑↓", rust_i18n::t!("tui.bar.scroll")),
+        ("Esc", rust_i18n::t!("tui.bar.back")),
+    ];
     if offset + available < lines.len() {
-        keys.push(("…".to_owned(), "more below"));
+        keys.push(("…", rust_i18n::t!("tui.bar.more_below")));
     }
     key_bar(frame, height.saturating_sub(1), width, &keys)?;
     Ok(())
 }
 
-/// A boxed one-line panel across the screen, three rows from `top`, with its
-/// title in the top border. Too narrow for a box, it is the text alone.
+/// The language chooser: the three languages, each named in itself. The first
+/// time it is shown no language has been chosen, so its words are in all three.
+fn render_languages(
+    frame: &mut Vec<u8>,
+    width: u16,
+    height: u16,
+    selected: usize,
+    first: bool,
+) -> std::io::Result<()> {
+    // Each text in every language, or in the TUI's once it has one.
+    let said = |key: &str| -> String {
+        if first {
+            Language::ALL
+                .iter()
+                .map(|language| rust_i18n::t!(key, locale = language.id()).into_owned())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        } else {
+            rust_i18n::t!(key).into_owned()
+        }
+    };
+    line(
+        frame,
+        0,
+        width,
+        &format!("zDesk {VERSION}"),
+        Some(Color::Cyan),
+        true,
+    )?;
+    line(
+        frame,
+        2,
+        width,
+        &said("tui.language.question"),
+        Some(Color::Yellow),
+        true,
+    )?;
+    for (index, language) in Language::ALL.iter().enumerate() {
+        let chosen = index == selected;
+        let marker = if chosen { '›' } else { ' ' };
+        line(
+            frame,
+            4 + index as u16,
+            width,
+            &format!("{marker} {}", language.label()),
+            chosen.then_some(Color::Yellow),
+            chosen,
+        )?;
+    }
+    let row = 5 + Language::ALL.len() as u16;
+    let note = if first {
+        said("tui.language.later")
+    } else {
+        rust_i18n::t!("tui.language.next_start").into_owned()
+    };
+    line(frame, row, width, &note, Some(Color::DarkGrey), false)?;
+    let escape = if first {
+        said("tui.language.keep_english")
+    } else {
+        rust_i18n::t!("tui.bar.cancel").into_owned()
+    };
+    // Narrow enough for the words of all three, one key to a row.
+    let keys = [
+        ("↑↓", said("tui.bar.select")),
+        ("Enter", said("tui.bar.choose")),
+        ("Esc", escape),
+    ];
+    if first {
+        let bottom = height.saturating_sub(keys.len() as u16);
+        for (index, key) in keys.iter().enumerate() {
+            key_bar(
+                frame,
+                bottom + index as u16,
+                width,
+                std::slice::from_ref(key),
+            )?;
+        }
+        Ok(())
+    } else {
+        key_bar(frame, height.saturating_sub(1), width, &keys)
+    }
+}
+
 /// The columns inside a panel's borders on a screen `width` wide.
 fn panel_inner(width: u16) -> usize {
     (width as usize).saturating_sub(4)
@@ -1811,7 +2147,7 @@ fn panel(
     rows: &[Vec<Run>],
 ) -> std::io::Result<()> {
     let inner = panel_inner(width);
-    let border = 4 + title.chars().count();
+    let border = 4 + columns(title);
     let bordered = inner > 0 && border < width as usize;
     if bordered {
         let top_border = format!("┌ {title} {}┐", "─".repeat(width as usize - border));
@@ -1830,16 +2166,13 @@ fn panel(
         let mut left = inner;
         let mut cut = Vec::new();
         for (text, color, bold) in runs {
-            let clipped: String = text.chars().take(left).collect();
-            left -= clipped.chars().count();
+            let clipped = clip(text, left);
+            left -= columns(clipped);
             cut.push((clipped, color, bold));
         }
         let padding = " ".repeat(left);
         let mut boxed = vec![("│ ", Some(Color::DarkGrey), false)];
-        boxed.extend(
-            cut.iter()
-                .map(|(text, color, bold)| (text.as_str(), *color, *bold)),
-        );
+        boxed.extend(cut.iter().map(|(text, color, bold)| (*text, *color, *bold)));
         boxed.push((&padding, None, false));
         boxed.push((" │", Some(Color::DarkGrey), false));
         spans(frame, at, width, &boxed)?;
@@ -1864,18 +2197,19 @@ pub(super) fn key_bar(
     frame: &mut Vec<u8>,
     row: u16,
     width: u16,
-    keys: &[(String, &str)],
+    keys: &[(impl AsRef<str>, impl AsRef<str>)],
 ) -> std::io::Result<()> {
     let mut parts = Vec::new();
     let mut used = 0;
     for (key, label) in keys {
+        let (key, label) = (key.as_ref(), label.as_ref());
         let gap = if parts.is_empty() { "" } else { "  " };
-        let length = gap.chars().count() + key.chars().count() + 1 + label.chars().count();
+        let length = columns(gap) + columns(key) + 1 + columns(label);
         if used + length > width as usize {
             break;
         }
         used += length;
-        parts.push((gap, key.as_str(), *label));
+        parts.push((gap, key, label));
     }
     let words: Vec<_> = parts
         .iter()
@@ -1900,20 +2234,26 @@ pub(super) fn key_bar(
 /// wants to check, and the same reason `e` says to restart.
 fn describe_instance(instance: &InstanceInfo, port: u16) -> Vec<String> {
     let mut lines = vec![
-        spec("state", instance.status.label()),
-        spec("url", &instance_url(&instance.name, port)),
-        spec("config", &instance.config_path().display().to_string()),
-        spec("log", &instance.log_path().display().to_string()),
+        spec("tui.specs.state", &instance.status.shown()),
+        spec("tui.specs.url", &instance_url(&instance.name, port)),
+        spec(
+            "tui.specs.config",
+            &instance.config_path().display().to_string(),
+        ),
+        spec("tui.specs.log", &instance.log_path().display().to_string()),
     ];
     if let Some(detail) = &instance.detail {
-        lines.push(spec("detail", detail));
+        lines.push(spec("tui.specs.detail", detail));
     }
 
     let file = match super::Instance::new(&instance.dir).load() {
         Ok(file) => file,
         Err(error) => {
             lines.push(String::new());
-            lines.push(format!("this config will not start: {error:#}"));
+            lines.push(
+                rust_i18n::t!("tui.specs.will_not_start", error = format!("{error:#}"))
+                    .into_owned(),
+            );
             return lines;
         }
     };
@@ -1924,16 +2264,16 @@ fn describe_instance(instance: &InstanceInfo, port: u16) -> Vec<String> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .unwrap_or(DEFAULT_BRANDING);
-    lines.push(spec("shown as", branding));
-    lines.push(spec("targets", &file.targets.len().to_string()));
+    lines.push(spec("tui.specs.shown_as", branding));
+    lines.push(spec("tui.specs.targets", &file.targets.len().to_string()));
 
     if file.targets.is_empty() {
         lines.push(String::new());
-        lines.push("no targets yet — press e to add one".to_owned());
+        lines.push(rust_i18n::t!("tui.specs.no_targets").into_owned());
     }
     for target in &file.targets {
         lines.push(String::new());
-        lines.push(format!("target {}", target.name));
+        lines.push(rust_i18n::t!("tui.specs.target", name = target.name).into_owned());
         lines.extend(target_specs(target));
     }
     lines
@@ -1949,52 +2289,50 @@ fn target_specs(target: &TargetConfig) -> Vec<String> {
         None => target.protocol.name().to_owned(),
         Some(subtype) => format!("{} {}", target.protocol.name(), subtype.name()),
     };
-    lines.push(spec("protocol", &protocol));
+    lines.push(spec("tui.specs.protocol", &protocol));
     lines.push(spec(
-        "address",
+        "tui.specs.address",
         &crate::engine::host_port(&target.host, target.port),
     ));
 
     let mut credentials = Vec::new();
     if !target.username.is_empty() {
-        credentials.push(format!("user {}", target.username));
+        credentials.push(rust_i18n::t!("tui.specs.user", name = target.username).into_owned());
     }
     if let Some(domain) = target.domain.as_deref().filter(|domain| !domain.is_empty()) {
-        credentials.push(format!("domain {domain}"));
+        credentials.push(rust_i18n::t!("tui.specs.domain", name = domain).into_owned());
     }
     if let Some(name) = &target.password_ref {
-        credentials.push(format!("account password [passwords].{name}"));
+        credentials.push(rust_i18n::t!("tui.specs.account_password", name = name).into_owned());
     }
     if let Some(name) = &target.vnc_password_ref {
-        credentials.push(format!("vnc password [passwords].{name}"));
+        credentials.push(rust_i18n::t!("tui.specs.vnc_password", name = name).into_owned());
     }
     if credentials.is_empty() {
-        credentials.push("none configured".to_owned());
+        credentials.push(rust_i18n::t!("tui.specs.no_credentials").into_owned());
     }
-    lines.push(spec("sign-in", &credentials.join(", ")));
+    lines.push(spec("tui.specs.sign_in", &listed(&credentials)));
 
-    lines.push(spec("size", &describe_size(target)));
-    lines.push(spec("picker", &describe_offers(target)));
+    lines.push(spec("tui.specs.size", &describe_size(target)));
+    lines.push(spec("tui.specs.picker", &describe_offers(target)));
 
     if target.protocol == Protocol::Rdp {
+        lines.push(spec("tui.specs.security", &rust_i18n::t!("tui.specs.nla")));
         lines.push(spec(
-            "security",
-            "nla — the credentials are checked before the session",
-        ));
-        lines.push(spec(
-            "graphics",
-            if target.egfx() {
-                "egfx pipeline; a resize is a graphics reset"
+            "tui.specs.graphics",
+            &if target.egfx() {
+                rust_i18n::t!("tui.specs.egfx")
             } else {
-                "bitmap updates at the opening size"
+                rust_i18n::t!("tui.specs.bitmap")
             },
         ));
     }
 
     // Beside the clipboard rather than inside the block above: sound is the
     // protocol's own question, and it is VNC that answers it today.
-    lines.push(spec("audio", &describe_audio(target)));
-    lines.push(spec("render", &target.render_summary()));
+    lines.push(spec("tui.specs.audio", &describe_audio(target)));
+    // The plan's own words, which the page's session card shares, in English.
+    lines.push(spec("tui.specs.render", &target.render_summary()));
     lines
 }
 
@@ -2002,33 +2340,44 @@ fn target_specs(target: &TargetConfig) -> Vec<String> {
 /// the picker offers following it.
 fn describe_size(target: &TargetConfig) -> String {
     if !target.sized() {
-        return "the remote's own".to_owned();
+        return rust_i18n::t!("tui.size.remote").into_owned();
     }
     let (w, h) = DEFAULT_SIZE;
     match (target.size, target.offers().resize) {
-        (Some((w, h)), true) => format!("{w}×{h} points, or the client's window"),
-        (Some((w, h)), false) => format!("{w}×{h} points"),
-        (None, true) => format!("the client's window, or {w}×{h} points on a phone"),
-        (None, false) => format!("{w}×{h} points, the default"),
+        (Some((w, h)), true) => rust_i18n::t!("tui.size.fixed_or_window", w = w, h = h),
+        (Some((w, h)), false) => rust_i18n::t!("tui.size.fixed", w = w, h = h),
+        (None, true) => rust_i18n::t!("tui.size.window", w = w, h = h),
+        (None, false) => rust_i18n::t!("tui.size.default", w = w, h = h),
     }
+    .into_owned()
 }
 
 /// What whoever starts a session on this target chooses at the picker, which is
 /// its type's to offer and not a key of the file.
 pub(super) fn describe_offers(target: &TargetConfig) -> String {
+    let choices = offered(target);
+    if choices.is_empty() {
+        rust_i18n::t!("tui.specs.offers_nothing").into_owned()
+    } else {
+        rust_i18n::t!("tui.specs.offers", choices = listed(&choices)).into_owned()
+    }
+}
+
+/// The choices [`describe_offers`] names, each in the TUI's language.
+pub(super) fn offered(target: &TargetConfig) -> Vec<String> {
     let offers = target.offers();
     let mut choices = Vec::new();
     if offers.resize {
-        choices.push("resize".to_owned());
+        choices.push(rust_i18n::t!("tui.offer.resize").into_owned());
     }
     if offers.audio {
-        choices.push("sound".to_owned());
+        choices.push(rust_i18n::t!("tui.offer.sound").into_owned());
     }
     if offers.camera {
-        choices.push("camera".to_owned());
+        choices.push(rust_i18n::t!("tui.offer.camera").into_owned());
     }
     if offers.microphone {
-        choices.push("microphone".to_owned());
+        choices.push(rust_i18n::t!("tui.offer.microphone").into_owned());
     }
     // One passed in every session is no choice, and the render line names it;
     // one passed where no other is named, wlshare's video, is part of the choice.
@@ -2038,19 +2387,46 @@ pub(super) fn describe_offers(target: &TargetConfig) -> String {
         .iter()
         .filter(|passthrough| chosen || passthrough.chosen())
     {
-        choices.push(format!("{} passed through", passthrough.stream()));
+        choices.push(
+            rust_i18n::t!("tui.offer.passed", stream = stream_name(*passthrough)).into_owned(),
+        );
     }
     if offers.placement {
-        choices.push("where the second display sits".to_owned());
+        choices.push(rust_i18n::t!("tui.offer.placement").into_owned());
     }
     if offers.pipeline {
-        choices.push("high quality or adaptive H.264".to_owned());
+        choices.push(rust_i18n::t!("tui.offer.pipeline").into_owned());
     }
-    if choices.is_empty() {
-        "nothing to choose".to_owned()
-    } else {
-        format!("offers {}", choices.join(", "))
-    }
+    choices
+}
+
+/// What a passed picture is, as [`crate::config::Passthrough::stream`] says it
+/// in English, in the TUI's language.
+fn stream_name(passthrough: crate::config::Passthrough) -> String {
+    use crate::config::Passthrough;
+    let key = match passthrough {
+        Passthrough::RdpGraphics => "tui.stream.rdp_graphics",
+        Passthrough::AppleMedia => "tui.stream.apple_media",
+        Passthrough::AppleH264 => "tui.stream.apple_h264",
+        Passthrough::AppleAdaptive => "tui.stream.apple_adaptive",
+        Passthrough::WlshareVideo => "tui.stream.wlshare_video",
+        Passthrough::WlshareVp9 => "tui.stream.wlshare_vp9",
+        Passthrough::WlshareTilesMotion => "tui.stream.wlshare_tiles_motion",
+        Passthrough::WlshareTilesProgressive => "tui.stream.wlshare_tiles_progressive",
+        Passthrough::WlshareTilesLossless => "tui.stream.wlshare_tiles_lossless",
+    };
+    rust_i18n::t!(key).into_owned()
+}
+
+/// `items` as a list in a sentence, in the TUI's language: commas in English,
+/// the enumeration comma in Chinese.
+pub(super) fn listed(items: &[impl AsRef<str>]) -> String {
+    let separator = rust_i18n::t!("tui.list_separator");
+    items
+        .iter()
+        .map(AsRef::as_ref)
+        .collect::<Vec<_>>()
+        .join(&separator)
 }
 
 /// A target's audio as it will sound on the wire, in a session that takes it as
@@ -2059,21 +2435,23 @@ pub(super) fn describe_offers(target: &TargetConfig) -> String {
 /// has no key to describe.
 fn describe_audio(target: &TargetConfig) -> String {
     if target.media_stream() {
-        return "the Mac's AAC-ELD, passed through".to_owned();
+        return rust_i18n::t!("tui.audio.aac_eld").into_owned();
     }
     if !target.offers().audio {
-        return "none".to_owned();
+        return rust_i18n::t!("tui.audio.none").into_owned();
     }
-    let ceiling = crate::config::AUDIO_BITRATE_KBPS;
-    format!(
-        "opus ≤{ceiling} kbit/s, adaptive down to {} kbit/s, or flac",
-        sound_opus::walk::BITRATE_FLOOR / 1000
+    rust_i18n::t!(
+        "tui.audio.opus",
+        ceiling = crate::config::AUDIO_BITRATE_KBPS,
+        floor = sound_opus::walk::BITRATE_FLOOR / 1000
     )
+    .into_owned()
 }
 
-/// One `label   value` row of a specs page, indented under its heading.
+/// One `label   value` row of a specs page, indented under its heading; `label`
+/// is the key of its text.
 fn spec(label: &str, value: &str) -> String {
-    format!("  {label:<10} {value}")
+    format!("  {} {value}", pad(&rust_i18n::t!(label), 10))
 }
 
 pub(super) fn line(
@@ -2098,8 +2476,8 @@ pub(super) fn spans(
     queue!(stdout, MoveTo(0, row))?;
     let mut left = width as usize;
     for (text, color, bold) in runs {
-        let clipped: String = text.chars().take(left).collect();
-        left -= clipped.chars().count();
+        let clipped = clip(text, left);
+        left -= columns(clipped);
         if let Some(color) = color {
             queue!(stdout, SetForegroundColor(*color))?;
         }
@@ -2114,6 +2492,46 @@ pub(super) fn spans(
         )?;
     }
     Ok(())
+}
+
+/// The columns `text` takes on a terminal: a Chinese character takes two.
+pub(super) fn columns(text: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(text)
+}
+
+/// The longest start of `text` that fits in `room` columns. A wide character
+/// that would straddle the edge is left off whole.
+///
+/// What it returns takes at most `room` as [`columns`] measures it, which the
+/// callers subtract from what they have left. Adding up each character's width
+/// is not that measure: an emoji presentation sequence (`☺️`, U+263A U+FE0F)
+/// takes two columns where its characters add up to one, so the cut found that
+/// way backs off a character while the whole still takes too many.
+pub(super) fn clip(text: &str, room: usize) -> &str {
+    let mut used = 0;
+    let mut end = text.len();
+    for (at, character) in text.char_indices() {
+        let wide = unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
+        if used + wide > room {
+            end = at;
+            break;
+        }
+        used += wide;
+    }
+    let mut cut = &text[..end];
+    while columns(cut) > room {
+        let last = cut.char_indices().next_back().map_or(0, |(at, _)| at);
+        cut = &cut[..last];
+    }
+    cut
+}
+
+/// `text` followed by the spaces that make it `room` columns wide, as
+/// `{:<room}` pads by characters.
+pub(super) fn pad(text: &str, room: usize) -> String {
+    let mut padded = text.to_owned();
+    padded.push_str(&" ".repeat(room.saturating_sub(columns(text))));
+    padded
 }
 
 /// Stable state shown by both the TUI and the master landing page.
@@ -2131,6 +2549,19 @@ pub enum InstanceStatus {
 }
 
 impl InstanceStatus {
+    /// The state as the TUI says it, in its language.
+    fn shown(self) -> String {
+        match self {
+            Self::Stopped => rust_i18n::t!("tui.state.stopped"),
+            Self::Starting => rust_i18n::t!("tui.state.starting"),
+            Self::Running => rust_i18n::t!("tui.state.running"),
+            Self::Exited => rust_i18n::t!("tui.state.exited"),
+            Self::Failed => rust_i18n::t!("tui.state.failed"),
+        }
+        .into_owned()
+    }
+
+    /// The state as the landing page is told it, a word of its wire.
     fn label(self) -> &'static str {
         match self {
             Self::Stopped => "stopped",
@@ -2216,6 +2647,8 @@ pub struct Supervisor {
     /// The settings file's text as the TUI last read or wrote it, `None` for no
     /// file: what a move checks the file against before replacing it.
     settings_seen: Option<String>,
+    /// The language the settings name, `None` until one is chosen.
+    language: Option<Language>,
 }
 
 impl Supervisor {
@@ -2230,6 +2663,7 @@ impl Supervisor {
             routes: RouteTable::default(),
             order: Vec::new(),
             settings_seen: None,
+            language: None,
         };
         manager.rescan().await?;
         Ok(manager)
@@ -2330,7 +2764,32 @@ impl Supervisor {
         let (settings, text) = Settings::load(&self.root)?;
         self.order = settings.order;
         self.settings_seen = text;
+        self.language = settings.language;
+        self.routes
+            .language
+            .set(settings.language.unwrap_or_default());
         self.arrange().await;
+        Ok(())
+    }
+
+    /// The language the settings name, `None` until one has been chosen.
+    pub fn language(&self) -> Option<Language> {
+        self.language
+    }
+
+    /// Make `language` the TUI's and its pages', and keep it in the settings
+    /// file. A worker is handed it at its next start; one running keeps the
+    /// language it started with. The pages the control plane serves itself
+    /// change at once, and so does this run when the file cannot be written,
+    /// which is then the error.
+    pub fn set_language(&mut self, language: Language) -> anyhow::Result<()> {
+        self.language = Some(language);
+        self.routes.language.set(language);
+        self.settings_seen = Some(Settings::store_language(
+            &self.root,
+            language,
+            self.settings_seen.as_deref(),
+        )?);
         Ok(())
     }
 
@@ -2394,7 +2853,7 @@ impl Supervisor {
     pub async fn create(&mut self, name: &str) -> anyhow::Result<usize> {
         valid_instance_name(name)?;
         let dir = self.root.join(name);
-        std::fs::create_dir(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        std::fs::create_dir(&dir).with_context(|| cannot("tui.cannot_create", &dir))?;
         transport::make_private(&dir)?;
         if let Err(error) = bootstrap_config(&dir) {
             let _ = std::fs::remove_dir(&dir);
@@ -2402,7 +2861,7 @@ impl Supervisor {
         }
         self.rescan().await?;
         self.position(name)
-            .context("the new instance did not appear after rescan")
+            .with_context(|| rust_i18n::t!("tui.create.not_listed").into_owned())
     }
 
     /// Rename the stopped instance `from` to `to`: its directory, and its name
@@ -2412,23 +2871,34 @@ impl Supervisor {
     pub async fn rename(&mut self, from: &str, to: &str) -> anyhow::Result<()> {
         valid_instance_name(to)?;
         let index = self.index(from)?;
-        anyhow::ensure!(from != to, "{to} is its name already");
+        anyhow::ensure!(
+            from != to,
+            "{}",
+            rust_i18n::t!("tui.rename.same", name = to)
+        );
         // Listed with no directory is a running instance whose directory went
         // behind the TUI's back; a name the order alone keeps is free.
         anyhow::ensure!(
             self.position(to).is_none(),
-            "{to} is another instance's name"
+            "{}",
+            rust_i18n::t!("tui.rename.taken", name = to)
         );
         let (dir, changes) = self.idle_dir(index).await?;
         let renamed = self.root.join(to);
         // Asked first, since a rename on Unix replaces an empty directory.
         anyhow::ensure!(
             std::fs::symlink_metadata(&renamed).is_err(),
-            "{} already exists",
-            renamed.display()
+            "{}",
+            cannot("tui.rename.exists", &renamed)
         );
-        std::fs::rename(&dir, &renamed)
-            .with_context(|| format!("cannot rename {} to {}", dir.display(), renamed.display()))?;
+        std::fs::rename(&dir, &renamed).with_context(|| {
+            rust_i18n::t!(
+                "tui.rename.cannot",
+                from = dir.display(),
+                to = renamed.display()
+            )
+            .into_owned()
+        })?;
         drop(changes);
         self.instances[index].name = to.to_owned();
         self.instances[index].dir = renamed;
@@ -2445,9 +2915,9 @@ impl Supervisor {
                 }
             })
             .collect();
-        let kept = self
-            .keep_order(order)
-            .with_context(|| format!("renamed {from} to {to}, but not its place in the list"));
+        let kept = self.keep_order(order).with_context(|| {
+            rust_i18n::t!("tui.rename.order_lost", from = from, to = to).into_owned()
+        });
         self.arrange().await;
         kept
     }
@@ -2464,7 +2934,7 @@ impl Supervisor {
         if let Err(error) = removed {
             // What is left may no longer hold a config.
             self.instances[index].invalid = refused(&dir);
-            return Err(error).with_context(|| format!("cannot delete {}", dir.display()));
+            return Err(error).with_context(|| cannot("tui.cannot_delete", &dir));
         }
         self.instances.remove(index);
         let order = self
@@ -2475,7 +2945,7 @@ impl Supervisor {
             .collect();
         let kept = self
             .keep_order(order)
-            .with_context(|| format!("deleted {name}, but not its place in the list"));
+            .with_context(|| rust_i18n::t!("tui.delete.order_lost", name = name).into_owned());
         self.arrange().await;
         kept
     }
@@ -2490,8 +2960,12 @@ impl Supervisor {
                 instance.state,
                 InstanceState::Stopped | InstanceState::Exited(_) | InstanceState::Failed(_)
             ),
-            "{} is running; x stops it first",
-            instance.name
+            "{}",
+            rust_i18n::t!(
+                "tui.busy",
+                name = instance.name,
+                state = InstanceStatus::Running.shown()
+            )
         );
         let changes = super::Instance::new(&instance.dir).unserved().await?;
         Ok((instance.dir.clone(), changes))
@@ -2523,8 +2997,9 @@ impl Supervisor {
         }
         let dir = self.instances[index].dir.clone();
         let instance = super::Instance::new(&dir);
-        validate_config(&instance.config_path())
-            .with_context(|| format!("instance {name:?} has an invalid config"))?;
+        validate_config(&instance.config_path()).with_context(|| {
+            rust_i18n::t!("tui.invalid_config", name = format!("{name:?}")).into_owned()
+        })?;
         // Asked here as well as by the worker, which holds the claim, so an
         // instance another control plane is serving says so instead of ending in a
         // handshake that never comes. A start that races past this one still meets
@@ -2533,7 +3008,8 @@ impl Supervisor {
         self.instances[index].state = InstanceState::Starting;
         self.publish().await;
 
-        match spawn_gateway(&self.binary, &dir, key).await {
+        let language = self.routes.language.get();
+        match spawn_gateway(&self.binary, &dir, key, language).await {
             Ok(gateway) => {
                 self.instances[index].state = InstanceState::Running(Box::new(gateway));
                 self.publish().await;
@@ -2579,8 +3055,16 @@ impl Supervisor {
                 .context("cannot inspect gateway child")?
             {
                 let exit = ExitKind::of(status);
-                let detail = format!("{exit}; see {}", instance.dir.join("gateway.log").display());
-                ended = Some(format!("{}: {exit}", instance.name));
+                let detail = rust_i18n::t!(
+                    "tui.exit.see_log",
+                    exit = exit,
+                    path = instance.dir.join("gateway.log").display()
+                )
+                .into_owned();
+                ended = Some(
+                    rust_i18n::t!("tui.instance_error", name = instance.name, error = exit)
+                        .into_owned(),
+                );
                 instance.state = if exit.is_clean() {
                     InstanceState::Exited(detail)
                 } else {
@@ -2605,8 +3089,9 @@ impl Supervisor {
     }
 
     fn index(&self, name: &str) -> anyhow::Result<usize> {
-        self.position(name)
-            .with_context(|| format!("unknown instance {name:?}"))
+        self.position(name).with_context(|| {
+            rust_i18n::t!("tui.unknown_instance", name = format!("{name:?}")).into_owned()
+        })
     }
 
     async fn publish(&self) {
@@ -2703,8 +3188,8 @@ impl ExitKind {
 }
 
 #[cfg(unix)]
-fn termination_name(signal: i32) -> &'static str {
-    match signal {
+fn termination_name(signal: i32) -> String {
+    let name = match signal {
         libc::SIGHUP => "SIGHUP",
         libc::SIGINT => "SIGINT",
         libc::SIGQUIT => "SIGQUIT",
@@ -2718,16 +3203,17 @@ fn termination_name(signal: i32) -> &'static str {
         libc::SIGPIPE => "SIGPIPE",
         libc::SIGALRM => "SIGALRM",
         libc::SIGTERM => "SIGTERM",
-        _ => "an uncommon signal",
-    }
+        _ => return rust_i18n::t!("tui.exit.uncommon_signal").into_owned(),
+    };
+    name.to_owned()
 }
 
 #[cfg(windows)]
 const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
 #[cfg(windows)]
-fn termination_name(status: u32) -> &'static str {
-    match status {
+fn termination_name(status: u32) -> String {
+    let name = match status {
         0xC000_0005 => "STATUS_ACCESS_VIOLATION",
         0xC000_0017 => "STATUS_NO_MEMORY",
         0xC000_001D => "STATUS_ILLEGAL_INSTRUCTION",
@@ -2736,74 +3222,83 @@ fn termination_name(status: u32) -> &'static str {
         STATUS_CONTROL_C_EXIT => "STATUS_CONTROL_C_EXIT",
         0xC000_0374 => "STATUS_HEAP_CORRUPTION",
         // What a Rust panic under `panic = "abort"` ends in: `abort` is a fail-fast.
-        0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN, a fail-fast such as an abort",
-        _ => "an uncommon status",
-    }
+        0xC000_0409 => {
+            return rust_i18n::t!("tui.exit.fail_fast", name = "STATUS_STACK_BUFFER_OVERRUN")
+                .into_owned();
+        }
+        _ => return rust_i18n::t!("tui.exit.uncommon_status").into_owned(),
+    };
+    name.to_owned()
 }
 
 impl std::fmt::Display for ExitKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match *self {
+        let text = match *self {
             #[cfg(unix)]
-            Self::Clean => write!(
-                f,
-                "the gateway shut down cleanly (exit code 0) without this control plane asking; \
-                 something else sent it SIGINT or SIGTERM, such as a pkill matching 'zdesk serve'"
-            ),
+            Self::Clean => rust_i18n::t!("tui.exit.clean_unix"),
             // A worker has a console of its own on Windows, so no Ctrl+C typed
             // anywhere reaches it: there is no outside hand to name.
             #[cfg(windows)]
-            Self::Clean => write!(
-                f,
-                "the gateway shut down cleanly (exit code 0) without this control plane asking"
-            ),
-            Self::Code(code) => write!(f, "the gateway failed with exit code {code}"),
+            Self::Clean => rust_i18n::t!("tui.exit.clean"),
+            Self::Code(code) => rust_i18n::t!("tui.exit.code", code = code),
             #[cfg(unix)]
-            Self::Stopped(signal) => write!(
-                f,
-                "the gateway was stopped from outside by signal {signal} ({})",
-                termination_name(signal)
+            Self::Stopped(signal) => rust_i18n::t!(
+                "tui.exit.stopped_signal",
+                signal = signal,
+                name = termination_name(signal)
             ),
             #[cfg(windows)]
-            Self::Stopped(status) => write!(
-                f,
-                "the gateway was stopped from outside with status {status:#010X} ({})",
-                termination_name(status)
+            Self::Stopped(status) => rust_i18n::t!(
+                "tui.exit.stopped_status",
+                status = format!("{status:#010X}"),
+                name = termination_name(status)
             ),
             #[cfg(unix)]
-            Self::Crashed(signal) => write!(
-                f,
-                "the gateway died on signal {signal} ({})",
-                termination_name(signal)
+            Self::Crashed(signal) => rust_i18n::t!(
+                "tui.exit.crashed_signal",
+                signal = signal,
+                name = termination_name(signal)
             ),
             #[cfg(windows)]
-            Self::Crashed(status) => write!(
-                f,
-                "the gateway died with status {status:#010X} ({})",
-                termination_name(status)
+            Self::Crashed(status) => rust_i18n::t!(
+                "tui.exit.crashed_status",
+                status = format!("{status:#010X}"),
+                name = termination_name(status)
             ),
-        }
+        };
+        f.write_str(&text)
     }
+}
+
+/// The worker's command line: the instance it serves, and the language its
+/// pages speak, the TUI's as it is when the worker starts.
+fn worker_command(binary: &Path, dir: &Path, language: Language) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .arg("serve-worker")
+        .arg("--instance-dir")
+        .arg(dir)
+        .arg("--language")
+        .arg(language.id());
+    command
 }
 
 async fn spawn_gateway(
     binary: &Path,
     dir: &Path,
     key: Option<&Key>,
+    language: Language,
 ) -> anyhow::Result<RunningGateway> {
     let log_path = dir.join("gateway.log");
     let mut log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&log_path)
-        .with_context(|| format!("cannot open {}", log_path.display()))?;
+        .with_context(|| cannot("tui.cannot_open_file", &log_path))?;
     writeln!(log, "\n--- gateway launch ---")?;
     let stderr = log.try_clone()?;
-    let mut command = Command::new(binary);
+    let mut command = worker_command(binary, dir, language);
     command
-        .arg("serve-worker")
-        .arg("--instance-dir")
-        .arg(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
@@ -2816,7 +3311,7 @@ async fn spawn_gateway(
     command.creation_flags(CREATE_NO_WINDOW);
     let mut child = command
         .spawn()
-        .with_context(|| format!("cannot start gateway for {}", dir.display()))?;
+        .with_context(|| cannot("tui.gateway.cannot_start", dir))?;
     // The key line, first and only: see `super::read_key`. The pipe then stays open
     // for as long as this process wants the worker to live.
     let line = format!("{}\n", key.map(Key::to_line).unwrap_or_default());
@@ -2827,11 +3322,11 @@ async fn spawn_gateway(
     stdin
         .write_all(line.as_bytes())
         .await
-        .context("cannot hand the gateway its key")?;
+        .with_context(|| rust_i18n::t!("tui.gateway.cannot_hand_key").into_owned())?;
     stdin
         .flush()
         .await
-        .context("cannot hand the gateway its key")?;
+        .with_context(|| rust_i18n::t!("tui.gateway.cannot_hand_key").into_owned())?;
     let stdout = child
         .stdout
         .take()
@@ -2840,18 +3335,26 @@ async fn spawn_gateway(
     let mut line = String::new();
     let bytes = tokio::time::timeout(HANDSHAKE_TIMEOUT, stdout.read_line(&mut line))
         .await
-        .context("gateway did not print its handshake within 20 seconds")??;
+        .with_context(|| {
+            rust_i18n::t!(
+                "tui.gateway.no_handshake",
+                seconds = HANDSHAKE_TIMEOUT.as_secs()
+            )
+            .into_owned()
+        })??;
     anyhow::ensure!(
         bytes != 0,
-        "gateway exited before printing its handshake; see {}",
-        log_path.display()
+        "{}",
+        cannot("tui.gateway.exited_early", &log_path)
     );
-    let handshake: Handshake = serde_json::from_str(line.trim_end())
-        .with_context(|| format!("gateway printed a malformed handshake: {line:?}"))?;
+    let handshake: Handshake = serde_json::from_str(line.trim_end()).with_context(|| {
+        rust_i18n::t!("tui.gateway.malformed", line = format!("{line:?}")).into_owned()
+    })?;
     transport::check_endpoint(dir, &handshake.endpoint)?;
     anyhow::ensure!(
         !handshake.token.is_empty(),
-        "gateway returned an empty token"
+        "{}",
+        rust_i18n::t!("tui.gateway.empty_token")
     );
     Ok(RunningGateway {
         child,
@@ -2885,37 +3388,37 @@ fn own(root: &Path) -> anyhow::Result<std::fs::File> {
         .write(true)
         .truncate(false)
         .open(&path)
-        .with_context(|| format!("cannot open {}", path.display()))?;
+        .with_context(|| cannot("tui.cannot_open_file", &path))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!(
-            "another zdesk tui already manages {}; quit it first, or give this one another \
-             --instances-dir",
-            root.display()
-        ),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            anyhow::bail!("{}", cannot("tui.already_managed", root))
+        }
         Err(std::fs::TryLockError::Error(error)) => {
-            Err(error).with_context(|| format!("cannot lock {}", path.display()))
+            Err(error).with_context(|| cannot("tui.cannot_lock", &path))
         }
     }
 }
 
 fn valid_instance_name(name: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(!name.is_empty(), "the name is empty");
-    anyhow::ensure!(name.len() <= 63, "the name is longer than one DNS label");
+    anyhow::ensure!(!name.is_empty(), "{}", rust_i18n::t!("tui.name.empty"));
+    anyhow::ensure!(name.len() <= 63, "{}", rust_i18n::t!("tui.name.too_long"));
     anyhow::ensure!(
         name.bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
-        "use lowercase ASCII letters, digits, and hyphens only"
+        "{}",
+        rust_i18n::t!("tui.name.characters")
     );
     anyhow::ensure!(
         !name.starts_with('-') && !name.ends_with('-'),
-        "the name may not start or end with '-'"
+        "{}",
+        rust_i18n::t!("tui.name.hyphen")
     );
     Ok(())
 }
 
 fn create_private_dir(path: &Path) -> anyhow::Result<()> {
-    std::fs::create_dir_all(path).with_context(|| format!("cannot create {}", path.display()))?;
+    std::fs::create_dir_all(path).with_context(|| cannot("tui.cannot_create", path))?;
     transport::make_private(path)
 }
 
@@ -2939,13 +3442,13 @@ pub(super) fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
     let (path, permissions) = match std::fs::canonicalize(path) {
         Ok(target) => {
             let permissions = std::fs::metadata(&target)
-                .with_context(|| format!("cannot read {}", target.display()))?
+                .with_context(|| cannot("tui.cannot_read", &target))?
                 .permissions();
             (target, Some(permissions))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (path.to_owned(), None),
         Err(error) => {
-            return Err(error).with_context(|| format!("cannot resolve {}", path.display()));
+            return Err(error).with_context(|| cannot("tui.cannot_resolve", path));
         }
     };
     let path = path.as_path();
@@ -2963,16 +3466,14 @@ pub(super) fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
         }
         let mut file = options
             .open(&temporary)
-            .with_context(|| format!("cannot create {}", temporary.display()))?;
+            .with_context(|| cannot("tui.cannot_create", &temporary))?;
         file.write_all(contents.as_bytes())?;
         file.sync_all()?;
         if let Some(permissions) = permissions {
-            std::fs::set_permissions(&temporary, permissions).with_context(|| {
-                format!("cannot set the permissions of {}", temporary.display())
-            })?;
+            std::fs::set_permissions(&temporary, permissions)
+                .with_context(|| cannot("tui.cannot_set_permissions", &temporary))?;
         }
-        std::fs::rename(&temporary, path)
-            .with_context(|| format!("cannot install {}", path.display()))
+        std::fs::rename(&temporary, path).with_context(|| cannot("tui.cannot_install", path))
     })();
     let _ = std::fs::remove_file(&temporary);
     result
@@ -2981,6 +3482,32 @@ pub(super) fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
 #[derive(Clone, Default)]
 pub struct RouteTable {
     inner: Arc<RwLock<BTreeMap<String, PublishedInstance>>>,
+    /// The TUI's language, which the pages the control plane serves itself
+    /// speak, and which a worker is started with.
+    language: SharedLanguage,
+}
+
+/// A [`Language`] the TUI sets and the router's tasks read, as an index into
+/// [`Language::ALL`].
+#[derive(Clone, Default)]
+struct SharedLanguage(Arc<std::sync::atomic::AtomicU8>);
+
+impl SharedLanguage {
+    fn get(&self) -> Language {
+        let index = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        Language::ALL[usize::from(index)]
+    }
+
+    fn set(&self, language: Language) {
+        let index = Language::ALL
+            .iter()
+            .position(|known| *known == language)
+            .expect("every language is in ALL");
+        self.0.store(
+            u8::try_from(index).expect("three languages"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
 }
 
 #[derive(Clone)]
@@ -3160,7 +3687,12 @@ async fn route_connection(
                 return write_json(&mut client, "200 OK", &status, &[]).await;
             }
             ("GET", "/api/config") => {
-                let config = serde_json::json!({ "branding": DEFAULT_BRANDING, "logo": false, "throughput": false });
+                let config = serde_json::json!({
+                    "branding": DEFAULT_BRANDING,
+                    "logo": false,
+                    "throughput": false,
+                    "language": routes.language.get().id(),
+                });
                 return write_json(&mut client, "200 OK", &config, &[]).await;
             }
             _ => {}
@@ -3343,7 +3875,7 @@ async fn log_in(
             write_json(
                 &mut client,
                 "401 Unauthorized",
-                &serde_json::json!({ "error": refusal.message() }),
+                &serde_json::json!({ "refusal": refusal.to_json() }),
                 &[],
             )
             .await
@@ -3706,8 +4238,15 @@ mod tests {
 
         let page = key_lines().join("\n");
         for binding in BINDINGS {
+            // Each names texts the table has, rather than printing its key.
+            for key in [binding.label, binding.about] {
+                assert!(
+                    crate::_rust_i18n_try_translate("en", key).is_some(),
+                    "{key} is not in the table"
+                );
+            }
             assert!(
-                page.contains(binding.about),
+                page.contains(&*rust_i18n::t!(binding.about)),
                 "the keys page lists {:?}: {page}",
                 binding.action
             );
@@ -3757,7 +4296,10 @@ mod tests {
         assert!(at_80.len() < every.len());
         for binding in &everyday {
             assert!(
-                at_80.contains(&(key_name(binding.codes[0]), binding.label)),
+                at_80.contains(&(
+                    key_name(binding.codes[0]),
+                    rust_i18n::t!(binding.label).into_owned()
+                )),
                 "{at_80:?}"
             );
         }
@@ -3765,8 +4307,14 @@ mod tests {
         // Narrower, the instance keys give way and the keys page stays named.
         let narrow = list_bar(40);
         assert!(narrow.len() < every.len());
-        assert!(narrow.contains(&("?".to_owned(), "help")), "{narrow:?}");
-        assert!(narrow.contains(&("q".to_owned(), "quit")), "{narrow:?}");
+        assert!(
+            narrow.contains(&("?".to_owned(), "help".to_owned())),
+            "{narrow:?}"
+        );
+        assert!(
+            narrow.contains(&("q".to_owned(), "quit".to_owned())),
+            "{narrow:?}"
+        );
 
         let options = TuiOptions {
             port: 52380,
@@ -3856,7 +4404,7 @@ mod tests {
 
         // Too narrow for the keys page and quitting together, the screen still
         // names quitting.
-        assert_eq!(list_bar(10), vec![("q".to_owned(), "quit")]);
+        assert_eq!(list_bar(10), vec![("q".to_owned(), "quit".to_owned())]);
         let frame = render((10, 24), &options, &pin, &instances, 0, &View::List, "").unwrap();
         let frame = String::from_utf8(frame).unwrap();
         assert!(
@@ -4853,6 +5401,8 @@ mod tests {
                 }),
             },
         );
+        // The pages the control plane serves itself speak the TUI's language.
+        routes.language.set(Language::ZhTw);
         let port = free_port();
         let router = SharedPort::bind(port, routes, Access::open(port))
             .await
@@ -4908,6 +5458,10 @@ mod tests {
             .await;
             assert!(
                 body_of(&config).contains(&format!("\"branding\":\"{DEFAULT_BRANDING}\"")),
+                "{host}: {config}"
+            );
+            assert!(
+                body_of(&config).contains("\"language\":\"zh-TW\""),
                 "{host}: {config}"
             );
             for path in ["/api/targets", "/api/instances", "/ws", "/ws/audio"] {
@@ -5047,7 +5601,9 @@ mod tests {
             );
             let left = MAX_WRONG - 1;
             assert!(
-                response.contains(&format!("{left} more wrong entries")),
+                response.contains(&format!(
+                    r#"{{"refusal":{{"kind":"wrong","left":{left}}}}}"#
+                )),
                 "only this one counted: {host}: {response}"
             );
 
@@ -5074,7 +5630,7 @@ mod tests {
             let again = send(port, &post(host, format!("http://{host}:{port}"), &pin)).await;
             assert!(
                 again.starts_with("HTTP/1.1 401 Unauthorized")
-                    && again.contains("already logged a browser in"),
+                    && again.contains(r#"{"refusal":{"kind":"used"}}"#),
                 "{host}: {again}"
             );
 
@@ -5158,6 +5714,179 @@ mod tests {
         );
         assert!(seen.contains("Connection: close\r\n"), "{seen}");
         worker.1.await.unwrap();
+    }
+
+    /// The language is a setting like the order: read from tui.toml, written
+    /// back into it without touching the rest, and asked for while it is absent.
+    #[tokio::test]
+    async fn the_language_is_chosen_once_and_kept_in_the_settings_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut supervisor = Supervisor::open(temp.path().to_owned(), PathBuf::from("zdesk"))
+            .await
+            .unwrap();
+        // No file, and a file that names none, ask for it first.
+        supervisor.reload_settings().await.unwrap();
+        assert_eq!(supervisor.language(), None);
+        assert!(matches!(
+            opening_view(true, supervisor.language()),
+            View::Language { first: true, .. }
+        ));
+        // Settings that cannot be read open the list, which says why.
+        assert!(matches!(opening_view(false, None), View::List));
+        let path = temp.path().join(SETTINGS_FILE);
+        std::fs::write(&path, "# mine\norder = [\"b\", \"a\"] # kept\n").unwrap();
+        supervisor.reload_settings().await.unwrap();
+        assert_eq!(supervisor.language(), None);
+        assert_eq!(supervisor.routes().language.get(), Language::En);
+
+        supervisor.set_language(Language::ZhCn).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text,
+            "# mine\norder = [\"b\", \"a\"] # kept\nlanguage = \"zh-CN\"\n"
+        );
+        assert_eq!(supervisor.routes().language.get(), Language::ZhCn);
+        supervisor.set_language(Language::ZhTw).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text,
+            "# mine\norder = [\"b\", \"a\"] # kept\nlanguage = \"zh-TW\"\n"
+        );
+        supervisor.reload_settings().await.unwrap();
+        assert_eq!(supervisor.language(), Some(Language::ZhTw));
+        assert!(matches!(
+            opening_view(true, supervisor.language()),
+            View::List
+        ));
+        assert_eq!(supervisor.order, ["b", "a"]);
+
+        // A file saved since the TUI read it is not written over.
+        std::fs::write(&path, "language = \"en\"\n").unwrap();
+        supervisor.set_language(Language::ZhCn).unwrap_err();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "language = \"en\"\n"
+        );
+
+        // Missing, the file is made from the template, its comments kept, and the
+        // template's own commented line explains the key.
+        std::fs::remove_file(&path).unwrap();
+        supervisor.reload_settings().await.unwrap();
+        supervisor.set_language(Language::En).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(SETTINGS_TEMPLATE), "{text}");
+        assert!(text.contains("# language = \"en\""), "{text}");
+        assert!(text.ends_with("\nlanguage = \"en\"\n"), "{text}");
+        assert_eq!(Settings::parse(&text).unwrap().language, Some(Language::En));
+        Settings::parse("language = \"zh\"").unwrap_err();
+    }
+
+    /// A worker is started speaking the TUI's language.
+    #[test]
+    fn a_worker_is_handed_the_language() {
+        let command = worker_command(
+            Path::new("/bin/zdesk"),
+            Path::new("/instances/work"),
+            Language::ZhTw,
+        );
+        let args: Vec<_> = command.as_std().get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "serve-worker",
+                "--instance-dir",
+                "/instances/work",
+                "--language",
+                "zh-TW"
+            ]
+        );
+        // As serve-worker reads it.
+        let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(
+            std::iter::once("zdesk").chain(args.iter().map(|arg| arg.to_str().unwrap())),
+        )
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            crate::cli::Commands::ServeWorker {
+                language: Language::ZhTw,
+                ..
+            }
+        ));
+    }
+
+    /// A Chinese character takes two columns, so it is clipped and padded by
+    /// what it takes on the screen.
+    #[test]
+    fn wide_characters_are_measured_by_their_columns() {
+        assert_eq!(columns("运行中"), 6);
+        assert_eq!(columns("› 運行"), 6);
+        assert_eq!(clip("執行個體", 5), "執行");
+        assert_eq!(clip("執行個體", 8), "執行個體");
+        assert_eq!(clip("ab執行", 3), "ab");
+        // An emoji presentation sequence takes two columns, though its
+        // characters add up to one: what is clipped never takes more than room.
+        let smile = "ab\u{263A}\u{FE0F}";
+        assert_eq!(columns(smile), 4);
+        assert_eq!(clip(smile, 4), smile);
+        for room in 0..4 {
+            assert!(columns(clip(smile, room)) <= room, "{room}");
+        }
+        // Drawn with one column left for it, the row and the box around it
+        // stay in their width rather than running out of columns to subtract.
+        let mut frame = Vec::new();
+        spans(
+            &mut frame,
+            0,
+            3,
+            &[(smile, None, false), ("c", None, false)],
+        )
+        .unwrap();
+        let mut frame = Vec::new();
+        panel(
+            &mut frame,
+            0,
+            7,
+            "t",
+            &[vec![(smile.to_owned(), None, false)]],
+        )
+        .unwrap();
+        assert_eq!(pad("实例", 6), "实例  ");
+        assert_eq!(pad("instance", 6), "instance");
+
+        // A key bar of Chinese words leaves off a pair it has no columns for.
+        let mut frame = Vec::new();
+        key_bar(&mut frame, 0, 13, &[("s", "启动"), ("x", "停止")]).unwrap();
+        let frame = String::from_utf8(frame).unwrap();
+        assert!(frame.contains("启动") && !frame.contains("停止"), "{frame}");
+        let mut frame = Vec::new();
+        key_bar(&mut frame, 0, 14, &[("s", "启动"), ("x", "停止")]).unwrap();
+        let frame = String::from_utf8(frame).unwrap();
+        assert!(frame.contains("启动") && frame.contains("停止"), "{frame}");
+    }
+
+    /// Asked before a language is chosen, the chooser says what it is in all
+    /// three; asked again with `L`, in the TUI's own.
+    #[test]
+    fn the_first_language_question_is_asked_in_every_language() {
+        let mut frame = Vec::new();
+        render_languages(&mut frame, 100, 24, 1, true).unwrap();
+        let frame = String::from_utf8(frame).unwrap();
+        for language in Language::ALL {
+            assert!(frame.contains(language.label()), "{frame}");
+            let question = rust_i18n::t!("tui.language.question", locale = language.id());
+            assert!(frame.contains(&*question), "{question}: {frame}");
+        }
+        assert!(frame.contains("› 简体中文"), "{frame}");
+        assert!(
+            frame.contains("Choose a language · 选择语言 · 選擇語言"),
+            "{frame}"
+        );
+
+        let mut frame = Vec::new();
+        render_languages(&mut frame, 100, 24, 0, false).unwrap();
+        let frame = String::from_utf8(frame).unwrap();
+        assert!(frame.contains("› English"), "{frame}");
+        assert!(!frame.contains("选择语言"), "{frame}");
     }
 
     fn pin_of(access: &Access) -> String {

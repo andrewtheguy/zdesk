@@ -181,6 +181,11 @@ the failure, and taken down when the picker moves to another screen, the failed
 target opened again, another target opened, or the throughput view and back. It
 needs two targets whose connects fail.
 
+`language.spec.ts` is the page's language: the one `[server].language` names,
+from the login screen on, in `/api/config` and the document's `lang`, whatever
+the browser asks for. It needs a gateway whose config sets the language it is
+told.
+
 `clipboard.spec.ts` is the live-Mac regression for the web clipboard panel. It
 proves that unsolicited remote copies still auto-sync, while opening and
 revealing the panel leave the local clipboard untouched until explicit Copy.
@@ -362,6 +367,13 @@ case, which skips without it:
 ```sh
 ZDESK_PLAYWRIGHT_REFUSED_TARGETS='closed-one,closed-two' \
 bunx playwright test '/picker-error\.spec\.ts$'
+```
+
+The language spec needs a gateway whose config sets `[server].language`, named
+to it; it needs no target that connects:
+
+```sh
+ZDESK_PLAYWRIGHT_LANGUAGE=zh-TW bunx playwright test '/language\.spec\.ts$'
 ```
 
 The target-switch spec needs a live RDP host named twice, once with the pipeline

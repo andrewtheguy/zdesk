@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppVersion } from "./AppVersion.tsx";
 import { gatewayFetch } from "./gateway.ts";
+import { type PlainKey, t } from "./i18n/index.ts";
 
 // The TUI control plane's landing page: its instances, a running one as a link
 // to the instance's own origin, which this browser's login reaches too. Started
@@ -21,9 +22,23 @@ async function fetchInstances(): Promise<Instance[] | null> {
     return null;
   }
   if (!res.ok) {
-    throw new Error(`the control plane answered ${res.status}`);
+    throw new Error(t("instances.answered", { status: res.status }));
   }
   return (await res.json()) as Instance[];
+}
+
+// An instance's state as the TUI names it on the wire (src/worker/manager.rs),
+// in this page's words; one this build does not know is shown as sent.
+const STATES = {
+  stopped: "instances.state.stopped",
+  starting: "instances.state.starting",
+  running: "instances.state.running",
+  exited: "instances.state.exited",
+  failed: "instances.state.failed",
+} as const satisfies Record<string, PlainKey>;
+
+function stateLabel(state: string): string {
+  return state in STATES ? t(STATES[state as keyof typeof STATES]) : state;
 }
 
 export default function Instances({
@@ -66,8 +81,8 @@ export default function Instances({
   return (
     <div className="login-screen">
       <div className="instances">
-        <h1>zDesk instances</h1>
-        <p className="login-hint">Start and stop instances in the zDesk TUI.</p>
+        <h1>{t("instances.heading")}</h1>
+        <p className="login-hint">{t("instances.hint")}</p>
         {error && (
           <p className="login-error" role="alert">
             {error}
@@ -75,7 +90,9 @@ export default function Instances({
         )}
         {instances?.length === 0 && (
           <p className="login-hint">
-            No instances. Press <kbd>n</kbd> in the TUI to create one.
+            {t("instances.noneBefore")}
+            <kbd>n</kbd>
+            {t("instances.noneAfter")}
           </p>
         )}
         <ul className="instances-list">
@@ -87,7 +104,7 @@ export default function Instances({
                 <span className="instances-name">{instance.name}</span>
               )}
               <span className={`instances-state is-${instance.state}`}>
-                {instance.state}
+                {stateLabel(instance.state)}
               </span>
             </li>
           ))}

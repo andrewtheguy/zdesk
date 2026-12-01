@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { t } from "./i18n/index.ts";
 
 // The floating chrome's button and where its drawer goes — a draggable ☰ button
 // that toggles a toolbar drawer anchored to it. The session's page and a second
@@ -328,7 +329,9 @@ export function useFloatingButton({
       position: resolvedPosition,
       // The only place the chord is written down in the UI, and it has to be
       // here: once the button is hidden there is nothing left to read it off.
-      title: `${hideChromeShortcut(isMacHost)} hides this button`,
+      title: t("menu.button.title", {
+        shortcut: hideChromeShortcut(isMacHost),
+      }),
       onClick,
       onPointerDown,
       onPointerMove,
@@ -360,7 +363,7 @@ export function FloatingButton({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
-      aria-label={open ? "Close menu" : "Open menu"}
+      aria-label={open ? t("menu.button.close") : t("menu.button.open")}
       aria-expanded={open}
       title={title}
     >

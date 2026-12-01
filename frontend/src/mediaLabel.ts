@@ -13,7 +13,8 @@
 // and "which decoder is this browser running" were answerable only by reading the
 // console.
 
-import { NO_AUDIO_DECODER } from "./preflight.ts";
+import { t } from "./i18n/index.ts";
+import { noAudioDecoder } from "./preflight.ts";
 import type { HoldCause } from "./protocol.ts";
 
 /**
@@ -29,10 +30,10 @@ export function audioBlockCopy(block: AudioBlock): {
   reason: string;
 } {
   return block === "decoder"
-    ? { button: "Audio not supported", reason: NO_AUDIO_DECODER }
+    ? { button: t("audio.block.decoder"), reason: noAudioDecoder() }
     : {
-        button: "AAC-ELD not supported",
-        reason: "This browser cannot decode the Mac's AAC-ELD sound.",
+        button: t("audio.block.aacEld"),
+        reason: t("audio.block.aacEldReason"),
       };
 }
 
@@ -71,14 +72,14 @@ export interface AudioRow {
 // A fractional rate such as 44.1 kHz keeps its fraction.
 function rateLabel(hz: number): string {
   const khz = hz / 1000;
-  return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+  return t("media.khz", { rate: Number.isInteger(khz) ? khz : khz.toFixed(1) });
 }
 
 function channelsLabel(count: number): string {
   if (count === 1) {
-    return "mono";
+    return t("media.mono");
   }
-  return count === 2 ? "stereo" : `${count} channels`;
+  return count === 2 ? t("media.stereo") : t("media.channels", { count });
 }
 
 /**
@@ -86,11 +87,14 @@ function channelsLabel(count: number): string {
  * row says of the picture.
  */
 function streamLabel(stream: AudioStreamInfo): string {
-  const shape = `${rateLabel(stream.sampleRate)} ${channelsLabel(stream.channels)}`;
-  const whose = stream.passthrough
-    ? "passthrough from the remote"
-    : "encoded by the gateway";
-  return `${stream.codec} · ${shape} · ${whose}`;
+  return t("media.audioStream", {
+    codec: stream.codec,
+    rate: rateLabel(stream.sampleRate),
+    channels: channelsLabel(stream.channels),
+    whose: stream.passthrough
+      ? t("media.passthrough")
+      : t("media.encodedByGateway"),
+  });
 }
 
 /**
@@ -103,23 +107,23 @@ export function audioLabel(row: AudioRow): string {
   // Asked first: a session started here has no sound to be "None in" because this
   // browser could not have asked for any.
   if (row.blocked === "decoder") {
-    return "Not supported by this browser";
+    return t("info.audio.unsupported");
   }
   if (row.blocked === "aac-eld") {
-    return "AAC-ELD, not supported by this browser";
+    return t("info.audio.aacEldUnsupported");
   }
   if (!row.available) {
-    return "None in this session";
+    return t("info.audio.none");
   }
   if (row.error) {
-    return `Stopped — ${row.error}`;
+    return t("info.audio.stopped", { error: row.error });
   }
   if (!row.enabled) {
-    return "Muted";
+    return t("info.audio.muted");
   }
   // Enabled is a click; the format is a round trip later, and the gap is real on a
   // remote that has to arm its audio bridge first.
-  return row.stream ? streamLabel(row.stream) : "Waiting for the audio format";
+  return row.stream ? streamLabel(row.stream) : t("info.audio.waiting");
 }
 
 /** Everything the Camera and Microphone rows are derived from. See `useRemoteDesktop`. */
@@ -140,39 +144,33 @@ export interface DeviceRow {
 // normal state, and the row says so rather than leaving it to look broken.
 function deviceLabel(row: DeviceRow, inUse: string, idle: string): string {
   if (!row.offered) {
-    return "Not offered in this session";
+    return t("info.device.notOffered");
   }
   if (!row.plugged) {
-    return row.error ? `Not plugged in — ${row.error}` : "Plugging in";
+    return row.error
+      ? t("info.device.notPlugged", { error: row.error })
+      : t("info.device.plugging");
   }
   if (row.error) {
-    return `Plugged in, but ${row.error}`;
+    return t("info.device.pluggedBut", { error: row.error });
   }
-  return row.streaming ? inUse : `Plugged in; ${idle}`;
+  return row.streaming ? inUse : t("info.device.pluggedIdle", { idle });
 }
 
 /** The Camera row: whether this session offers the remote a camera, set at the
  *  picker, and what has become of it. */
 export function cameraLabel(row: DeviceRow): string {
-  return deviceLabel(
-    row,
-    "In use by the remote",
-    "this browser's camera opens when an application on the remote uses it",
-  );
+  return deviceLabel(row, t("info.camera.inUse"), t("info.camera.idle"));
 }
 
 /** The Microphone row: the Camera row's twin, for the Microphone tick. */
 export function micLabel(row: DeviceRow): string {
-  return deviceLabel(
-    row,
-    "Recording on the remote",
-    "this browser's microphone opens when an application on the remote records",
-  );
+  return deviceLabel(row, t("info.mic.inUse"), t("info.mic.idle"));
 }
 
 /** The Render row: the picture this session resolved to. */
 export function renderLabel(plan: string): string {
-  return plan || "Waiting for the target";
+  return plan || t("info.waitingForTarget");
 }
 
 /** The wire fields of `hostPicture`: what an RDP host's pipeline has drawn with. */
@@ -189,12 +187,12 @@ export interface HostPicture {
  */
 export function hostPictureLabel(picture: HostPicture): string {
   if (picture.codecs.length === 0) {
-    return "Nothing drawn yet";
+    return t("info.hostPicture.nothing");
   }
   const codecs = picture.codecs.join(", ");
   return picture.lossless
-    ? `Lossless (${codecs})`
-    : `Lossy (${codecs}): the host's image quality policy is not Lossless`;
+    ? t("info.hostPicture.lossless", { codecs })
+    : t("info.hostPicture.lossy", { codecs });
 }
 
 /**
@@ -237,26 +235,31 @@ export function videoLabel(
   held: HoldCause | null,
 ): string {
   if (stream?.standard) {
-    return "Not in use: the Mac's Adaptive picture is decoded by this page";
+    return t("info.video.standard");
   }
   if (held === "size") {
-    return "Not in use: the desktop is past what its video stream carries";
+    return t("info.video.oversize");
   }
   if (!stream) {
-    return "Waiting for the video format";
+    return t("info.video.waiting");
   }
   if (stream.composed) {
-    return "Not in use: the host's graphics pipeline is composed by this browser";
+    return t("info.video.composed");
   }
   if (stream.tiles) {
     // Every region is H.264, which the browser's own decoder decodes.
     return stream.regions
-      ? `Tiles: H.264 regions where the desktop moves (${stream.regions}), still tiles where it is still · passthrough from the remote · decoded by the browser's native decoder`
-      : "Not in use: the tiles are images this page decodes";
+      ? t("info.video.regions", { regions: stream.regions })
+      : t("info.video.tiles");
   }
-  const strips = (stream.strips ?? 1) > 1 ? ` in ${stream.strips} strips` : "";
   const decoder = stream.software
-    ? "decoded by this page's WebAssembly decoder"
-    : "decoded by the browser's native decoder";
-  return `${stream.decode} · passthrough from the remote${strips} · ${decoder}`;
+    ? t("info.video.softwareDecoder")
+    : t("info.video.nativeDecoder");
+  return stream.strips !== undefined && stream.strips > 1
+    ? t("info.video.streamStrips", {
+        decode: stream.decode,
+        count: stream.strips,
+        decoder,
+      })
+    : t("info.video.stream", { decode: stream.decode, decoder });
 }

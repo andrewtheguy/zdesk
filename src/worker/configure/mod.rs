@@ -16,11 +16,12 @@ use std::path::{Path, PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::style::Color;
+use rust_i18n::t;
 
 use self::diff::Change;
 use self::document::{Candidate, Document, Opened, TargetDraft, WriteError};
 use self::fields::{Field, Kind, TARGET_FIELDS};
-use super::manager::{Master, VERSION, describe_offers, key_bar, line, spans};
+use super::manager::{Master, VERSION, clip, columns, key_bar, line, listed, offered, pad, spans};
 use crate::config::{DEFAULT_BRANDING, DEFAULT_SIZE};
 
 /// What the control plane does after a key the screens took.
@@ -224,8 +225,14 @@ impl Configure {
         let name = &self.name;
         self.message = Some(match (edited, &self.screen) {
             (Err(error), _) => (format!("{error:#}"), true),
-            (Ok(()), Screen::Invalid { .. }) => (format!("{name} config is still refused"), true),
-            (Ok(()), _) => (format!("{name} config is valid"), false),
+            (Ok(()), Screen::Invalid { .. }) => (
+                t!("configure.edited.refused", name = name).into_owned(),
+                true,
+            ),
+            (Ok(()), _) => (
+                t!("configure.edited.valid", name = name).into_owned(),
+                false,
+            ),
         });
     }
 
@@ -321,7 +328,7 @@ impl Configure {
                     (Screen::Overview { selected }, Outcome::Restart)
                 } else {
                     self.say(
-                        format!("{} is not running; s on the list starts it", self.name),
+                        t!("configure.not_running", name = self.name).into_owned(),
                         false,
                     );
                     stay(selected)
@@ -337,7 +344,7 @@ impl Configure {
             KeyCode::Enter => (self.open_row(selected), Outcome::Stay),
             KeyCode::Char('D') => {
                 let Some(index) = target else {
-                    self.say("D deletes the selected target".to_owned(), false);
+                    self.say(t!("configure.delete_hint").into_owned(), false);
                     return stay(selected);
                 };
                 let name = self.document().file.targets[index].name.clone();
@@ -347,8 +354,8 @@ impl Configure {
                 match candidate {
                     Ok(candidate) => (
                         Screen::Review(Box::new(Review {
-                            title: format!("delete {name}"),
-                            done: format!("deleted {name}"),
+                            title: t!("configure.review.delete", name = name).into_owned(),
+                            done: t!("configure.done.deleted", name = name).into_owned(),
                             select: selected.min(rows - 2),
                             candidate,
                             offset: 0,
@@ -372,8 +379,12 @@ impl Configure {
                 let candidate = self.document().candidate(|doc| {
                     anyhow::ensure!(
                         document::move_target(doc, index, up)?,
-                        "{name} is already {}",
-                        if up { "first" } else { "last" }
+                        "{}",
+                        if up {
+                            t!("configure.already_first", name = name)
+                        } else {
+                            t!("configure.already_last", name = name)
+                        }
                     );
                     Ok(())
                 });
@@ -382,9 +393,9 @@ impl Configure {
                     Ok(Ok(())) => {
                         self.written = true;
                         self.load(moved);
-                        self.say(format!("moved {name}"), false);
+                        self.say(t!("configure.moved", name = name).into_owned(), false);
                     }
-                    Ok(Err(WriteError::Changed)) => self.say(CHANGED.to_owned(), true),
+                    Ok(Err(WriteError::Changed)) => self.say(changed(), true),
                     Ok(Err(WriteError::Failed(error))) | Err(error) => {
                         self.say(format!("{error:#}"), true);
                     }
@@ -432,9 +443,7 @@ impl Configure {
                     Some(draft) => form(Draft::Target(Box::new(draft)), 1),
                     None => {
                         self.say(
-                            "the targets are not written as [[targets]] tables here; f edits the \
-                             file"
-                                .to_owned(),
+                            t!("configure.document.targets_not_tables").into_owned(),
                             true,
                         );
                         Screen::Overview { selected }
@@ -594,7 +603,7 @@ impl Configure {
                         });
                     }
                 }
-                Input::Fixed => self.say("relay is set in the file; f edits it".to_owned(), false),
+                Input::Fixed => self.say(t!("configure.form.relay_fixed").into_owned(), false),
             },
             KeyCode::Char('s') => return self.save_form(form, master),
             _ => {}
@@ -639,9 +648,12 @@ impl Configure {
                         && draft.is_empty(spec.field)
                 }) {
                     anyhow::bail!(
-                        "{} is required for a {}",
-                        missing.label,
-                        draft.kind.choice()
+                        "{}",
+                        t!(
+                            "configure.form.required",
+                            field = fields::label(missing.field),
+                            kind = draft.kind.choice()
+                        )
                     );
                 }
                 // Only for a password the save writes, not one left on a hidden row.
@@ -658,13 +670,14 @@ impl Configure {
                 let title = if draft.index.is_some() {
                     name.clone()
                 } else {
-                    format!("new target {name}")
+                    t!("configure.review.new_target", name = name).into_owned()
                 };
-                (title, format!("saved {name}"), select, candidate)
+                let done = t!("configure.done.saved", name = name).into_owned();
+                (title, done, select, candidate)
             }
             Draft::Branding { text, logo } => (
-                "branding".to_owned(),
-                "saved the branding".to_owned(),
+                t!("configure.section.branding").into_owned(),
+                t!("configure.done.branding").into_owned(),
                 0,
                 document.candidate(|doc| document::save_branding(doc, text, logo))?,
             ),
@@ -673,8 +686,8 @@ impl Configure {
                 database,
                 records,
             } => (
-                "throughput meter".to_owned(),
-                "saved the throughput meter".to_owned(),
+                t!("configure.section.meter").into_owned(),
+                t!("configure.done.meter").into_owned(),
                 1,
                 document.candidate(|doc| document::save_meter(doc, *enabled, database, records))?,
             ),
@@ -682,9 +695,9 @@ impl Configure {
                 {
                     // Checked again: the file may have gone since it was typed.
                     self.check(draft, Row::Archive, archive.trim())?;
-                    "HEVC decoder".to_owned()
+                    t!("configure.section.archive").into_owned()
                 },
-                "saved the HEVC decoder".to_owned(),
+                t!("configure.done.archive").into_owned(),
                 2,
                 document.candidate(|doc| document::save_archive(doc, archive))?,
             ),
@@ -818,20 +831,18 @@ impl Configure {
         if !typing.fixed {
             anyhow::ensure!(
                 !self.document().file.passwords.contains_key(&typing.name),
-                "[passwords] already has {}; choose it from the list, or another name",
-                typing.name
+                "{}",
+                t!("configure.password.exists", name = typing.name)
             );
             anyhow::ensure!(
                 !draft.secrets.contains_key(&typing.name)
                     || draft.reference(typing.field.unwrap_or(Field::Password))
                         == Some(typing.name.as_str()),
-                "{} is already typed for another row",
-                typing.name
+                "{}",
+                t!("configure.password.typed_elsewhere", name = typing.name)
             );
         }
-        anyhow::ensure!(!typing.password.is_empty(), "the password is empty");
-        anyhow::ensure!(typing.password == typing.again, "the two do not match");
-        Ok(())
+        typed_twice(typing)
     }
 
     fn on_passwords(
@@ -850,11 +861,9 @@ impl Configure {
         match panel {
             Some(Panel::Type(mut typing)) => match typing.key(key) {
                 Some(true) => {
-                    if let Err(error) = crate::vault::valid_name(&typing.name).and_then(|()| {
-                        anyhow::ensure!(!typing.password.is_empty(), "the password is empty");
-                        anyhow::ensure!(typing.password == typing.again, "the two do not match");
-                        Ok(())
-                    }) {
+                    if let Err(error) =
+                        crate::vault::valid_name(&typing.name).and_then(|()| typed_twice(&typing))
+                    {
                         typing.error = Some(format!("{error:#}"));
                         return stay(Some(Panel::Type(typing)));
                     }
@@ -872,8 +881,8 @@ impl Configure {
                     {
                         Ok(candidate) => self.review(
                             Ok(candidate),
-                            format!("password {}", typing.name),
-                            format!("changed {}", typing.name),
+                            t!("configure.review.password", name = typing.name).into_owned(),
+                            t!("configure.done.changed", name = typing.name).into_owned(),
                             PASSWORDS_ROW,
                             back,
                         ),
@@ -907,8 +916,8 @@ impl Configure {
                     match candidate {
                         Ok(candidate) => self.review(
                             Ok(candidate),
-                            format!("rename {from}"),
-                            format!("renamed {from} to {}", to.trim()),
+                            t!("configure.review.rename", name = from).into_owned(),
+                            t!("configure.done.renamed", from = from, to = to.trim()).into_owned(),
                             PASSWORDS_ROW,
                             back,
                         ),
@@ -956,10 +965,12 @@ impl Configure {
                             .collect();
                         if !users.is_empty() {
                             self.say(
-                                format!(
-                                    "{name} is used by {}; give them another password first",
-                                    users.join(", ")
-                                ),
+                                t!(
+                                    "configure.password.in_use",
+                                    name = name,
+                                    users = listed(&users)
+                                )
+                                .into_owned(),
                                 true,
                             );
                             return back;
@@ -969,8 +980,8 @@ impl Configure {
                             .candidate(|doc| document::delete_password(doc, &name));
                         self.review(
                             candidate,
-                            format!("delete {name}"),
-                            format!("deleted {name}"),
+                            t!("configure.review.delete", name = name).into_owned(),
+                            t!("configure.done.deleted", name = name).into_owned(),
                             PASSWORDS_ROW,
                             Screen::Passwords {
                                 selected: selected.saturating_sub(1),
@@ -1020,10 +1031,7 @@ impl Configure {
                 KeyCode::Char('f') => (Screen::Review(review), Outcome::EditFile),
                 KeyCode::Char('R') => {
                     self.load(review.select);
-                    self.say(
-                        "read zdesk.toml again; the changes made here are gone".to_owned(),
-                        false,
-                    );
+                    self.say(t!("configure.review.reloaded").into_owned(), false);
                     (Screen::Overview { selected: 0 }, Outcome::Stay)
                 }
                 KeyCode::Esc => (review.back, Outcome::Stay),
@@ -1045,7 +1053,7 @@ impl Configure {
                     self.load(review.select);
                     let mut done = review.done.clone();
                     if running {
-                        done.push_str(&format!("; r restarts {} onto it", self.name));
+                        done.push_str(&t!("configure.done.restart_hint", name = self.name));
                     }
                     self.say(done, false);
                     return (Screen::Overview { selected: 0 }, Outcome::Stay);
@@ -1063,7 +1071,7 @@ impl Configure {
     fn check(&self, draft: &Draft, row: Row, value: &str) -> anyhow::Result<()> {
         match row {
             Row::Target(Field::Name) => {
-                anyhow::ensure!(!value.is_empty(), "the name is required");
+                anyhow::ensure!(!value.is_empty(), "{}", t!("configure.check.name_required"));
                 let Draft::Target(draft) = draft else {
                     return Ok(());
                 };
@@ -1074,36 +1082,41 @@ impl Configure {
                     .iter()
                     .enumerate()
                     .any(|(index, target)| target.name == value && Some(index) != draft.index);
-                anyhow::ensure!(!taken, "another target is already called {value}");
+                anyhow::ensure!(!taken, "{}", t!("configure.check.name_taken", name = value));
             }
             Row::Target(Field::Host) => {
-                anyhow::ensure!(!value.is_empty(), "the host is required");
+                anyhow::ensure!(!value.is_empty(), "{}", t!("configure.check.host_required"));
                 anyhow::ensure!(
                     !value.contains(char::is_whitespace),
-                    "a host has no spaces in it"
+                    "{}",
+                    t!("configure.check.host_spaces")
                 );
             }
             Row::Target(Field::Port) if !value.is_empty() => {
                 let port: u16 = value
                     .parse()
-                    .map_err(|_| anyhow::anyhow!("a port is 1 to 65535"))?;
-                anyhow::ensure!(port != 0, "a port is 1 to 65535");
+                    .map_err(|_| anyhow::anyhow!("{}", t!("configure.check.port")))?;
+                anyhow::ensure!(port != 0, "{}", t!("configure.check.port"));
             }
             Row::Target(Field::Size) if !value.is_empty() => {
                 let (w, h) = crate::config::parse_size(value)?;
-                anyhow::ensure!(w > 0 && h > 0, "a width and a height both above zero");
+                anyhow::ensure!(w > 0 && h > 0, "{}", t!("configure.check.size"));
             }
             Row::BrandingLogo if !value.is_empty() => crate::config::check_logo(value)?,
             Row::MeterRecords if !value.is_empty() => {
                 // An integer as TOML writes one, which is what the save writes.
                 let records: i64 = value
                     .parse()
-                    .map_err(|_| anyhow::anyhow!("a number of records, as in 10080"))?;
-                anyhow::ensure!(records >= 1, "at least one record");
+                    .map_err(|_| anyhow::anyhow!("{}", t!("configure.check.records")))?;
+                anyhow::ensure!(records >= 1, "{}", t!("configure.check.records_min"));
             }
             Row::Archive if !value.is_empty() => {
                 let path = crate::config::data_dir(&self.dir).join(value);
-                anyhow::ensure!(path.is_file(), "no file at {}", path.display());
+                anyhow::ensure!(
+                    path.is_file(),
+                    "{}",
+                    t!("configure.check.no_file", path = path.display())
+                );
                 crate::hevc_wasm::HevcDecoder::load(&path)?;
             }
             _ => {}
@@ -1119,7 +1132,12 @@ impl Configure {
         running: bool,
     ) -> std::io::Result<()> {
         let view = self.view(width as usize, running);
-        let title = format!("zDesk {VERSION} · {} › configure{}", self.name, view.title);
+        let title = t!(
+            "configure.title",
+            version = VERSION,
+            name = self.name,
+            view = view.title
+        );
         line(frame, 0, width, &title, Some(Color::Cyan), true)?;
         let second = view
             .second
@@ -1157,7 +1175,7 @@ impl Configure {
         let keys: Vec<_> = view
             .keys
             .iter()
-            .map(|(key, label)| ((*key).to_owned(), *label))
+            .map(|(key, label)| (*key, t!(*label)))
             .collect();
         key_bar(frame, rule + 2, width, &keys)
     }
@@ -1181,39 +1199,46 @@ impl Configure {
             .into_iter()
             .map(|text| vec![plain(text)])
             .collect();
-        let mut body = boxed("invalid config", rows, width, 0, Color::Red);
+        let mut body = boxed(&t!("configure.invalid.title"), rows, width, 0, Color::Red);
         body.push(Vec::new());
-        body.push(vec![plain(
-            "  These screens only open a config zDesk can read, so this one has to be",
-        )]);
-        body.push(vec![plain(
-            "  fixed in the file first. Nothing has been changed.",
-        )]);
+        for text in wrap(&t!("configure.invalid.explain"), inner) {
+            body.push(vec![plain(format!("  {text}"))]);
+        }
         body.push(Vec::new());
         body.push(vec![(
-            format!("  Press Enter to edit it in {}.", self.editor),
+            format!(
+                "  {}",
+                t!("configure.invalid.press_enter", editor = self.editor)
+            ),
             Some(Color::Yellow),
             true,
         )]);
         let status = if running {
-            format!("{} keeps running on the config it started with", self.name)
+            t!("configure.invalid.running", name = self.name)
         } else {
-            format!("{} cannot start until the file is fixed", self.name)
-        };
+            t!("configure.invalid.stopped", name = self.name)
+        }
+        .into_owned();
         View {
             title: String::new(),
             second: None,
             body,
             focus: 0,
             status: (status, None),
-            keys: vec![("Enter", "edit the file"), ("Esc", "back")],
+            keys: vec![
+                ("Enter", "configure.key.edit_the_file"),
+                ("Esc", "configure.key.back"),
+            ],
         }
     }
 
     fn overview_view(&self, selected: usize, running: bool) -> View {
         let document = self.document();
         let file = &document.file;
-        let mut body = vec![vec![dim("  instance")]];
+        let mut body = vec![vec![dim(format!(
+            "  {}",
+            t!("configure.overview.instance")
+        ))]];
         let branding = file
             .branding
             .as_ref()
@@ -1225,7 +1250,11 @@ impl Configure {
             .as_ref()
             .and_then(|branding| branding.logo.as_ref())
             .is_some();
-        let logo = if logo { "with a logo" } else { "no logo" };
+        let logo = if logo {
+            t!("configure.overview.with_logo")
+        } else {
+            t!("configure.overview.no_logo")
+        };
         let (meter, meter_hint) = if document.meter_enabled() {
             let database = document.section_str("meter", "database");
             let database = if database.is_empty() {
@@ -1233,20 +1262,23 @@ impl Configure {
             } else {
                 database
             };
-            ("on".to_owned(), format!("into {database}"))
+            (
+                t!("configure.on").into_owned(),
+                t!("configure.overview.meter_into", database = database).into_owned(),
+            )
         } else {
-            ("off".to_owned(), String::new())
+            (t!("configure.off").into_owned(), String::new())
         };
         let archive = document.section_str("hevc_wasm", "archive");
         let archive = if archive.is_empty() {
-            "the release archive".to_owned()
+            t!("configure.overview.release_archive").into_owned()
         } else {
             archive
         };
         let decoder = match &self.decoder {
-            Decoder::Found => "found, the pinned release".to_owned(),
-            Decoder::Missing => "not found: Mac H.264 only".to_owned(),
-            Decoder::Refused(_) => "refused: Enter says why".to_owned(),
+            Decoder::Found => t!("configure.overview.decoder_found"),
+            Decoder::Missing => t!("configure.overview.decoder_missing"),
+            Decoder::Refused(_) => t!("configure.overview.decoder_refused"),
         };
         let unnamed = file
             .passwords
@@ -1254,37 +1286,51 @@ impl Configure {
             .filter(|name| document.users(name).is_empty())
             .count();
         let passwords = if file.passwords.is_empty() {
-            "none".to_owned()
+            t!("configure.none").into_owned()
         } else {
             file.passwords.len().to_string()
         };
         let unnamed = match unnamed {
             0 => String::new(),
-            1 => "1 named by no target".to_owned(),
-            n => format!("{n} named by no target"),
+            1 => t!("configure.overview.unnamed_one").into_owned(),
+            n => t!("configure.overview.unnamed_many", count = n).into_owned(),
         };
         let instance_rows = [
             (
-                "branding",
+                "configure.section.branding",
                 branding.unwrap_or(DEFAULT_BRANDING).to_owned(),
                 branding.is_none(),
                 if branding.is_none() {
-                    format!("the default, {logo}")
+                    t!("configure.overview.default_with", logo = logo).into_owned()
                 } else {
-                    logo.to_owned()
+                    logo.into_owned()
                 },
             ),
-            ("throughput meter", meter, false, meter_hint),
-            ("HEVC decoder", archive, false, decoder),
-            ("passwords", passwords, false, unnamed),
+            ("configure.section.meter", meter, false, meter_hint),
+            (
+                "configure.section.archive",
+                archive,
+                false,
+                decoder.into_owned(),
+            ),
+            ("configure.section.passwords", passwords, false, unnamed),
         ];
         for (index, (label, value, faint, hint)) in instance_rows.into_iter().enumerate() {
-            body.push(form_row(index == selected, label, &value, faint, &hint));
+            body.push(form_row(
+                index == selected,
+                &t!(label),
+                &value,
+                faint,
+                &hint,
+            ));
         }
         body.push(Vec::new());
-        body.push(vec![dim(
-            "  target           kind                             address",
-        )]);
+        body.push(vec![dim(format!(
+            "  {} {} {}",
+            pad(&t!("configure.overview.target"), 16),
+            pad(&t!("configure.overview.kind"), 32),
+            t!("configure.overview.address")
+        ))]);
         let mut focus = selected + 1;
         for (index, target) in file.targets.iter().enumerate() {
             let chosen = INSTANCE_ROWS + index == selected;
@@ -1294,10 +1340,10 @@ impl Configure {
                 target.port
             };
             let text = format!(
-                "{} {:<16} {:<32} {}",
+                "{} {} {} {}",
                 if chosen { '›' } else { ' ' },
-                target.name,
-                Kind::of(target.protocol, target.subtype).label(),
+                pad(&target.name, 16),
+                pad(&Kind::of(target.protocol, target.subtype).label(), 32),
                 crate::engine::host_port(&target.host, port)
             );
             body.push(vec![if chosen {
@@ -1307,10 +1353,11 @@ impl Configure {
             }]);
         }
         let add = INSTANCE_ROWS + file.targets.len() == selected;
+        let add_target = t!("configure.overview.add_target");
         body.push(vec![if add {
-            ("› + add a target".to_owned(), Some(Color::Yellow), true)
+            (format!("› {add_target}"), Some(Color::Yellow), true)
         } else {
-            dim("  + add a target")
+            dim(format!("  {add_target}"))
         }]);
         if selected >= INSTANCE_ROWS {
             focus = selected + 3;
@@ -1318,22 +1365,32 @@ impl Configure {
         let status = match (&self.decoder, selected) {
             (Decoder::Refused(why), 2) => (why.clone(), Some(Color::Red)),
             _ if running => (
-                format!(
-                    "{} runs the config it started with; r restarts it onto this one",
-                    self.name
-                ),
+                t!("configure.overview.running", name = self.name).into_owned(),
                 None,
             ),
             _ => (
-                format!("{} reads this file when it starts", self.name),
+                t!("configure.overview.reads", name = self.name).into_owned(),
                 None,
             ),
         };
-        let mut keys = vec![("Enter", if add { "add" } else { "edit" }), ("a", "add")];
+        let mut keys = vec![
+            (
+                "Enter",
+                if add {
+                    "configure.key.add"
+                } else {
+                    "configure.key.edit"
+                },
+            ),
+            ("a", "configure.key.add"),
+        ];
         if selected >= INSTANCE_ROWS && !add {
-            keys.extend([("D", "delete"), ("K J", "move")]);
+            keys.extend([("D", "configure.key.delete"), ("K J", "configure.key.move")]);
         }
-        keys.extend([("f", "edit file"), ("Esc", "back")]);
+        keys.extend([
+            ("f", "configure.key.edit_file"),
+            ("Esc", "configure.key.back"),
+        ]);
         View {
             title: String::new(),
             second: None,
@@ -1355,12 +1412,12 @@ impl Configure {
                 focus_line = body.len();
             }
             if chosen && let Some(typed) = &form.editing {
-                let mut runs = form_row(true, row.label(), "", false, "");
+                let mut runs = form_row(true, &row.label(), "", false, "");
                 runs.push(plain(format!("{typed}_")));
                 body.push(runs);
             } else {
                 let (value, faint, hint) = self.value(&form.draft, *row);
-                body.push(form_row(chosen, row.label(), &value, faint, &hint));
+                body.push(form_row(chosen, &row.label(), &value, faint, &hint));
             }
             if chosen && let Some(error) = &form.error {
                 body.push(vec![
@@ -1387,11 +1444,15 @@ impl Configure {
             && form.panel.is_none()
             && let Some(target) = draft.preview()
         {
-            let offers = describe_offers(&target);
-            let offers = offers.strip_prefix("offers ").unwrap_or(&offers);
+            let choices = offered(&target);
+            let offers = if choices.is_empty() {
+                t!("tui.specs.offers_nothing").into_owned()
+            } else {
+                listed(&choices)
+            };
             body.push(Vec::new());
-            body.push(vec![dim("  chosen in the browser's picker, not here:")]);
-            for line in wrap(offers, width.saturating_sub(4).max(20)) {
+            body.push(vec![dim(format!("  {}", t!("configure.form.picker")))]);
+            for line in wrap(&offers, width.saturating_sub(4).max(20)) {
                 body.push(vec![dim(format!("  {line}"))]);
             }
         }
@@ -1403,64 +1464,60 @@ impl Configure {
                         self.document().file.targets[draft.index.unwrap_or(0)].name
                     )
                 } else {
-                    " › new target".to_owned()
+                    format!(" › {}", t!("configure.section.new_target"))
                 },
                 Some(draft.kind.heading()),
             ),
-            Draft::Branding { .. } => (" › branding".to_owned(), None),
-            Draft::Meter { .. } => (" › throughput meter".to_owned(), None),
-            Draft::Archive { .. } => (" › HEVC decoder".to_owned(), None),
+            Draft::Branding { .. } => (format!(" › {}", t!("configure.section.branding")), None),
+            Draft::Meter { .. } => (format!(" › {}", t!("configure.section.meter")), None),
+            Draft::Archive { .. } => (format!(" › {}", t!("configure.section.archive")), None),
         };
         let row = rows[focus];
         let (status, keys) = if form.asking {
             (
                 (
-                    format!("discard the changes to{}?", title.trim_start_matches(" ›")),
+                    t!(
+                        "configure.form.discard",
+                        name = title.trim_start_matches(" › ")
+                    )
+                    .into_owned(),
                     Some(Color::Yellow),
                 ),
-                vec![("y", "discard"), ("Esc", "keep editing")],
+                vec![
+                    ("y", "configure.key.discard"),
+                    ("Esc", "configure.key.keep_editing"),
+                ],
             )
         } else if form.editing.is_some() {
             (
-                (form.draft.help(row).to_owned(), None),
-                vec![("Enter", "keep"), ("Esc", "undo")],
+                (form.draft.help(row), None),
+                vec![
+                    ("Enter", "configure.key.keep"),
+                    ("Esc", "configure.key.undo"),
+                ],
             )
         } else {
             match &form.panel {
                 Some(Panel::Choose { .. }) => (
-                    (
-                        "reuse a password another target already names, or type a new one"
-                            .to_owned(),
-                        None,
-                    ),
-                    vec![("Enter", "choose"), ("↑↓", "select"), ("Esc", "cancel")],
+                    (t!("configure.form.choose_status").into_owned(), None),
+                    CHOOSE_KEYS.to_vec(),
                 ),
                 Some(Panel::Type(_)) => (
-                    ("typed twice, since neither can be seen".to_owned(), None),
-                    vec![("Enter", "next"), ("Tab", "field"), ("Esc", "cancel")],
+                    (t!("configure.form.typing_status").into_owned(), None),
+                    TYPING_KEYS.to_vec(),
                 ),
                 _ => (
-                    (form.draft.help(row).to_owned(), None),
-                    match row.input() {
-                        Input::Switch => vec![
-                            ("Space", "switch"),
-                            ("↑↓", "field"),
-                            ("s", "save"),
-                            ("Esc", "back"),
-                        ],
-                        Input::Count => vec![
-                            ("← →", "change"),
-                            ("↑↓", "field"),
-                            ("s", "save"),
-                            ("Esc", "back"),
-                        ],
-                        _ => vec![
-                            ("Enter", "edit"),
-                            ("↑↓", "field"),
-                            ("s", "save"),
-                            ("Esc", "back"),
-                        ],
-                    },
+                    (form.draft.help(row), None),
+                    vec![
+                        match row.input() {
+                            Input::Switch => ("Space", "configure.key.switch"),
+                            Input::Count => ("← →", "configure.key.change"),
+                            _ => ("Enter", "configure.key.edit"),
+                        },
+                        ("↑↓", "configure.key.field"),
+                        ("s", "configure.key.save"),
+                        ("Esc", "configure.key.back"),
+                    ],
                 ),
             }
         };
@@ -1479,61 +1536,66 @@ impl Configure {
     fn value(&self, draft: &Draft, row: Row) -> (String, bool, String) {
         let given = |value: &str, default: &str, hint: &str| -> (String, bool, String) {
             if value.is_empty() {
-                (default.to_owned(), true, hint.to_owned())
+                (default.to_owned(), true, t!(hint).into_owned())
             } else {
                 (value.to_owned(), false, String::new())
             }
         };
         let switch = |on: bool| {
             (
-                (if on { "on" } else { "off" }).to_owned(),
+                t!(if on { "configure.on" } else { "configure.off" }).into_owned(),
                 false,
-                "Space switches it".to_owned(),
+                t!("configure.value.space_switches").into_owned(),
             )
         };
+        let not_set = t!("configure.value.not_set");
         match (draft, row) {
             (Draft::Target(draft), Row::Target(field)) => match field {
                 Field::Kind => (
-                    draft.kind.label().to_owned(),
+                    draft.kind.label(),
                     false,
-                    "Enter changes it".to_owned(),
+                    t!("configure.value.enter_changes").into_owned(),
                 ),
-                Field::Name | Field::Host => given(field_text(draft, field), "not set", "required"),
+                Field::Name | Field::Host => given(
+                    field_text(draft, field),
+                    &not_set,
+                    "configure.value.required",
+                ),
                 Field::Port => given(
                     &draft.port,
                     &draft.kind.default_port().to_string(),
-                    "the default",
+                    "configure.value.default",
                 ),
                 Field::Username => given(
                     &draft.username,
-                    "not set",
+                    &not_set,
                     if fields::required(field, draft.kind) {
-                        "required"
+                        "configure.value.required"
                     } else {
-                        "optional, with a password"
+                        "configure.value.optional_with_password"
                     },
                 ),
-                Field::Domain => given(&draft.domain, "not set", "optional"),
+                Field::Domain => given(&draft.domain, &not_set, "configure.value.optional"),
                 Field::Password | Field::VncPassword => match draft.reference(field) {
                     None => (
-                        "not set".to_owned(),
+                        not_set.clone().into_owned(),
                         true,
                         if fields::required(field, draft.kind) {
-                            "required; Enter sets it"
+                            t!("configure.value.required_enter_sets")
                         } else {
-                            "Enter sets it"
+                            t!("configure.value.enter_sets")
                         }
-                        .to_owned(),
+                        .into_owned(),
                     ),
                     Some(name) => {
                         let hint = if draft.secrets.contains_key(name) {
-                            "typed; written on save".to_owned()
+                            t!("configure.value.typed").into_owned()
                         } else {
                             let others = self.others(draft, name);
                             if others.is_empty() {
                                 String::new()
                             } else {
-                                format!("also {}", others.join(", "))
+                                t!("configure.value.also", names = listed(&others)).into_owned()
                             }
                         };
                         (name.to_owned(), false, hint)
@@ -1541,45 +1603,50 @@ impl Configure {
                 },
                 Field::VirtualDisplay => {
                     let (value, faint, _) = switch(draft.virtual_display);
-                    (value, faint, "unofficial; Space switches it".to_owned())
+                    (
+                        value,
+                        faint,
+                        t!("configure.value.unofficial_switch").into_owned(),
+                    )
                 }
                 Field::Size => {
                     let (w, h) = DEFAULT_SIZE;
-                    given(&draft.size, &format!("{w}x{h}"), "the default")
+                    given(&draft.size, &format!("{w}x{h}"), "configure.value.default")
                 }
                 Field::Egfx => switch(draft.egfx),
                 Field::VirtualDisplays => (
                     draft.virtual_displays.to_string(),
                     false,
                     if draft.max_displays() == 1 {
-                        "needs the pipeline".to_owned()
+                        t!("configure.value.needs_pipeline")
                     } else {
-                        format!("← → 1 to {}", draft.max_displays())
-                    },
+                        t!("configure.value.displays_range", max = draft.max_displays())
+                    }
+                    .into_owned(),
                 ),
                 Field::Relay => (
                     draft.relay.clone().unwrap_or_default(),
                     true,
-                    "QA, set in the file".to_owned(),
+                    t!("configure.value.relay").into_owned(),
                 ),
             },
             (Draft::Branding { text, .. }, Row::BrandingText) => {
-                given(text, DEFAULT_BRANDING, "the default")
+                given(text, DEFAULT_BRANDING, "configure.value.default")
             }
             (Draft::Branding { logo, .. }, Row::BrandingLogo) => {
-                given(logo, "none", "a path to an image, or a data: URL")
+                given(logo, &t!("configure.none"), "configure.value.logo_hint")
             }
             (Draft::Meter { enabled, .. }, Row::MeterEnabled) => switch(*enabled),
             (Draft::Meter { database, .. }, Row::MeterDatabase) => {
-                given(database, "meter.sqlite3", "in the instance directory")
+                given(database, "meter.sqlite3", "configure.value.in_instance_dir")
             }
             (Draft::Meter { records, .. }, Row::MeterRecords) => {
-                given(records, "10080", "a week of minutes")
+                given(records, "10080", "configure.value.week_of_minutes")
             }
             (Draft::Archive { archive }, Row::Archive) => given(
                 archive,
                 &crate::hevc_wasm::archive_name(),
-                "in the instance's data directory",
+                "configure.value.in_data_dir",
             ),
             _ => (String::new(), false, String::new()),
         }
@@ -1604,20 +1671,20 @@ impl Configure {
                     .enumerate()
                     .map(|(index, choice)| {
                         let text = match choice {
-                            Choice::Keep(name) => format!("keep {name}"),
+                            Choice::Keep(name) => t!("configure.password.keep", name = name),
                             Choice::Change(name) => {
                                 let all = self.others(draft, name).len() + 1;
                                 if all > 1 {
-                                    format!("change {name}, for all {all} targets")
+                                    t!("configure.password.change_all", name = name, count = all)
                                 } else {
-                                    format!("change {name}")
+                                    t!("configure.password.change", name = name)
                                 }
                             }
                             Choice::New => match draft.reference(*field) {
                                 Some(name) if !self.others(draft, name).is_empty() => {
-                                    format!("a new one, for {} alone", display_name(draft))
+                                    t!("configure.password.new_alone", name = display_name(draft))
                                 }
-                                _ => "a new one".to_owned(),
+                                _ => t!("configure.password.new"),
                             },
                             Choice::Use(name) => {
                                 let users: Vec<_> = self
@@ -1627,35 +1694,47 @@ impl Configure {
                                     .map(|(target, _)| target)
                                     .collect();
                                 let users = if users.is_empty() {
-                                    "named by no target".to_owned()
+                                    t!("configure.password.named_by_none")
                                 } else {
-                                    format!("used by {}", users.join(", "))
+                                    t!("configure.password.used_by", users = listed(&users))
                                 };
-                                format!("{name:<16} {users}")
+                                format!("{} {users}", pad(name, 16)).into()
                             }
-                            Choice::Clear => "none".to_owned(),
+                            Choice::Clear => t!("configure.none"),
                         };
                         selectable(index == *selected, &text)
                     })
                     .collect();
-                let title = format!("{} for {}", fields::label(*field), display_name(draft));
+                let title = t!(
+                    "configure.password.panel_title",
+                    field = fields::label(*field),
+                    target = display_name(draft)
+                );
                 boxed(&title, rows, width, 2, Color::DarkGrey)
             }
             Panel::Type(typing) => typing_lines(typing, width),
             Panel::Rename { from, to, error } => {
-                let mut rows = vec![vec![plain(format!("new name   {to}_"))]];
+                let mut rows = vec![vec![plain(format!(
+                    "{} {to}_",
+                    pad(&t!("configure.password.new_name"), 10)
+                ))]];
                 if let Some(error) = error {
                     rows.extend(error_rows(error, width));
                 }
-                rows.push(vec![dim("every target naming it is renamed with it")]);
-                boxed(&format!("rename {from}"), rows, width, 2, Color::DarkGrey)
+                rows.push(vec![dim(t!("configure.password.renamed_with"))]);
+                let title = t!("configure.review.rename", name = from);
+                boxed(&title, rows, width, 2, Color::DarkGrey)
             }
         }
     }
 
     fn passwords_view(&self, selected: usize, panel: Option<&Panel>, width: usize) -> View {
         let document = self.document();
-        let mut body = vec![vec![dim("  name             used by")]];
+        let mut body = vec![vec![dim(format!(
+            "  {} {}",
+            pad(&t!("configure.passwords.name"), 16),
+            t!("configure.passwords.used_by")
+        ))]];
         let mut focus = 0;
         let mut status = (String::new(), None);
         for (index, name) in document.file.passwords.keys().enumerate() {
@@ -1664,7 +1743,7 @@ impl Configure {
                 .iter()
                 .map(|(target, vnc)| {
                     if *vnc {
-                        format!("{target} (vnc password)")
+                        t!("configure.passwords.vnc_user", target = target).into_owned()
                     } else {
                         (*target).to_owned()
                     }
@@ -1672,17 +1751,17 @@ impl Configure {
                 .collect();
             let value = &document.file.passwords[name];
             let used = if value.is_empty() {
-                "placeholder, empty".to_owned()
+                t!("configure.passwords.placeholder").into_owned()
             } else if named.is_empty() {
-                "no target".to_owned()
+                t!("configure.passwords.no_target").into_owned()
             } else {
-                named.join(", ")
+                listed(&named)
             };
             let chosen = index == selected;
             let mut runs = vec![if chosen {
-                (format!("› {name:<16} "), Some(Color::Yellow), true)
+                (format!("› {} ", pad(name, 16)), Some(Color::Yellow), true)
             } else {
-                plain(format!("  {name:<16} "))
+                plain(format!("  {} ", pad(name, 16)))
             }];
             runs.push(if named.is_empty() {
                 dim(used)
@@ -1694,10 +1773,11 @@ impl Configure {
                 focus = body.len() - 1;
                 status = (
                     match users.len() {
-                        0 => format!("{name} is named by no target; D deletes it"),
-                        1 => format!("used by {}", users[0].0),
-                        n => format!("used by {n} targets; changing it changes it for all of them"),
-                    },
+                        0 => t!("configure.password.unused", name = name),
+                        1 => t!("configure.password.used_by", users = users[0].0),
+                        n => t!("configure.password.used_by_many", count = n),
+                    }
+                    .into_owned(),
                     None,
                 );
                 if let Some(panel) = panel {
@@ -1716,27 +1796,32 @@ impl Configure {
             }
         }
         if document.file.passwords.is_empty() {
-            body.push(vec![dim(
-                "  none yet; a target's password ref row adds one",
-            )]);
+            body.push(vec![dim(format!(
+                "  {}",
+                t!("configure.passwords.none_yet")
+            ))]);
         }
         body.push(Vec::new());
-        body.push(vec![dim(
-            "  each kept encrypted under the master password in this machine's keychain",
-        )]);
+        body.push(vec![dim(format!(
+            "  {}",
+            t!("configure.passwords.keychain")
+        ))]);
         let keys = match panel {
-            Some(Panel::Type(_)) => vec![("Enter", "next"), ("Tab", "field"), ("Esc", "cancel")],
-            Some(_) => vec![("Enter", "rename"), ("Esc", "cancel")],
-            None if document.file.passwords.is_empty() => vec![("Esc", "back")],
+            Some(Panel::Type(_)) => TYPING_KEYS.to_vec(),
+            Some(_) => vec![
+                ("Enter", "configure.key.rename"),
+                ("Esc", "configure.key.cancel"),
+            ],
+            None if document.file.passwords.is_empty() => vec![("Esc", "configure.key.back")],
             None => vec![
-                ("Enter", "change"),
-                ("n", "rename"),
-                ("D", "delete"),
-                ("Esc", "back"),
+                ("Enter", "configure.key.change"),
+                ("n", "configure.key.rename"),
+                ("D", "configure.key.delete"),
+                ("Esc", "configure.key.back"),
             ],
         };
         View {
-            title: " › passwords".to_owned(),
+            title: format!(" › {}", t!("configure.section.passwords")),
             second: None,
             body,
             focus,
@@ -1747,9 +1832,7 @@ impl Configure {
 
     fn review_view(&self, review: &Review, running: bool) -> View {
         let mut body = vec![
-            vec![plain(
-                "  Changes these lines. Every other line and comment stays as it is.",
-            )],
+            vec![plain(format!("  {}", t!("configure.review.lines")))],
             Vec::new(),
         ];
         let hunks = diff::hunks(&review.candidate.lines, 1);
@@ -1768,28 +1851,26 @@ impl Configure {
         // would scroll it away.
         let (status, keys) = if review.changed {
             (
-                (CHANGED.to_owned(), Some(Color::Red)),
+                (changed(), Some(Color::Red)),
                 vec![
-                    ("f", "edit file"),
-                    ("R", "reload, losing these edits"),
-                    ("Esc", "back"),
+                    ("f", "configure.key.edit_file"),
+                    ("R", "configure.key.reload"),
+                    ("Esc", "configure.key.back"),
                 ],
             )
-        } else if running {
-            (
-                (
-                    format!(
-                        "✓ zDesk reads the result; saving does not restart {}, r then does",
-                        self.name
-                    ),
-                    Some(Color::Green),
-                ),
-                vec![("Enter", "save"), ("↑↓", "scroll"), ("Esc", "keep editing")],
-            )
         } else {
+            let reads = if running {
+                t!("configure.review.reads_running", name = self.name)
+            } else {
+                t!("configure.review.reads")
+            };
             (
-                ("✓ zDesk reads the result".to_owned(), Some(Color::Green)),
-                vec![("Enter", "save"), ("↑↓", "scroll"), ("Esc", "keep editing")],
+                (reads.into_owned(), Some(Color::Green)),
+                vec![
+                    ("Enter", "configure.key.save"),
+                    ("↑↓", "configure.key.scroll"),
+                    ("Esc", "configure.key.keep_editing"),
+                ],
             )
         };
         View {
@@ -1803,7 +1884,22 @@ impl Configure {
     }
 }
 
-const CHANGED: &str = "zdesk.toml changed on disk since it was opened; nothing was written";
+/// What is said when the file was saved elsewhere since it was read.
+fn changed() -> String {
+    t!("configure.review.changed").into_owned()
+}
+
+/// The keys of a list of choices, and of a password typed twice.
+const CHOOSE_KEYS: [(&str, &str); 3] = [
+    ("Enter", "configure.key.choose"),
+    ("↑↓", "configure.key.select"),
+    ("Esc", "configure.key.cancel"),
+];
+const TYPING_KEYS: [(&str, &str); 3] = [
+    ("Enter", "configure.key.next"),
+    ("Tab", "configure.key.field"),
+    ("Esc", "configure.key.cancel"),
+];
 
 /// What one screen shows: everything between the header and the status line,
 /// the line to keep in view, and the bottom two rows.
@@ -1815,6 +1911,7 @@ struct View {
     body: Vec<Vec<Run>>,
     focus: usize,
     status: (String, Option<Color>),
+    /// Each key, and the string table's key for what it does.
     keys: Vec<(&'static str, &'static str)>,
 }
 
@@ -1837,9 +1934,15 @@ fn selectable(chosen: bool, text: &str) -> Vec<Run> {
 }
 
 /// One `label  value  hint` row of a form: the label in 18 columns, the value
-/// in 29, a default's value dim.
+/// in 29, a default's value dim. A label too wide for its columns keeps a space
+/// after it.
 fn form_row(chosen: bool, label: &str, value: &str, faint: bool, hint: &str) -> Vec<Run> {
-    let lead = format!("{} {label:<18}", if chosen { '›' } else { ' ' });
+    let label = if columns(label) < 18 {
+        pad(label, 18)
+    } else {
+        format!("{label} ")
+    };
+    let lead = format!("{} {label}", if chosen { '›' } else { ' ' });
     let mut runs = vec![if chosen {
         (lead, Some(Color::Yellow), true)
     } else {
@@ -1849,8 +1952,8 @@ fn form_row(chosen: bool, label: &str, value: &str, faint: bool, hint: &str) -> 
         runs.push(if faint { dim(value) } else { plain(value) });
     }
     if !hint.is_empty() {
-        let pad = 29usize.saturating_sub(value.chars().count()).max(2);
-        runs.push(plain(" ".repeat(pad)));
+        let gap = 29usize.saturating_sub(columns(value)).max(2);
+        runs.push(plain(" ".repeat(gap)));
         runs.push(dim(hint));
     }
     runs
@@ -1876,7 +1979,7 @@ fn boxed(
     let total = width.saturating_sub(indent);
     let inner = total.saturating_sub(4);
     let pad = " ".repeat(indent);
-    let title_width = title.chars().count();
+    let title_width = columns(title);
     if inner == 0 || title_width + 5 > total {
         return rows;
     }
@@ -1889,8 +1992,8 @@ fn boxed(
         let mut left = inner;
         let mut runs = vec![edge(format!("{pad}│ "))];
         for (text, color, bold) in row {
-            let cut: String = text.chars().take(left).collect();
-            left -= cut.chars().count();
+            let cut = clip(&text, left).to_owned();
+            left -= columns(&cut);
             runs.push((cut, color, bold));
         }
         runs.push(plain(" ".repeat(left)));
@@ -1912,8 +2015,10 @@ fn error_rows(error: &str, width: usize) -> impl Iterator<Item = Vec<Run>> {
 }
 
 /// `text` in lines of at most `width` columns, broken at spaces where it can be.
+/// Chinese, which has no spaces, breaks between any two characters; a wide
+/// character takes two columns, and is never split.
 fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
+    let width = width.max(2);
     let mut lines = Vec::new();
     for source in text.lines() {
         let mut rest = source.trim_end();
@@ -1921,12 +2026,26 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
             lines.push(String::new());
             continue;
         }
-        while rest.chars().count() > width {
-            let cut = rest
-                .char_indices()
-                .nth(width)
-                .map_or(rest.len(), |(at, _)| at);
-            let at = rest[..cut].rfind(' ').filter(|at| *at > 0).unwrap_or(cut);
+        while columns(rest) > width {
+            // At least one character, so the wrap moves on even when the first
+            // is wider than the line (`⸻`, U+2E3B, takes three columns).
+            let first = rest.chars().next().map_or(0, char::len_utf8);
+            let cut = clip(rest, width).len().max(first);
+            // At a space, unless the line has none or the text at the cut runs
+            // straight on from Chinese, which breaks anywhere.
+            let wide_at_cut = rest[..cut]
+                .chars()
+                .next_back()
+                .is_some_and(|c| unicode_width::UnicodeWidthChar::width(c) == Some(2))
+                || rest[cut..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| unicode_width::UnicodeWidthChar::width(c) == Some(2));
+            let at = if rest[cut..].starts_with(' ') || wide_at_cut {
+                cut
+            } else {
+                rest[..cut].rfind(' ').filter(|at| *at > 0).unwrap_or(cut)
+            };
             lines.push(rest[..at].trim_end().to_owned());
             rest = rest[at..].trim_start();
         }
@@ -1937,9 +2056,12 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 fn kinds_view(selected: usize, changing: bool, width: usize) -> View {
     let kinds = Kind::all();
-    let mut body = vec![vec![plain("  What is it?")], Vec::new()];
+    let mut body = vec![
+        vec![plain(format!("  {}", t!("configure.kinds.question")))],
+        Vec::new(),
+    ];
     for (index, kind) in kinds.iter().enumerate() {
-        let name = format!("{:<32} ", kind.choice());
+        let name = format!("{} ", pad(&kind.choice(), 32));
         body.push(if index == selected {
             vec![(
                 format!("› {name}{}", kind.written()),
@@ -1952,79 +2074,90 @@ fn kinds_view(selected: usize, changing: bool, width: usize) -> View {
     }
     body.push(Vec::new());
     let kind = kinds[selected];
-    let about = wrap(kind.about(), width.saturating_sub(4).max(20))
+    let about = wrap(&kind.about(), width.saturating_sub(4).max(20))
         .into_iter()
         .map(|text| vec![plain(text)])
         .collect();
-    body.extend(boxed(kind.choice(), about, width, 0, Color::DarkGrey));
+    body.extend(boxed(&kind.choice(), about, width, 0, Color::DarkGrey));
+    let (title, status) = if changing {
+        ("configure.section.kind", "configure.kinds.changing")
+    } else {
+        ("configure.section.new_target", "configure.kinds.new")
+    };
     View {
-        title: if changing {
-            " › kind"
-        } else {
-            " › new target"
-        }
-        .to_owned(),
+        title: format!(" › {}", t!(title)),
         second: None,
         body,
         focus: selected + 2,
-        status: (
-            if changing {
-                "the form keeps what it can; keys the new kind refuses go on save"
-            } else {
-                "the kind decides what the form asks for; it can be changed later"
-            }
-            .to_owned(),
-            None,
-        ),
-        keys: vec![("Enter", "choose"), ("↑↓", "select"), ("Esc", "cancel")],
+        status: (t!(status).into_owned(), None),
+        keys: CHOOSE_KEYS.to_vec(),
     }
 }
 
 fn typing_lines(typing: &Typing, width: usize) -> Vec<Vec<Run>> {
     let cursor = |focus: usize| if typing.focus == focus { "_" } else { "" };
     let masked = |text: &str| "•".repeat(text.chars().count());
+    let label = |key: &str| pad(&t!(key), 10);
     let mut rows = Vec::new();
     if !typing.fixed {
         rows.push(vec![plain(format!(
-            "kept as    {}{}",
+            "{} {}{}",
+            label("configure.password.kept_as"),
             typing.name,
             cursor(0)
         ))]);
     }
     rows.push(vec![plain(format!(
-        "password   {}{}",
+        "{} {}{}",
+        label("configure.password.password"),
         masked(&typing.password),
         cursor(1)
     ))]);
     rows.push(vec![plain(format!(
-        "again      {}{}",
+        "{} {}{}",
+        label("configure.password.again"),
         masked(&typing.again),
         cursor(2)
     ))]);
     if let Some(error) = &typing.error {
         rows.extend(error_rows(error, width));
     }
-    rows.push(vec![dim(format!(
-        "kept encrypted in [passwords] as {}, under the master password",
-        typing.name
+    rows.push(vec![dim(t!(
+        "configure.password.kept_encrypted",
+        name = typing.name
     ))]);
     rows.push(vec![dim(if typing.field.is_some() {
-        "in this machine's keychain; written when the target is saved"
+        t!("configure.password.written_with_target")
     } else {
-        "in this machine's keychain; written when the next screen saves"
+        t!("configure.password.written_next")
     })]);
     let title = if typing.fixed {
-        format!("change {}", typing.name)
+        t!("configure.password.change", name = typing.name)
     } else {
-        "a new password".to_owned()
+        t!("configure.password.new_title")
     };
     boxed(&title, rows, width, 2, Color::DarkGrey)
+}
+
+/// Whether a password was typed, and the same both times.
+fn typed_twice(typing: &Typing) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !typing.password.is_empty(),
+        "{}",
+        t!("configure.password.empty")
+    );
+    anyhow::ensure!(
+        typing.password == typing.again,
+        "{}",
+        t!("configure.password.mismatch")
+    );
+    Ok(())
 }
 
 /// A target's name for a sentence, before it has one.
 fn display_name(draft: &TargetDraft) -> String {
     match draft.name.trim() {
-        "" => "this target".to_owned(),
+        "" => t!("configure.password.this_target").into_owned(),
         name => name.to_owned(),
     }
 }
@@ -2072,7 +2205,9 @@ fn decoder(document: &Document, dir: &Path) -> Decoder {
         None => Decoder::Missing,
         // Only a named archive resolves to a path that is not there, and the
         // worker refuses to start on one.
-        Some(path) if !path.is_file() => Decoder::Refused(format!("no file at {}", path.display())),
+        Some(path) if !path.is_file() => {
+            Decoder::Refused(t!("configure.check.no_file", path = path.display()).into_owned())
+        }
         Some(path) => match crate::hevc_wasm::HevcDecoder::load(&path) {
             Ok(_) => Decoder::Found,
             Err(error) => Decoder::Refused(format!("{error:#}")),
@@ -2217,37 +2352,33 @@ impl Draft {
         *slot = value;
     }
 
-    fn help(&self, row: Row) -> &'static str {
-        match (self, row) {
-            (Self::Target(draft), Row::Target(field)) => fields::help(field, draft.kind),
-            (_, Row::BrandingText) => {
-                "the name the login page, the tab and the target picker show; empty is zDesk"
-            }
-            (_, Row::BrandingLogo) => "the tab's icon: a path to an image file, or a data: URL",
-            (_, Row::MeterEnabled) => "records each browser socket's throughput in a SQLite file",
-            (_, Row::MeterDatabase) => {
-                "the SQLite file; a relative path is the instance directory's"
-            }
-            (_, Row::MeterRecords) => "records kept per target and socket; the oldest go first",
-            (_, Row::Archive) => {
-                "the page's software HEVC decoder, for High Performance Macs in Chrome or Safari"
-            }
-            _ => "",
-        }
+    fn help(&self, row: Row) -> String {
+        let key = match (self, row) {
+            (Self::Target(draft), Row::Target(field)) => return fields::help(field, draft.kind),
+            (_, Row::BrandingText) => "configure.help.branding_text",
+            (_, Row::BrandingLogo) => "configure.help.branding_logo",
+            (_, Row::MeterEnabled) => "configure.help.meter_enabled",
+            (_, Row::MeterDatabase) => "configure.help.meter_database",
+            (_, Row::MeterRecords) => "configure.help.meter_records",
+            (_, Row::Archive) => "configure.help.archive",
+            _ => return String::new(),
+        };
+        t!(key).into_owned()
     }
 }
 
 impl Row {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Target(field) => fields::label(field),
-            Self::BrandingText => "shown as",
-            Self::BrandingLogo => "logo",
-            Self::MeterEnabled => "recording",
-            Self::MeterDatabase => "database",
-            Self::MeterRecords => "records kept",
-            Self::Archive => "archive",
-        }
+    fn label(self) -> String {
+        let key = match self {
+            Self::Target(field) => return fields::label(field),
+            Self::BrandingText => "configure.row.shown_as",
+            Self::BrandingLogo => "configure.row.logo",
+            Self::MeterEnabled => "configure.row.recording",
+            Self::MeterDatabase => "configure.row.database",
+            Self::MeterRecords => "configure.row.records_kept",
+            Self::Archive => "configure.row.archive",
+        };
+        t!(key).into_owned()
     }
 
     fn input(self) -> Input {

@@ -351,13 +351,15 @@ async fn the_spa_is_served_and_unknown_api_paths_are_not() {
     assert_eq!(status, 200, "the document is public");
     assert!(body.contains("<div id=\"root\">"), "{body}");
 
-    // The document names its script by content hash, from the origin root so a
-    // page deeper than one segment finds it too; that file is in the binary too.
+    // The document names its script by content hash, relative to its
+    // `<base href>`, which is the origin root for an instance; that file is in
+    // the binary too.
+    assert!(body.contains(r#"<base href="/" />"#), "{body}");
     let script = body
-        .split("src=\"/")
+        .split("src=\"./")
         .nth(1)
         .and_then(|rest| rest.split('"').next())
-        .expect("the document references its script from the root");
+        .expect("the document references its script under its base");
     let (status, body) = worker.get_authorized(&format!("/{script}")).await;
     assert_eq!(status, 200, "{script}");
     assert!(

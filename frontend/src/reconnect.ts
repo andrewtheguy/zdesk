@@ -4,9 +4,14 @@
 // could not be shown.
 // A reload reconnects the page to its session, which brings the picture back, so
 // the banner offers it as a button too (RemoteDesktop.tsx).
-export const RECONNECT = "Reload the page to reconnect.";
+
+import { t } from "./i18n/index.ts";
+
+export function reconnect(): string {
+  return t("video.reconnect");
+}
 
 /** Whether `reason`, a failure the page shows, needs a reload to reconnect. */
 export function asksToReconnect(reason: string): boolean {
-  return reason.endsWith(RECONNECT);
+  return reason.endsWith(reconnect());
 }

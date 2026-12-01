@@ -30,6 +30,7 @@ import {
 } from "./gateway.ts";
 import { versionMismatch } from "./gatewayVersion.ts";
 import { HeldModifiers, modifierFlags } from "./heldModifiers.ts";
+import { t } from "./i18n/index.ts";
 import { tightMemory } from "./memoryBudget.ts";
 import { type MicSender, startMicSender } from "./micSender.ts";
 import "./keyboardLock.ts";
@@ -563,8 +564,7 @@ async function postClaim(
   } catch (cause) {
     return {
       failure: {
-        reason:
-          cause instanceof Error ? cause.message : "the server did not answer",
+        reason: cause instanceof Error ? cause.message : t("session.noAnswer"),
         retryable: true,
       },
     };
@@ -1025,9 +1025,7 @@ export function useRemoteDesktop(
         }
         if (cameraGenerationRef.current === generation) {
           setCameraError(
-            e instanceof Error
-              ? e.message
-              : "this browser cannot offer a camera",
+            e instanceof Error ? e.message : t("session.noCamera"),
           );
         }
       },
@@ -1112,9 +1110,7 @@ export function useRemoteDesktop(
         }
         if (micGenerationRef.current === generation) {
           setMicError(
-            e instanceof Error
-              ? e.message
-              : "this browser cannot offer a microphone",
+            e instanceof Error ? e.message : t("session.noMicrophone"),
           );
         }
       },
@@ -1446,7 +1442,7 @@ export function useRemoteDesktop(
       // code visible nowhere.
       if (!res.ok) {
         return {
-          reason: `the server answered ${res.status}`,
+          reason: t("session.answered", { status: res.status }),
           retryable: false,
         };
       }
@@ -1455,7 +1451,7 @@ export function useRemoteDesktop(
         return sessionId;
       } catch {
         return {
-          reason: "the server's answer could not be read",
+          reason: t("session.unreadable"),
           retryable: false,
         };
       }
@@ -1652,10 +1648,10 @@ export function useRemoteDesktop(
     const unavailableReason = (display: number, code: number) => {
       switch (code) {
         case CLOSE_INVALID:
-          return "This browser has no session open. Start one in another tab first.";
+          return t("session.tab.noSession");
         case CLOSE_EVICTED:
         case CLOSE_UNSUPPORTED:
-          return `Display ${display} is shown here only while All Displays is chosen in the session's display menu, on a target that offers it.`;
+          return t("session.tab.notShown", { display });
         default:
           return null;
       }
@@ -2041,11 +2037,7 @@ export function useRemoteDesktop(
       } catch (e) {
         releaseAudio();
         setAudioEnabled(false);
-        setAudioError(
-          e instanceof Error
-            ? e.message
-            : "this browser cannot play remote audio",
-        );
+        setAudioError(e instanceof Error ? e.message : t("session.noAudio"));
         closeAudioSocket();
       }
     };

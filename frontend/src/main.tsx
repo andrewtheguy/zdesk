@@ -4,6 +4,8 @@ import App from "./App.tsx";
 import "./index.css";
 import { chooseAppleMedia } from "./appleMedia.ts";
 import { askFlac } from "./flacSound.ts";
+import { gatewayConfig } from "./gatewayConfig.ts";
+import { setLanguage } from "./i18n/index.ts";
 import { startupPermitted } from "./preflight.ts";
 import { chooseRdpH264 } from "./rdpH264.ts";
 import { askVideoCodecs } from "./videoCodecs.ts";
@@ -12,6 +14,12 @@ const root = document.getElementById("root");
 if (!root) {
   throw new Error("Root element not found");
 }
+
+// The page's language first, which the gateway's config chooses: everything
+// below, the refusal of an insecure page included, is said in it. The config is
+// fetched once and shared (gatewayConfig.ts), so `App` reads the same answer, and
+// it never rejects: a gateway that cannot be reached leaves the page in English.
+setLanguage((await gatewayConfig()).language);
 
 // Before `App`, which asks the gateway who this is on its first render: a session
 // claimed from a page without a secure context is a session taken away from

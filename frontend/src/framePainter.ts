@@ -20,6 +20,7 @@ import {
 } from "./egfxCompositor.ts";
 import type { GraphicsPicture, PicturePart } from "./egfxPicture.ts";
 import { createEgfxVideo, drawnAsCoded, type EgfxVideo } from "./egfxVideo.ts";
+import { t } from "./i18n/index.ts";
 import type { PlanesPicture } from "./planesPicture.ts";
 import {
   type BatchRecord,
@@ -35,7 +36,7 @@ import {
   type TileMsg,
   type VideoMsg,
 } from "./protocol.ts";
-import { RECONNECT } from "./reconnect.ts";
+import { reconnect } from "./reconnect.ts";
 import { createRegionStreams, type RegionStreams } from "./regionStreams.ts";
 import { type DecodedPicture, isSoftwarePlanes } from "./softwareDecoder.ts";
 import type { PageDecoding } from "./softwareSupport.ts";
@@ -57,11 +58,10 @@ import {
 // each caller: it belongs to exactly one attachment, and `clear` is the one
 // place that ends it.
 
-// What a pipeline this page could not compose points to: the target's other way
-// of drawing it, which no page composes. Every target with the pipeline offers it,
-// greyed with the reason in a browser whose decoder cannot take it.
-const FULL_SCREEN_INSTEAD =
-  "H.264 full screen, chosen under Graphics before Start, is played as video with nothing composed here, and needs less memory.";
+// What a pipeline this page could not compose points to, in `video.composeFailed`:
+// the target's other way of drawing it, which no page composes. Every target with
+// the pipeline offers it, greyed with the reason in a browser whose decoder cannot
+// take it.
 
 // The destination's 2D context. A union rather than the element's alone because
 // the painter runs inside the paint worker, drawing through an `OffscreenCanvas` —
@@ -531,7 +531,7 @@ export function createFramePainter(options: {
     stop(broken);
     videoComplained = false;
     options.onVideoError(
-      `This browser could not compose the host's graphics (${why}). ${FULL_SCREEN_INSTEAD} ${RECONNECT}`,
+      t("video.composeFailed", { why, reconnect: reconnect() }),
     );
   };
 
@@ -548,7 +548,7 @@ export function createFramePainter(options: {
     broken.picture = null;
     videoComplained = false;
     options.onVideoError(
-      `This browser could not decode the Mac's picture (${why}). ${RECONNECT}`,
+      t("video.standardFailed", { why, reconnect: reconnect() }),
     );
   };
 
@@ -1035,7 +1035,10 @@ export function createFramePainter(options: {
       planar.broken = true;
       videoComplained = false;
       options.onVideoError(
-        `This browser could not present the decoded picture (${describe(error)}). ${RECONNECT}`,
+        t("video.presentFailed", {
+          why: describe(error),
+          reconnect: reconnect(),
+        }),
       );
       return false;
     }
@@ -1331,7 +1334,7 @@ export function createFramePainter(options: {
           if (!starting.broken) {
             finish(starting);
             options.onVideoError(
-              `This browser could not load the graphics compositor (${describe(error)}).`,
+              t("video.compositorFailed", { why: describe(error) }),
             );
           }
         });
@@ -1410,7 +1413,7 @@ export function createFramePainter(options: {
           picture = makePicture();
         } catch (error) {
           options.onVideoError(
-            `This browser could not show display ${display}'s picture (${describe(error)}).`,
+            t("video.displayFailed", { display, why: describe(error) }),
           );
           return;
         }
@@ -1433,7 +1436,11 @@ export function createFramePainter(options: {
                 releaseMirror();
                 videoComplained = false;
                 options.onVideoError(
-                  `This browser could not show display ${display}'s picture (${why}). ${RECONNECT}`,
+                  t("video.displayEnded", {
+                    display,
+                    why,
+                    reconnect: reconnect(),
+                  }),
                 );
               }
             },
@@ -1458,7 +1465,7 @@ export function createFramePainter(options: {
           const why = describe(error);
           releaseMirror();
           options.onVideoError(
-            `This browser could not show the display's picture (${why}). ${RECONNECT}`,
+            t("video.mirrorEnded", { why, reconnect: reconnect() }),
           );
         }
         return;

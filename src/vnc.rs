@@ -64,9 +64,9 @@ use crate::keymap;
 #[cfg(feature = "wlshare")]
 use crate::mic::MicSignal;
 use crate::protocol::{
-    ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayInfo, HostDisplay,
-    MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, ServerMsg, UNSCALED, WheelUnit,
-    clipboard_fits,
+    ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
+    DisplayLabel, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, ServerMsg,
+    UNSCALED, WheelUnit, clipboard_fits,
 };
 use crate::shadow::{Rect, Shadow};
 use crate::vnc_apple::{self, CursorCache};
@@ -1958,8 +1958,8 @@ impl DisplayState {
             }
             displays.push(DisplayInfo {
                 id: Self::COMBINED,
-                label: "All Displays".into(),
-                detail: "One browser tab each".into(),
+                label: DisplayLabel::All,
+                detail: DisplayDetail::Tabs,
                 main: false,
                 virtual_display: false,
                 tab: None,
@@ -2000,8 +2000,8 @@ impl DisplayState {
             .collect();
         displays.push(DisplayInfo {
             id: Self::COMBINED,
-            label: "All Displays".into(),
-            detail: "One browser tab each".into(),
+            label: DisplayLabel::All,
+            detail: DisplayDetail::Tabs,
             main: false,
             virtual_display: false,
             tab: None,
@@ -7452,15 +7452,16 @@ fn output_info(entry: &EntryHeader, name: &[u8]) -> DisplayInfo {
         (f32::from(pixels.0) / scale).round() as u32,
         (f32::from(pixels.1) / scale).round() as u32,
     );
-    let suffix = if scale > 1.005 {
-        format!(" at {scale}x")
-    } else {
-        String::new()
-    };
     DisplayInfo {
         id: entry.id,
-        label: String::from_utf8_lossy(name).into_owned(),
-        detail: format!("{}×{}{suffix}", logical.0, logical.1),
+        label: DisplayLabel::Output {
+            name: String::from_utf8_lossy(name).into_owned(),
+        },
+        detail: DisplayDetail::Size {
+            width: logical.0,
+            height: logical.1,
+            scale: (scale > 1.005).then_some(scale),
+        },
         // wlroots names no primary output, and a list of two monitors has none
         // to mark.
         main: false,
@@ -10503,12 +10504,17 @@ mod tests {
         // The two outputs, and the entry that shows both.
         assert_eq!(displays.len(), 3);
         assert_eq!(displays[2].id, DisplayState::COMBINED);
-        assert_eq!(displays[0].label, "DP-2");
-        assert_eq!(displays[0].detail, "1920×1080", "1x states no density");
-        assert!(!displays[0].virtual_display);
-        assert_eq!(displays[1].label, "HEADLESS-1");
+        assert_eq!(displays[0].label.to_string(), "DP-2");
         assert_eq!(
-            displays[1].detail, "1728×883 at 2x",
+            displays[0].detail.to_string(),
+            "1920×1080",
+            "1x states no density"
+        );
+        assert!(!displays[0].virtual_display);
+        assert_eq!(displays[1].label.to_string(), "HEADLESS-1");
+        assert_eq!(
+            displays[1].detail.to_string(),
+            "1728×883 at 2x",
             "points, then the density"
         );
         assert!(
@@ -16757,7 +16763,7 @@ mod tests {
                 active,
                 displays
                     .into_iter()
-                    .map(|d| (d.id, d.label, d.detail, d.tab))
+                    .map(|d| (d.id, d.label.to_string(), d.detail.to_string(), d.tab))
                     .collect::<Vec<_>>(),
             ),
             other => panic!("not a display list: {other:?}"),
@@ -17207,8 +17213,8 @@ mod tests {
             ServerMsg::Displays { active, displays } => {
                 assert_eq!(active, 11);
                 assert_eq!(displays.len(), 2);
-                assert_eq!(displays[0].detail, "1920×1080 at 2x");
-                assert_eq!(displays[1].label, "Display 2");
+                assert_eq!(displays[0].detail.to_string(), "1920×1080 at 2x");
+                assert_eq!(displays[1].label.to_string(), "Display 2");
             }
             other => panic!("expected a display list, got {other:?}"),
         }

@@ -1,0 +1,200 @@
+# The command line's help: `zdesk --help`, and each subcommand's. Read by
+# src/cli.rs, keyed by where the text is shown (see its module comment). Each
+# Chinese text is translated from the English, never one from the other.
+_version = 2
+
+["cli.about"]
+en = "Single-user browser remote desktop gateway"
+zh-CN = "单用户的浏览器远程桌面网关"
+zh-TW = "單一使用者的瀏覽器遠端桌面閘道"
+
+["cli.features"]
+en = "Features: %{features}"
+zh-CN = "功能：%{features}"
+zh-TW = "功能：%{features}"
+
+["cli.lang.help"]
+en = "Language of this help: en, zh-CN or zh-TW. Only the help: the browser page and the TUI take theirs from their config"
+zh-CN = "本帮助的语言：en、zh-CN 或 zh-TW。只影响帮助：浏览器页面和 TUI 的语言由各自的配置决定"
+zh-TW = "本說明的語言：en、zh-CN 或 zh-TW。只影響說明：瀏覽器頁面和 TUI 的語言由各自的設定決定"
+
+["cli.heading.usage"]
+en = "Usage: "
+zh-CN = "用法："
+zh-TW = "用法："
+
+["cli.heading.options"]
+en = "Options"
+zh-CN = "选项"
+zh-TW = "選項"
+
+["cli.heading.arguments"]
+en = "Arguments"
+zh-CN = "参数"
+zh-TW = "引數"
+
+["cli.heading.commands"]
+en = "Commands"
+zh-CN = "命令"
+zh-TW = "命令"
+
+["cli.flag.help"]
+en = "Print help"
+zh-CN = "显示帮助"
+zh-TW = "顯示說明"
+
+["cli.flag.help_more"]
+en = "Print help (see more with '--help')"
+zh-CN = "显示帮助（用 '--help' 查看更多）"
+zh-TW = "顯示說明（用 '--help' 檢視更多）"
+
+["cli.flag.help_summary"]
+en = "Print help (see a summary with '-h')"
+zh-CN = "显示帮助（用 '-h' 查看摘要）"
+zh-TW = "顯示說明（用 '-h' 檢視摘要）"
+
+["cli.flag.version"]
+en = "Print version"
+zh-CN = "显示版本"
+zh-TW = "顯示版本"
+
+["cli.help_command.about"]
+en = "Print this message or the help of the given subcommand(s)"
+zh-CN = "显示本信息，或指定子命令的帮助"
+zh-TW = "顯示本訊息，或指定子命令的說明"
+
+# serve
+
+["cli.serve.about"]
+en = "Start the web server. Every [[targets]] profile is served; the browser picks one after login (there is no --target selector)."
+zh-CN = "启动 Web 服务器。所有 [[targets]] 配置都会提供，登录后在浏览器中选择其中一个（没有 --target 选项）。"
+zh-TW = "啟動 Web 伺服器。所有 [[targets]] 設定都會提供，登入後在瀏覽器中選擇其中一個（沒有 --target 選項）。"
+
+["cli.serve.config.help"]
+en = "TOML config file (default: the installed global config; required when running from a checkout)"
+zh-CN = "TOML 配置文件（默认：已安装的全局配置；从源码检出运行时必须指定）"
+zh-TW = "TOML 設定檔（預設：已安裝的全域設定；從原始碼簽出執行時必須指定）"
+
+["cli.serve.listen.help"]
+en = "Address to listen on — overrides [server].listen (default: 127.0.0.1:52380). Either host:port, bracketing an IPv6 literal ([::1]:52380), or unix:<path> for a socket a local reverse proxy connects to. A browser needs the host:port form"
+zh-CN = "监听地址，覆盖 [server].listen（默认：127.0.0.1:52380）。可以是 host:port（IPv6 地址要加方括号，如 [::1]:52380），也可以是 unix:<path>，即供本机反向代理连接的套接字。浏览器需要 host:port 形式"
+zh-TW = "監聽位址，覆寫 [server].listen（預設：127.0.0.1:52380）。可以是 host:port（IPv6 位址要加方括號，如 [::1]:52380），也可以是 unix:<path>，即供本機反向代理連線的通訊端。瀏覽器需要 host:port 形式"
+
+# tui
+
+["cli.tui.about"]
+en = "Run the local multi-instance control plane. The TUI supervises one gateway process per instance and serves every instance through one loopback port at <instance>.zdesk.localhost."
+zh-CN = "运行本机的多实例控制面。TUI 为每个实例管理一个网关进程，并通过一个回环端口以 <instance>.zdesk.localhost 提供所有实例。"
+zh-TW = "執行本機的多執行個體控制平面。TUI 為每個執行個體管理一個閘道處理程序，並透過一個回送連接埠以 <instance>.zdesk.localhost 提供所有執行個體。"
+
+["cli.tui.port.help"]
+en = "Loopback port shared by zdesk.localhost and every instance subdomain (default: 52380, the same port `serve` listens on — they are two ways to serve, never two servers)"
+zh-CN = "zdesk.localhost 与所有实例子域名共用的回环端口（默认：52380，与 `serve` 监听的端口相同——它们是两种提供方式，绝不会同时作为两个服务器运行）"
+zh-TW = "zdesk.localhost 與所有執行個體子網域共用的回送連接埠（預設：52380，與 `serve` 監聽的連接埠相同——它們是兩種提供方式，絕不會同時作為兩個伺服器執行）"
+
+["cli.tui.instances_dir.help"]
+en = "Directory whose immediate subdirectories are zdesk instances"
+zh-CN = "其直接子目录即为 zdesk 实例的目录"
+zh-TW = "其直接子目錄即為 zdesk 執行個體的目錄"
+
+# check-config
+
+["cli.check-config.about"]
+en = "Check a config file and say what is wrong with it, without starting anything. Reads stdin unless --config names a file."
+zh-CN = "检查配置文件并指出其中的问题，不启动任何东西。未用 --config 指定文件时读取标准输入。"
+zh-TW = "檢查設定檔並指出其中的問題，不啟動任何東西。未用 --config 指定檔案時讀取標準輸入。"
+
+["cli.check-config.long_about"]
+en = """
+Check a config file and say what is wrong with it, without starting anything. Reads stdin unless --config names a file.
+
+An instance manager can use this before saving so its editor accepts exactly what the gateway accepts."""
+zh-CN = """
+检查配置文件并指出其中的问题，不启动任何东西。未用 --config 指定文件时读取标准输入。
+
+实例管理工具可在保存前调用它，使其编辑器接受的内容与网关完全一致。"""
+zh-TW = """
+檢查設定檔並指出其中的問題，不啟動任何東西。未用 --config 指定檔案時讀取標準輸入。
+
+執行個體管理工具可在儲存前呼叫它，使其編輯器接受的內容與閘道完全一致。"""
+
+["cli.check-config.config.help"]
+en = "The file to check (default: read the config from stdin)"
+zh-CN = "要检查的文件（默认：从标准输入读取配置）"
+zh-TW = "要檢查的檔案（預設：從標準輸入讀取設定）"
+
+["cli.check-config.worker.help"]
+en = "Apply managed-instance rules instead of a served gateway's: no [server] block, and no targets configured yet is not an error"
+zh-CN = "按受管实例的规则检查，而不是独立网关的规则：没有 [server] 块，且尚未配置任何目标也不算错误"
+zh-TW = "依受管執行個體的規則檢查，而不是獨立閘道的規則：沒有 [server] 區塊，且尚未設定任何目標也不算錯誤"
+
+# password
+
+["cli.password.about"]
+en = "Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives."
+zh-CN = "为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。"
+zh-TW = "為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。"
+
+["cli.password.long_about"]
+en = """
+Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives.
+
+The master password is the config's [server].master_password_file when it names one, else asked for here; `password master create` writes that file. The TUI writes its instances' configs itself, from a target's password ref row on its configure screen (e), under the keychain's master password."""
+zh-CN = """
+为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。
+
+主密码取自配置中 [server].master_password_file 指定的文件；未指定时在此询问。`password master create` 会写入该文件。TUI 自行写入其实例的配置：在配置界面（e）中目标的密码引用一行设置，使用钥匙串中的主密码。"""
+zh-TW = """
+為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。
+
+主密碼取自設定中 [server].master_password_file 指定的檔案；未指定時在此詢問。`password master create` 會寫入該檔案。TUI 自行寫入其執行個體的設定：在設定畫面（e）中目標的密碼參照一列設定，使用鑰匙圈中的主密碼。"""
+
+["cli.password.master.about"]
+en = "Make the master password, or print a [master] block under it, to paste into a config before its [passwords]. A served gateway reads the master password from the file its [server].master_password_file names"
+zh-CN = "创建主密码，或输出用它生成的 [master] 块，粘贴到配置中 [passwords] 之前。独立网关从 [server].master_password_file 指定的文件读取主密码"
+zh-TW = "建立主密碼，或輸出用它產生的 [master] 區塊，貼到設定中 [passwords] 之前。獨立閘道從 [server].master_password_file 指定的檔案讀取主密碼"
+
+["cli.password.master.show.about"]
+en = "Print a new [master] block under the master password already in the config's [server].master_password_file, for another config made under the same one"
+zh-CN = "用配置中 [server].master_password_file 已有的主密码输出一个新的 [master] 块，供使用同一主密码的另一份配置使用"
+zh-TW = "用設定中 [server].master_password_file 已有的主密碼輸出一個新的 [master] 區塊，供使用同一主密碼的另一份設定使用"
+
+["cli.password.master.show.config.help"]
+en = "A config whose [server].master_password_file holds the master password; nothing in it is changed (default: the installed global config)"
+zh-CN = "其 [server].master_password_file 保存着主密码的配置；不会修改其中任何内容（默认：已安装的全局配置）"
+zh-TW = "其 [server].master_password_file 保存著主密碼的設定；不會修改其中任何內容（預設：已安裝的全域設定）"
+
+["cli.password.master.create.about"]
+en = "Ask for a new master password (twice on a terminal; one line when piped), write it to the config's [server].master_password_file, readable by this user alone, and print the [master] block under it. A config naming no such file gets the block alone"
+zh-CN = "询问新的主密码（在终端中输入两次；通过管道时读取一行），写入配置的 [server].master_password_file（仅当前用户可读），并输出用它生成的 [master] 块。配置未指定该文件时只输出该块"
+zh-TW = "詢問新的主密碼（在終端機中輸入兩次；透過管道時讀取一行），寫入設定的 [server].master_password_file（僅目前使用者可讀），並輸出用它產生的 [master] 區塊。設定未指定該檔案時只輸出該區塊"
+
+["cli.password.master.create.config.help"]
+en = "A config whose [server].master_password_file is to hold the master password; nothing in the config is changed (default: the installed global config, when there is one)"
+zh-CN = "其 [server].master_password_file 将保存主密码的配置；不会修改配置中的任何内容（默认：已安装的全局配置，如有）"
+zh-TW = "其 [server].master_password_file 將保存主密碼的設定；不會修改設定中的任何內容（預設：已安裝的全域設定，如有）"
+
+["cli.password.master.create.force.help"]
+en = "Replace a master password file that already exists. Every value encrypted under the master password it held stops opening"
+zh-CN = "替换已存在的主密码文件。用原主密码加密的所有值都将无法再解开"
+zh-TW = "取代已存在的主密碼檔案。用原主密碼加密的所有值都將無法再解開"
+
+["cli.password.encrypt.about"]
+en = "Print a target's password encrypted under the config's [master], to paste under its [passwords] as NAME = \"…\", NAME being what a target's password_ref or vnc_password_ref says. Prompts for it (twice on a terminal; one line when piped)"
+zh-CN = "输出用配置的 [master] 加密后的目标密码，以 NAME = \"…\" 的形式粘贴到 [passwords] 下，NAME 即目标的 password_ref 或 vnc_password_ref 所写的名称。会提示输入密码（在终端中输入两次；通过管道时读取一行）"
+zh-TW = "輸出用設定的 [master] 加密後的目標密碼，以 NAME = \"…\" 的形式貼到 [passwords] 下，NAME 即目標的 password_ref 或 vnc_password_ref 所寫的名稱。會提示輸入密碼（在終端機中輸入兩次；透過管道時讀取一行）"
+
+["cli.password.encrypt.config.help"]
+en = "The config whose [master] to encrypt under; nothing in it is changed (default: the installed global config)"
+zh-CN = "用其 [master] 加密的配置；不会修改其中任何内容（默认：已安装的全局配置）"
+zh-TW = "用其 [master] 加密的設定；不會修改其中任何內容（預設：已安裝的全域設定）"
+
+["cli.password.hash.about"]
+en = "Print the web login's password as a bcrypt hash encrypted under the config's [master], to paste as [server].site_passwd_hash = \"…\". Prompts for it (twice on a terminal; one line when piped); it must be 8 characters to 71 bytes"
+zh-CN = "将网页登录密码输出为用配置的 [master] 加密的 bcrypt 哈希，以 [server].site_passwd_hash = \"…\" 的形式粘贴。会提示输入密码（在终端中输入两次；通过管道时读取一行）；密码须为 8 个字符至 71 字节"
+zh-TW = "將網頁登入密碼輸出為用設定的 [master] 加密的 bcrypt 雜湊，以 [server].site_passwd_hash = \"…\" 的形式貼上。會提示輸入密碼（在終端機中輸入兩次；透過管道時讀取一行）；密碼須為 8 個字元至 71 位元組"
+
+["cli.password.hash.config.help"]
+en = "The config whose [master] to hash under; nothing in it is changed (default: the installed global config)"
+zh-CN = "用其 [master] 生成哈希的配置；不会修改其中任何内容（默认：已安装的全局配置）"
+zh-TW = "用其 [master] 產生雜湊的設定；不會修改其中任何內容（預設：已安裝的全域設定）"

@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { AppVersion } from "./AppVersion.tsx";
 import { gatewayFetch } from "./gateway.ts";
+import { t } from "./i18n/index.ts";
+import { refusalText } from "./pinRefusal.ts";
 
 // The TUI shows and copies the PIN as 123-456. The field keeps what was typed,
 // a dash or spaces included, and only the entry it sends drops them: rewriting
@@ -49,14 +51,14 @@ export default function PinLogin({
           (res) =>
             res.json() as Promise<{
               authenticated?: boolean;
-              problem?: string | null;
+              problem?: unknown;
             }>,
         )
         .then((status) => {
           if (status.authenticated) {
             setLoggedIn(true);
           } else {
-            setError(status.problem ?? null);
+            setError(refusalText(status.problem));
           }
         })
         .catch(() => {});
@@ -90,13 +92,20 @@ export default function PinLogin({
         globalThis.location.reload();
         return;
       }
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      setError(body.error ?? `Login failed (${res.status})`);
+      // A refusal the page words; else the control plane's own reason for a
+      // request it could not take (its origin, method or body), as it says it.
+      const body = (await res.json().catch(() => ({}))) as {
+        refusal?: unknown;
+        error?: string;
+      };
+      setError(
+        refusalText(body.refusal) ??
+          body.error ??
+          t("login.failed", { status: res.status }),
+      );
       setPin("");
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not reach the server",
-      );
+      setError(cause instanceof Error ? cause.message : t("login.unreachable"));
     } finally {
       setSubmitting(false);
     }
@@ -108,23 +117,20 @@ export default function PinLogin({
         <h1>{branding}</h1>
         {loggedIn ? (
           <>
-            <p className="login-hint pin-hint">
-              This browser is already logged in.
-            </p>
-            <button type="submit">Continue</button>
+            <p className="login-hint pin-hint">{t("pin.loggedIn")}</p>
+            <button type="submit">{t("pin.continue")}</button>
           </>
         ) : (
           <>
             <p id="login-pin-hint" className="login-hint pin-hint">
-              Enter the 6-digit PIN shown in the access panel of the zDesk TUI,
-              as 123-456 or 123456.
+              {t("pin.hint")}
             </p>
             {error && (
               <p className="login-error" role="alert">
                 {error}
               </p>
             )}
-            <label htmlFor="login-pin">PIN</label>
+            <label htmlFor="login-pin">{t("pin.label")}</label>
             <input
               id="login-pin"
               className="pin-input"
@@ -143,7 +149,7 @@ export default function PinLogin({
               disabled={submitting}
             />
             <button type="submit" disabled={submitting || !complete}>
-              {submitting ? "Logging in…" : "Log in"}
+              {submitting ? t("login.submitting") : t("login.submit")}
             </button>
           </>
         )}

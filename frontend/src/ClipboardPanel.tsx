@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDockedHeight, useIsDesktop } from "./dockedPanel.ts";
+import { language, t } from "./i18n/index.ts";
 import { MAX_CLIPBOARD_BYTES, type RemoteClipboard } from "./protocol.ts";
 
 // Deliberately follows tmp/zdesk-old's clipboard state machine: the remote
@@ -77,22 +78,22 @@ export function ClipboardPanel({
     }
     const changedAt =
       remoteClipboard.changedAtMs === null
-        ? "UNKNOWN"
-        : new Date(remoteClipboard.changedAtMs).toLocaleString(undefined, {
+        ? t("clipboard.meta.unknown")
+        : new Date(remoteClipboard.changedAtMs).toLocaleString(language(), {
             dateStyle: "short",
             timeStyle: "medium",
           });
     if (remoteClipboard.oversizedBytes !== null) {
       return [
-        `LEN ${remoteClipboard.oversizedBytes}B`,
-        `LIMIT ${MAX_CLIPBOARD_BYTES}B`,
-        `AT ${changedAt}`,
+        t("clipboard.meta.length", { bytes: remoteClipboard.oversizedBytes }),
+        t("clipboard.meta.limit", { bytes: MAX_CLIPBOARD_BYTES }),
+        t("clipboard.meta.at", { at: changedAt }),
       ];
     }
     return [
       `CRC32 ${computeCrc32Hex(remoteBytes)}`,
-      `LEN ${remoteBytes.byteLength}B`,
-      `AT ${changedAt}`,
+      t("clipboard.meta.length", { bytes: remoteBytes.byteLength }),
+      t("clipboard.meta.at", { at: changedAt }),
     ];
   }, [remoteClipboard, remoteBytes]);
 
@@ -131,8 +132,8 @@ export function ClipboardPanel({
   // remote copied nothing.
   const emptyCopyNotice =
     oversizedBytes === null
-      ? "Nothing to copy"
-      : "Remote clipboard too large to transfer";
+      ? t("clipboard.nothingToCopy")
+      : t("clipboard.tooLargeNotice");
 
   const selectClipboardText = useCallback((target: HTMLTextAreaElement) => {
     target.focus();
@@ -148,16 +149,14 @@ export function ClipboardPanel({
     // The remote takes ownership of whatever arrives, so an empty send would
     // wipe its clipboard rather than leave it alone.
     if (clipboardInput.length === 0) {
-      setNotice("Reveal or enter clipboard text first");
+      setNotice(t("clipboard.enterFirst"));
       return;
     }
     onSend(clipboardInput);
     // Neither is an acknowledgement — no engine gets one — but only the second
     // has a reason to doubt.
     setNotice(
-      unconfirmed
-        ? "Sent, but this server may ignore it"
-        : "Clipboard sent to remote",
+      unconfirmed ? t("clipboard.sentUnconfirmed") : t("clipboard.sent"),
     );
   }, [clipboardInput, isRemoteMetadataMode, onSend, unconfirmed]);
 
@@ -179,9 +178,9 @@ export function ClipboardPanel({
     // be a second implementation of Copy, kept alive for a case that no longer exists.
     try {
       await navigator.clipboard.writeText(text);
-      setNotice("Clipboard copied");
+      setNotice(t("clipboard.copied"));
     } catch {
-      setNotice("This browser refused the copy");
+      setNotice(t("clipboard.copyRefused"));
     }
   }, [clipboardInput, emptyCopyNotice, isRemoteMetadataMode, remoteClipboard]);
 
@@ -191,11 +190,11 @@ export function ClipboardPanel({
   return (
     <div className="panel" ref={panelRef}>
       <div className="panel-header">
-        <span className="panel-title">Clipboard</span>
+        <span className="panel-title">{t("menu.clipboard")}</span>
         <button
           type="button"
           className="panel-close"
-          aria-label="Close clipboard"
+          aria-label={t("clipboard.close")}
           onClick={onClose}
         >
           ✕
@@ -212,7 +211,7 @@ export function ClipboardPanel({
             type="button"
             className="cb-metadata-card"
             onClick={startManualInput}
-            aria-label="Remote clipboard too large; switch to typing"
+            aria-label={t("clipboard.tooLargeLabel")}
           >
             {metadataLines.map((line) => (
               <span key={line} className="cb-metadata-primary">
@@ -220,7 +219,7 @@ export function ClipboardPanel({
               </span>
             ))}
             <span className="cb-metadata-secondary">
-              Too large to transfer. Copy less on the remote, or click to type
+              {t("clipboard.tooLarge")}
             </span>
           </button>
         ) : isRemoteMetadataMode ? (
@@ -228,7 +227,7 @@ export function ClipboardPanel({
             type="button"
             className="cb-metadata-card"
             onClick={revealRemoteClipboard}
-            aria-label="Reveal remote clipboard content"
+            aria-label={t("clipboard.revealLabel")}
           >
             {metadataLines.map((line) => (
               <span key={line} className="cb-metadata-primary">
@@ -236,7 +235,7 @@ export function ClipboardPanel({
               </span>
             ))}
             <span className="cb-metadata-secondary">
-              Click anywhere to reveal
+              {t("clipboard.reveal")}
             </span>
           </button>
         ) : (
@@ -251,7 +250,7 @@ export function ClipboardPanel({
             onFocus={(event) => selectClipboardText(event.currentTarget)}
             onClick={(event) => selectClipboardText(event.currentTarget)}
             rows={6}
-            aria-label="Clipboard text"
+            aria-label={t("clipboard.text")}
             spellCheck={false}
           />
         )}
@@ -267,27 +266,33 @@ export function ClipboardPanel({
           }
           title={
             overCap
-              ? `Too long: ${inputBytes} bytes, the limit is ${MAX_CLIPBOARD_BYTES}`
+              ? t("clipboard.tooLong", {
+                  bytes: inputBytes,
+                  limit: MAX_CLIPBOARD_BYTES,
+                })
               : undefined
           }
         >
-          Send
+          {t("clipboard.send")}
         </button>
         <button type="button" className="cb-btn" onClick={handleCopy}>
-          Copy
+          {t("clipboard.copy")}
         </button>
       </div>
 
       {unconfirmed && (
         <p className="cb-unconfirmed" role="note">
-          This server has not announced a clipboard. Text may not transfer.
+          {t("clipboard.unconfirmed")}
         </p>
       )}
 
       <div className="cb-status">
         {!isRemoteMetadataMode && (
           <span className={overCap ? "cb-count cb-count-over" : "cb-count"}>
-            {inputBytes} / {MAX_CLIPBOARD_BYTES} bytes
+            {t("clipboard.count", {
+              bytes: inputBytes,
+              limit: MAX_CLIPBOARD_BYTES,
+            })}
           </span>
         )}
         <output className="cb-notice" aria-live="polite">

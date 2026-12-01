@@ -5,6 +5,7 @@ import { connectionShortLabel } from "./connectionLabel.ts";
 import { decodesFlac } from "./flacSound.ts";
 import { gatewayFetch } from "./gateway.ts";
 import { versionMismatch } from "./gatewayVersion.ts";
+import { t } from "./i18n/index.ts";
 import { decodesAudio } from "./preflight.ts";
 import { composesRdpGraphics } from "./rdpGraphics.ts";
 import { decodesRdpH264 } from "./rdpH264.ts";
@@ -124,7 +125,7 @@ export default function TargetPicker({
       })
       .catch(() => {
         if (!cancelled) {
-          setLoadError("Could not load targets");
+          setLoadError(t("picker.loadFailed"));
         }
       });
     return () => {
@@ -138,7 +139,7 @@ export default function TargetPicker({
         <div className="picker-panel throughput-panel">
           <span className="picker-brand">{branding}</span>
           <ThroughputPanel
-            closeLabel="Back to targets"
+            closeLabel={t("picker.backToTargets")}
             onClose={() => showScreen(openTarget, false)}
             onUnauthorized={onUnauthorized}
           />
@@ -168,7 +169,7 @@ export default function TargetPicker({
     <div className="picker-screen">
       <div className="picker-panel">
         <span className="picker-brand">{branding}</span>
-        <h1>Pick a target</h1>
+        <h1>{t("picker.heading")}</h1>
         {connectError && (
           <p className="picker-error" role="alert">
             {connectError}
@@ -183,43 +184,50 @@ export default function TargetPicker({
               className="picker-start"
               onClick={() => location.reload()}
             >
-              Reload
+              {t("common.reload")}
             </button>
           </>
         )}
         {targets === null && !loadError && !stale && (
-          <p className="picker-hint">Loading targets…</p>
+          <p className="picker-hint">{t("picker.loading")}</p>
         )}
         {targets?.length === 0 && (
-          <p className="picker-hint">No targets are configured.</p>
+          <p className="picker-hint">{t("picker.none")}</p>
         )}
         <ul className="picker-list">
-          {targets?.map((t) => {
-            const connecting = pendingTarget === t.name;
-            const open = openTarget === t.name;
-            const options = targetOptions(t, remembered[t.name], abilities);
-            const optionsId = `picker-options-${t.name}`;
+          {targets?.map((target) => {
+            const connecting = pendingTarget === target.name;
+            const open = openTarget === target.name;
+            const options = targetOptions(
+              target,
+              remembered[target.name],
+              abilities,
+            );
+            const optionsId = `picker-options-${target.name}`;
             return (
-              <li key={t.name}>
+              <li key={target.name}>
                 <button
                   type="button"
                   className="picker-target"
                   aria-expanded={open}
                   aria-controls={optionsId}
-                  onClick={() => showScreen(open ? null : t.name, false)}
+                  onClick={() => showScreen(open ? null : target.name, false)}
                   disabled={pendingTarget !== null}
                 >
                   <span className="picker-chevron" aria-hidden="true">
                     {open ? "∨" : "›"}
                   </span>
                   <span className="picker-target-text">
-                    <span className="picker-target-name">{t.name}</span>
+                    <span className="picker-target-name">{target.name}</span>
                     <span className="picker-target-meta">
                       {connecting
-                        ? "Connecting…"
+                        ? t("common.connecting")
                         : [
-                            connectionShortLabel(t.protocol, t.subtype),
-                            `${t.host}:${t.port}`,
+                            connectionShortLabel(
+                              target.protocol,
+                              target.subtype,
+                            ),
+                            `${target.host}:${target.port}`,
                           ].join(" · ")}
                     </span>
                   </span>
@@ -230,17 +238,22 @@ export default function TargetPicker({
                         target offers two here, and stated where it has one. */}
                     {options.sizes.length > 1 ? (
                       <fieldset className="picker-choice">
-                        <legend>Size</legend>
+                        <legend>{t("picker.size")}</legend>
                         {options.sizes.map((size) => (
                           <PickerOption
                             key={size.value}
                             type="radio"
-                            name={`picker-size-${t.name}`}
+                            name={`picker-size-${target.name}`}
                             checked={options.choices.size === size.value}
                             locked={pendingTarget !== null}
                             onChange={() =>
                               setRemembered((was) =>
-                                rememberChoice(was, t.name, "size", size.value),
+                                rememberChoice(
+                                  was,
+                                  target.name,
+                                  "size",
+                                  size.value,
+                                ),
                               )
                             }
                             label={size.label}
@@ -250,7 +263,7 @@ export default function TargetPicker({
                       </fieldset>
                     ) : (
                       <StatedChoice
-                        heading="Size"
+                        heading={t("picker.size")}
                         label={options.sizes[0].label}
                         note={options.sizes[0].note}
                       />
@@ -258,13 +271,13 @@ export default function TargetPicker({
                     {/* The remote's sound, where the target offers it. */}
                     {options.soundRow && (
                       <SoundChoice
-                        target={t.name}
+                        target={target.name}
                         row={options.soundRow}
                         chosen={options.choices.audio}
                         locked={pendingTarget !== null}
                         choose={(audio) =>
                           setRemembered((was) =>
-                            rememberChoice(was, t.name, "audio", audio),
+                            rememberChoice(was, target.name, "audio", audio),
                           )
                         }
                       />
@@ -277,7 +290,7 @@ export default function TargetPicker({
                       locked={pendingTarget !== null}
                       choose={(device, offered) =>
                         setRemembered((was) =>
-                          rememberChoice(was, t.name, device, offered),
+                          rememberChoice(was, target.name, device, offered),
                         )
                       }
                     />
@@ -285,7 +298,7 @@ export default function TargetPicker({
                         target whose host is told. */}
                     {options.placements && (
                       <fieldset className="picker-choice">
-                        <legend>Second display</legend>
+                        <legend>{t("picker.secondDisplay")}</legend>
                         <div className="picker-placements">
                           {options.placements.map((placement) => (
                             <label
@@ -294,7 +307,7 @@ export default function TargetPicker({
                             >
                               <input
                                 type="radio"
-                                name={`picker-placement-${t.name}`}
+                                name={`picker-placement-${target.name}`}
                                 checked={
                                   options.choices.placement === placement.value
                                 }
@@ -303,7 +316,7 @@ export default function TargetPicker({
                                   setRemembered((was) =>
                                     rememberChoice(
                                       was,
-                                      t.name,
+                                      target.name,
                                       "placement",
                                       placement.value,
                                     ),
@@ -320,7 +333,7 @@ export default function TargetPicker({
                         offered. */}
                     {options.passed && (
                       <StatedChoice
-                        heading="Passthrough"
+                        heading={t("picker.passthrough")}
                         label={options.passed.label}
                         note={options.passed.note}
                       />
@@ -329,13 +342,18 @@ export default function TargetPicker({
                         with one. */}
                     {options.pipelines && (
                       <PipelineChoice
-                        target={t.name}
+                        target={target.name}
                         options={options.pipelines}
                         chosen={options.choices.pipeline}
                         locked={pendingTarget !== null}
                         choose={(pipeline) =>
                           setRemembered((was) =>
-                            rememberChoice(was, t.name, "pipeline", pipeline),
+                            rememberChoice(
+                              was,
+                              target.name,
+                              "pipeline",
+                              pipeline,
+                            ),
                           )
                         }
                       />
@@ -343,20 +361,25 @@ export default function TargetPicker({
                     {/* How a Standard Mac's screens are shown: Screen
                         Sharing Standard's alone. */}
                     <ViewChoice
-                      target={t.name}
+                      target={target.name}
                       views={options.views}
                       chosen={options.choices.standardView}
                       locked={pendingTarget !== null}
                       choose={(view) =>
                         setRemembered((was) =>
-                          rememberChoice(was, t.name, "standardView", view),
+                          rememberChoice(
+                            was,
+                            target.name,
+                            "standardView",
+                            view,
+                          ),
                         )
                       }
                     />
                     {/* How the target's picture reaches this browser, where
                         it has one to choose: a Mac's or a wlshare desktop's. */}
                     <PictureChoice
-                      target={t.name}
+                      target={target.name}
                       pictures={options.pictures}
                       kinds={options.pictureKinds}
                       chosen={options.choices.passthrough}
@@ -365,7 +388,7 @@ export default function TargetPicker({
                         setRemembered((was) =>
                           rememberChoice(
                             was,
-                            t.name,
+                            target.name,
                             "passthrough",
                             passthrough,
                           ),
@@ -379,13 +402,13 @@ export default function TargetPicker({
                       type="button"
                       className="picker-start"
                       onClick={() =>
-                        connect(t.name, options.choices, options.sound)
+                        connect(target.name, options.choices, options.sound)
                       }
                       disabled={
                         pendingTarget !== null || options.blocked !== null
                       }
                     >
-                      {connecting ? "Connecting…" : "Start"}
+                      {connecting ? t("common.connecting") : t("picker.start")}
                     </button>
                   </div>
                 )}
@@ -400,7 +423,7 @@ export default function TargetPicker({
             onClick={() => showScreen(openTarget, true)}
             disabled={pendingTarget !== null}
           >
-            Throughput
+            {t("throughput.title")}
           </button>
         )}
         <button
@@ -409,7 +432,7 @@ export default function TargetPicker({
           onClick={onLogout}
           disabled={pendingTarget !== null}
         >
-          Log out
+          {t("menu.logout")}
         </button>
         <AppVersion className="app-version" />
       </div>
@@ -437,7 +460,7 @@ function ViewChoice({
   }
   return (
     <fieldset className="picker-choice">
-      <legend>Displays</legend>
+      <legend>{t("picker.displays")}</legend>
       {views.map((view) => (
         <PickerOption
           key={view.value}
@@ -493,14 +516,14 @@ function PictureChoice({
   if (!kinds) {
     return (
       <fieldset className="picker-choice">
-        <legend>Picture</legend>
+        <legend>{t("picker.picture")}</legend>
         {pictures.map((picture) => radio(picture, `picker-picture-${target}`))}
       </fieldset>
     );
   }
   return (
     <fieldset className="picker-choice">
-      <legend>Picture</legend>
+      <legend>{t("picker.picture")}</legend>
       {kinds.map((kind) => {
         const current = kind.pictures.some(
           (picture) => picture.value === chosen,
@@ -572,7 +595,7 @@ function SoundChoice({
         <div
           className="picker-suboptions"
           role="radiogroup"
-          aria-label="Sound format"
+          aria-label={t("picker.soundFormat")}
         >
           {row.formats.map((format) => (
             <PickerOption
@@ -643,7 +666,7 @@ function PipelineChoice({
 }) {
   return (
     <fieldset className="picker-choice">
-      <legend>Graphics</legend>
+      <legend>{t("picker.graphics")}</legend>
       {options.map((option) => (
         <PickerOption
           key={option.value}
@@ -775,7 +798,7 @@ function InfoTip({
       <button
         type="button"
         className="picker-info-button"
-        aria-label={`About ${about}`}
+        aria-label={t("picker.about", { option: about })}
         aria-expanded={open}
         aria-controls={id}
         data-dismissed={dismissed || undefined}

@@ -18,6 +18,7 @@ use crate::audio::PcmFormat;
 #[cfg(feature = "tui")]
 use crate::auth::WorkerToken;
 use crate::auth::{GatewayAuth, SiteLogin};
+use crate::language::Language;
 use crate::protocol::HostDisplay;
 use crate::throughput::MeterConfig;
 use crate::vault::{Key, MasterPassword, MasterSection};
@@ -1722,6 +1723,10 @@ pub struct ServerSection {
     /// A `[server]` key because only a served gateway reads it: a local instance has
     /// no `[server]` block, and its control plane takes the keychain's instead.
     pub master_password_file: Option<PathBuf>,
+    /// The language of the browser page: `en` (the default), `zh-CN` or `zh-TW`.
+    /// A `[server]` key because a local instance takes its control plane's, as it
+    /// takes the keychain's master password: its config has no `[server]`.
+    pub language: Option<Language>,
     // No `branding` here: it is the top-level `[branding]` table now (see
     // `ConfigFile::branding`), because a worker's config has no `[server]`
     // block to hold it and one value with two spellings is one of them going
@@ -2100,6 +2105,9 @@ pub struct AppConfig {
     /// `[server].base_path` as [`parse_base_path`] reads it: `/zdesk`, or empty for a
     /// gateway at the root of its origin, which a managed instance always is.
     pub base_path: String,
+    /// The browser page's language: `[server].language` for a served gateway, the
+    /// TUI's for a managed worker.
+    pub language: Language,
 }
 
 impl ConfigFile {
@@ -2616,6 +2624,7 @@ impl ConfigFile {
         endpoint: ListenAddr,
         state_dir: &Path,
         data_dir: &Path,
+        language: Language,
     ) -> anyhow::Result<AppConfig> {
         let branding = Self::resolve_branding(self.branding.as_ref())?;
         Ok(AppConfig {
@@ -2629,6 +2638,7 @@ impl ConfigFile {
             hevc_wasm: Self::resolve_hevc_wasm(self.hevc_wasm, data_dir),
             // The control plane gives each instance an origin of its own.
             base_path: String::new(),
+            language,
         })
     }
 
@@ -2755,6 +2765,7 @@ impl ConfigFile {
             meter: Self::resolve_meter(self.meter, state_dir),
             hevc_wasm: Self::resolve_hevc_wasm(self.hevc_wasm, data_dir),
             base_path,
+            language: server.language.unwrap_or_default(),
         })
     }
 }
@@ -3359,6 +3370,21 @@ mod tests {
             assert!(
                 format!("{err:#}").contains("[server].listen"),
                 "{bad:?} was refused without naming the key: {err:#}"
+            );
+        }
+    }
+
+    /// The page is English unless `[server].language` names one of the others, and
+    /// a language it does not have is refused, not shown in English.
+    #[test]
+    fn the_page_language_is_a_server_key() {
+        assert_eq!(resolved("").language, Language::En);
+        assert_eq!(resolved(r#"language = "zh-TW""#).language, Language::ZhTw);
+        assert_eq!(resolved(r#"language = "zh-CN""#).language, Language::ZhCn);
+        for bad in ["zh", "fr", "zh_CN"] {
+            assert!(
+                ConfigFile::parse_fixture(&with_server(&format!("language = {bad:?}"))).is_err(),
+                "{bad}"
             );
         }
     }

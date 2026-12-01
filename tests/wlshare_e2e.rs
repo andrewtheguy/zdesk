@@ -87,6 +87,7 @@ async fn spawn_app(vnc_port: u16) -> SocketAddr {
         meter: None,
         hevc_wasm: None,
         base_path: String::new(),
+        language: Default::default(),
         targets: vec![wlshare, plain],
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -288,12 +289,7 @@ impl View {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|d| {
-                        (
-                            d["id"].as_u64().unwrap(),
-                            d["label"].as_str().unwrap().to_owned(),
-                        )
-                    })
+                    .map(|d| (d["id"].as_u64().unwrap(), english_label(&d["label"])))
                     .collect();
                 self.displays = Some((msg["active"].as_u64().unwrap(), entries));
             }
@@ -1702,4 +1698,15 @@ async fn wlshare_lends_the_desktop_the_browsers_camera() {
     camera.close(None).await.unwrap();
     until_node(&container, "wlshare-camera-", false).await;
     session.abort();
+}
+
+/// A display's label as the English page says it, from the kind the gateway sends.
+fn english_label(label: &serde_json::Value) -> String {
+    match label["kind"].as_str() {
+        Some("output") => label["name"].as_str().unwrap().to_owned(),
+        Some("all") => "All Displays".to_owned(),
+        Some("number") => format!("Display {}", label["number"]),
+        Some("virtual") => "Virtual display".to_owned(),
+        _ => panic!("not a display label: {label}"),
+    }
 }

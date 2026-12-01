@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { gatewayConfig } from "./gatewayConfig.ts";
+import { t } from "./i18n/index.ts";
 import {
   appendLive,
   clockNow,
@@ -25,9 +26,9 @@ import {
   rateScale,
   recordedSeries,
   seedLive,
+  socketLabel,
   spanLabel,
   THROUGHPUT_PRESETS,
-  THROUGHPUT_SOCKET_LABEL,
   THROUGHPUT_SOCKETS,
   THROUGHPUT_UNITS,
   type ThroughputLive,
@@ -44,6 +45,7 @@ import {
   throughputRangeLabel,
   throughputTargets,
   timeLabel,
+  unitLabel,
 } from "./throughput.ts";
 import {
   type ChartInk,
@@ -155,8 +157,11 @@ function RateTile({
         {unit && <small>{unit}</small>}
       </span>
       <span className="throughput-tile-sub">
-        avg {formatRate(series.mean)}, peak {formatRate(series.busiest)},{" "}
-        {rangeLabel}
+        {t("throughput.tileSub", {
+          mean: formatRate(series.mean),
+          peak: formatRate(series.busiest),
+          range: rangeLabel,
+        })}
       </span>
     </div>
   );
@@ -172,7 +177,9 @@ function pointName(
   relative: boolean,
 ): string {
   if (stepSecs === 1 && relative) {
-    return ago === 0 ? "now" : `${ago} s ago`;
+    return ago === 0
+      ? t("throughput.now")
+      : t("throughput.secondsAgo", { secs: ago });
   }
   return end === null
     ? ""
@@ -266,8 +273,12 @@ function RateChart({
       <div className="throughput-chart-head">
         <strong>{name}</strong>
         <span>
-          {stepSecs > 1 && end !== null && `${spanLabel(stepSecs)} averages · `}
-          scale: 0 – {formatRate(top)}
+          {stepSecs > 1 && end !== null
+            ? t("throughput.scaleAveraged", {
+                step: spanLabel(stepSecs),
+                top: formatRate(top),
+              })
+            : t("throughput.scale", { top: formatRate(top) })}
         </span>
       </div>
       <div
@@ -276,7 +287,12 @@ function RateChart({
           small ? "throughput-chart throughput-chart-small" : "throughput-chart"
         }
         role="img"
-        aria-label={`${name}, ${rangeLabel}, average ${formatRate(mean)}, peak ${formatRate(series.busiest)}`}
+        aria-label={t("throughput.chartLabel", {
+          name,
+          range: rangeLabel,
+          mean: formatRate(mean),
+          peak: formatRate(series.busiest),
+        })}
         onPointerMove={(e) => {
           const left = e.currentTarget.getBoundingClientRect().left;
           setPointed(
@@ -298,7 +314,9 @@ function RateChart({
             }}
           >
             {pointedAt} ·{" "}
-            {pointedValue === null ? "not read" : formatRate(pointedValue)}
+            {pointedValue === null
+              ? t("throughput.notRead")
+              : formatRate(pointedValue)}
           </div>
         )}
       </div>
@@ -327,17 +345,17 @@ function Meter({
   relative: boolean;
 }) {
   return (
-    <section className="throughput-meter" aria-label="Rate right now">
+    <section className="throughput-meter" aria-label={t("throughput.rateNow")}>
       <div className="throughput-tiles">
         <RateTile
-          name="To browser"
+          name={t("throughput.toBrowser")}
           direction="sent"
           now={rates === null ? null : rates.sent}
           series={series.sent}
           rangeLabel={rangeLabel}
         />
         <RateTile
-          name="From browser"
+          name={t("throughput.fromBrowser")}
           direction="received"
           now={rates === null ? null : rates.received}
           series={series.received}
@@ -345,7 +363,7 @@ function Meter({
         />
       </div>
       <RateChart
-        name="To browser"
+        name={t("throughput.toBrowser")}
         series={series.sent}
         stepSecs={series.stepSecs}
         spanSecs={series.spanSecs}
@@ -356,7 +374,7 @@ function Meter({
         ink={SENT_INK}
       />
       <RateChart
-        name="From browser"
+        name={t("throughput.fromBrowser")}
         series={series.received}
         stepSecs={series.stepSecs}
         spanSecs={series.spanSecs}
@@ -436,14 +454,14 @@ function RangeControls({
         throughputRangeKey(typed) === throughputRangeKey(range)
       }
     >
-      Apply
+      {t("throughput.apply")}
     </button>
   );
 
   return (
     <>
       <select
-        aria-label="Time range"
+        aria-label={t("throughput.timeRange")}
         value={mode === "preset" ? throughputRangeKey(range) : mode}
         onChange={(e) => {
           if (e.target.value === "window") {
@@ -470,14 +488,14 @@ function RangeControls({
             {throughputRangeLabel(choice)}
           </option>
         ))}
-        <option value="span">Custom…</option>
-        <option value="window">Between…</option>
+        <option value="span">{t("throughput.custom")}</option>
+        <option value="window">{t("throughput.between")}</option>
       </select>
       {mode === "span" && (
         <form className="throughput-custom" onSubmit={apply}>
-          <span>Last</span>
+          <span>{t("throughput.last")}</span>
           <input
-            aria-label="Amount"
+            aria-label={t("throughput.amount")}
             type="number"
             inputMode="numeric"
             min={1}
@@ -486,13 +504,13 @@ function RangeControls({
             onChange={(e) => setAmount(e.target.value)}
           />
           <select
-            aria-label="Unit"
+            aria-label={t("throughput.unit")}
             value={unit}
             onChange={(e) => setUnit(e.target.value as ThroughputUnit)}
           >
             {THROUGHPUT_UNITS.map((u) => (
               <option key={u} value={u}>
-                {u}
+                {unitLabel(u)}
               </option>
             ))}
           </select>
@@ -501,16 +519,16 @@ function RangeControls({
       )}
       {mode === "window" && (
         <form className="throughput-custom" onSubmit={apply}>
-          <span>From</span>
+          <span>{t("throughput.from")}</span>
           <input
-            aria-label="Start"
+            aria-label={t("throughput.start")}
             type="datetime-local"
             value={times.from}
             onChange={(e) => setTimes({ ...times, from: e.target.value })}
           />
-          <span>to</span>
+          <span>{t("throughput.to")}</span>
           <input
-            aria-label="End"
+            aria-label={t("throughput.end")}
             type="datetime-local"
             value={times.to}
             onChange={(e) => setTimes({ ...times, to: e.target.value })}
@@ -567,7 +585,12 @@ function meterView(
     // A window stands at the times it names, the rest at how far back they reach.
     axis: isThroughputWindow(range)
       ? [timeLabel(range.from, true), timeLabel(series.end ?? range.to, true)]
-      : [series.spanSecs > 0 ? `${spanLabel(series.spanSecs)} ago` : "", "now"],
+      : [
+          series.spanSecs > 0
+            ? t("throughput.spanAgo", { span: spanLabel(series.spanSecs) })
+            : "",
+          t("throughput.now"),
+        ],
   };
 }
 
@@ -735,18 +758,15 @@ export default function ThroughputPanel({
 
   return (
     <>
-      <h1>Throughput</h1>
-      <p className="picker-hint">
-        The rate between this browser and the gateway, per target and WebSocket,
-        in bits per second, sampled by the gateway once a second.
-      </p>
+      <h1>{t("throughput.title")}</h1>
+      <p className="picker-hint">{t("throughput.hint")}</p>
       <div className="throughput-controls">
         <select
-          aria-label="Target"
+          aria-label={t("throughput.target")}
           value={selected}
           onChange={(e) => setTargetFilter(e.target.value)}
         >
-          <option value="all">All targets</option>
+          <option value="all">{t("throughput.allTargets")}</option>
           {[...targets].map(([key, target]) => (
             <option key={key} value={key}>
               {targetLabel(target)}
@@ -754,16 +774,16 @@ export default function ThroughputPanel({
           ))}
         </select>
         <select
-          aria-label="Socket"
+          aria-label={t("throughput.socket")}
           value={socketFilter}
           onChange={(e) =>
             setSocketFilter(e.target.value as ThroughputSocket | "all")
           }
         >
-          <option value="all">All sockets</option>
+          <option value="all">{t("throughput.allSockets")}</option>
           {THROUGHPUT_SOCKETS.map((socket) => (
             <option key={socket} value={socket}>
-              {THROUGHPUT_SOCKET_LABEL[socket]}
+              {socketLabel(socket)}
             </option>
           ))}
         </select>
@@ -774,7 +794,7 @@ export default function ThroughputPanel({
           aria-pressed={paused}
           onClick={() => setPaused((p) => !p)}
         >
-          {paused ? "Resume" : "Pause"}
+          {paused ? t("throughput.resume") : t("throughput.pause")}
         </button>
       </div>
       {error && <p className="picker-error">{error}</p>}

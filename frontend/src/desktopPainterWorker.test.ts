@@ -113,6 +113,7 @@ function harness() {
       runs: { hevc: false },
       nativeHevc: true,
     },
+    language: "en",
   });
 
   return {

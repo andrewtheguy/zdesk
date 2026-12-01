@@ -5,6 +5,7 @@ import { gatewayConfig } from "./gatewayConfig.ts";
 import Instances from "./Instances.tsx";
 import Login from "./Login.tsx";
 import PinLogin from "./PinLogin.tsx";
+import { type PinRefusal, refusalText } from "./pinRefusal.ts";
 import RemoteDesktop from "./RemoteDesktop.tsx";
 import { MUTED_KEY, SESSION_KEY } from "./useRemoteDesktop.ts";
 
@@ -49,14 +50,14 @@ type AuthStatus = {
   /** "pin" where the TUI control plane answers; absent on a gateway. */
   login?: "pin";
   /** Why no PIN can log anyone in right now, if so. */
-  problem?: string | null;
+  problem?: PinRefusal | null;
 };
 
 function gateOf(status: AuthStatus): Gate {
   if (status.login === "pin") {
     return status.authenticated
       ? { kind: "instances" }
-      : { kind: "pin", problem: status.problem ?? null };
+      : { kind: "pin", problem: refusalText(status.problem) };
   }
   return status.authenticated ? { kind: "desktop" } : { kind: "password" };
 }

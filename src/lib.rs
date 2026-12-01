@@ -3,6 +3,10 @@
 //! The library exposes the pieces the binary wires together and that the
 //! integration tests exercise at the protocol level. See docs/architecture.md.
 
+// The string tables, locales/*.toml, for `t!` anywhere in the crate. See
+// [`language`].
+rust_i18n::i18n!("locales", fallback = "en");
+
 pub mod aac_eld;
 pub mod assets;
 pub mod audio;
@@ -20,6 +24,7 @@ pub mod hevc_wasm;
 #[cfg(feature = "tui")]
 pub mod keychain;
 pub mod keymap;
+pub mod language;
 pub mod mic;
 pub mod opus_stream;
 pub mod pcm48;

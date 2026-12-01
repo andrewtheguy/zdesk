@@ -36,6 +36,7 @@
 // time, so there is never a later frame to shake the FIFO loose. Hence the backstop below, which is what makes the promise
 // this file hands out a promise rather than a hope.
 
+import { type PlainKey, t } from "./i18n/index.ts";
 import type { VideoStrip } from "./protocol.ts";
 import {
   createSoftwareDecoder,
@@ -117,8 +118,8 @@ async function inColour(
 }
 
 /** What the browser's own decoder refused, which each module stands in for. */
-const REFUSED: Record<SoftwareModule, string> = {
-  hevc: "the Mac's HEVC",
+const REFUSED: Record<SoftwareModule, PlainKey> = {
+  hevc: "video.refused.hevc",
 };
 
 /** The desktop's decoder, rebuilt as the stream it decodes starts over. */
@@ -223,7 +224,7 @@ export function createDesktopVideo(
     if (!said) {
       said = true;
       handlers.onError(
-        `This browser's own decoder does not take ${REFUSED[module]}, and this page cannot run its own: that needs WebGL 2 and a cross-origin isolated page.`,
+        t("video.noOwnDecoder", { what: t(REFUSED[module]) }),
         false,
         format.decode,
       );
@@ -286,7 +287,7 @@ export function createDesktopVideo(
     } catch (e) {
       // A throw from here would escape into the paint loop and drop the batch.
       handlers.onError(
-        e instanceof Error ? e.message : "This browser cannot decode video.",
+        e instanceof Error ? e.message : t("video.noDecoder"),
         // A runtime with no decoder at all. No keyframe repairs that either.
         false,
         format.decode,
@@ -568,8 +569,8 @@ export function createVideoStream(
       // sent, where a platform name indicts the decoder they were fed to.
       handlers.onError(
         refused
-          ? `This browser cannot decode the video this target sends (${format.decode}).`
-          : `This browser's video decoder failed (${e.name}: ${e.message}).`,
+          ? t("video.refused", { decode: format.decode })
+          : t("video.decoderFailed", { why: `${e.name}: ${e.message}` }),
         !refused,
         format.decode,
       );
@@ -637,7 +638,7 @@ export function createVideoStream(
         shut();
         const name = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
         handlers.onError(
-          `This browser's video decoder refused a frame (${name}).`,
+          t("video.frameRefused", { why: name }),
           true,
           format.decode,
         );

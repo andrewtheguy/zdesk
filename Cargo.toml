@@ -23,7 +23,7 @@ exclude = ["frontend/wasm/egfx", "frontend/wasm/apple-adaptive"]
 
 [package]
 name = "zdesk"
-version = "0.0.534"
+version = "0.0.535"
 license = "MIT"
 edition = "2024"
 default-run = "zdesk"
@@ -44,6 +44,7 @@ tui = [
     "dep:crossterm",
     "dep:jiff",
     "dep:libc",
+    "dep:unicode-width",
     "dep:windows-sys",
     "dep:keyring-core",
     "dep:apple-native-keyring-store",
@@ -69,10 +70,12 @@ rust-embed = { version = "8", features = ["debug-embed", "interpolate-folder-pat
 # `ServiceExt::oneshot` in the router tests, which drive the router without a
 # socket.
 tower = { version = "0.5", features = ["util"] }
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4", features = ["derive", "env", "string"] }
 crossterm = { version = "0.29", features = ["event-stream"], optional = true }
 # The clock time the TUI's login PIN expires at, in the local time zone.
 jiff = { version = "0.2", optional = true }
+# The columns a TUI text takes: a Chinese character takes two.
+unicode-width = { version = "0.2", optional = true }
 anyhow = "1"
 thiserror = "2"
 log = "0.4"
@@ -253,6 +256,7 @@ toml_edit = "0.25"
 # behind `tui`: the Keychain on macOS, Credential Manager on Windows,
 # and the Secret Service on Linux, spoken over zbus so no build needs libdbus.
 keyring-core = { version = "1", optional = true }
+rust-i18n = "4"
 
 [build-dependencies]
 anyhow = "1"

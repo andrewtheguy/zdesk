@@ -1,15 +1,20 @@
-//! The command line, as clap derives it.
+//! The command line, as clap derives it, and its help in each [`Language`].
 //!
-//! Every doc comment below is also this binary's `--help` text, which is why TOML
-//! table syntax and `<prefix>` placeholders sit in them unquoted: backticks would be
-//! printed literally on somebody's terminal. rustdoc reads `[server]` as a link and
-//! `<prefix>` as an HTML tag and complains about both, so its two lints are off here
-//! rather than the help text being bent to suit a renderer nobody reads it in.
-#![allow(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
+//! The help text is not in doc comments here but in `locales/cli.toml`, keyed by
+//! where it is shown: `cli.<subcommand>….about` and `long_about` for a command,
+//! `cli.<subcommand>….<arg>.help` and `long_help` for an argument. [`command`]
+//! reads them into the derived command, with clap's own headings and the help and
+//! version flags, in the language `--lang` asked for. TOML table syntax and
+//! `<prefix>` placeholders sit in the help unquoted: backticks would be printed
+//! literally on somebody's terminal.
 
+use std::borrow::Cow;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{Command, CommandFactory, Parser, Subcommand};
+
+use crate::language::Language;
 
 /// The optional cargo features this binary was built with, for `--help` and the log
 /// of a starting gateway: the `tui` feature decides whether it accepts `tui`, and
@@ -31,44 +36,34 @@ pub fn features_line() -> String {
     }
 }
 
+/// The line atop every English help that tells a Chinese reader how to get theirs.
+/// The same in every language, so it is not in the tables.
+const CHINESE_HINT: &str = "中文说明：--lang zh-CN · 中文說明：--lang zh-TW";
+
 #[derive(Parser)]
-#[command(
-    name = "zdesk",
-    version,
-    about = "Single-user browser remote desktop gateway",
-    after_help = format!("Features: {}", features_line())
-)]
+#[command(name = "zdesk", version)]
 pub struct Cli {
+    // The language of the help, and of nothing else: the browser page and the
+    // TUI take theirs from their config.
+    #[arg(long, global = true, value_name = "LANG", default_value_t)]
+    pub lang: Language,
+
     #[command(subcommand)]
     pub command: Commands,
 }
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Start the web server. Every [[targets]] profile is served; the browser
-    /// picks one after login (there is no --target selector).
     Serve {
-        /// TOML config file (default: the installed global config; required
-        /// when running from a checkout)
         #[arg(short, long)]
         config: Option<PathBuf>,
 
-        /// Address to listen on — overrides [server].listen (default:
-        /// 127.0.0.1:52380). Either host:port, bracketing an IPv6 literal
-        /// ([::1]:52380), or unix:<path> for a socket a local reverse proxy
-        /// connects to. A browser needs the host:port form
         #[arg(short, long, env = "ZDESK_LISTEN")]
         listen: Option<String>,
     },
 
-    /// Run the local multi-instance control plane. The TUI supervises one gateway
-    /// process per instance and serves every instance through one loopback port at
-    /// <instance>.zdesk.localhost.
     #[cfg(feature = "tui")]
     Tui {
-        /// Loopback port shared by zdesk.localhost and every instance
-        /// subdomain (default: 52380, the same port `serve` listens on — they
-        /// are two ways to serve, never two servers)
         #[arg(
             long,
             env = "ZDESK_TUI_PORT",
@@ -77,14 +72,13 @@ pub enum Commands {
         )]
         port: u16,
 
-        /// Directory whose immediate subdirectories are zdesk instances
         #[arg(long)]
         instances_dir: Option<PathBuf>,
     },
 
     /// Start one managed worker on its private endpoint — <instance-dir>/gateway.sock,
     /// or a named pipe on Windows — printing the endpoint and launch token on stdout
-    /// for the TUI that started it.
+    /// for the TUI that started it. Hidden, so its help is not translated.
     ///
     /// Not for interactive use. It serves the one client it was started by, reads
     /// only <instance-dir>/zdesk.toml, and stops when its stdin closes — which
@@ -95,33 +89,21 @@ pub enum Commands {
         /// The managed instance directory. Nothing outside it is read.
         #[arg(long)]
         instance_dir: PathBuf,
+
+        /// The language of the worker's browser page: the TUI's own, since an
+        /// instance's config has no [server] to say one.
+        #[arg(long, default_value_t)]
+        language: Language,
     },
 
-    /// Check a config file and say what is wrong with it, without starting
-    /// anything. Reads stdin unless --config names a file.
-    ///
-    /// An instance manager can use this before saving so its editor accepts
-    /// exactly what the gateway accepts.
     CheckConfig {
-        /// The file to check (default: read the config from stdin)
         #[arg(short, long)]
         config: Option<PathBuf>,
-        /// Apply managed-instance rules instead of a served gateway's: no
-        /// [server] block, and no targets configured yet is not an error
         #[cfg(feature = "tui")]
         #[arg(long)]
         worker: bool,
     },
 
-    /// Hash the web login's password and encrypt the targets', printing what to
-    /// paste: the login's as [server].site_passwd_hash, and each target's under
-    /// [passwords], by the name its password_ref or vnc_password_ref gives.
-    ///
-    /// The master password is the config's [server].master_password_file when
-    /// it names one, else asked for here; `password master create` writes that
-    /// file. The TUI writes its instances' configs itself, from a target's
-    /// password ref row on its configure screen (e), under the keychain's
-    /// master password.
     Password {
         #[command(subcommand)]
         action: PasswordAction,
@@ -130,30 +112,15 @@ pub enum Commands {
 
 #[derive(Subcommand)]
 pub enum PasswordAction {
-    /// Make the master password, or print a [master] block under it, to paste
-    /// into a config before its [passwords]. A served gateway reads the master
-    /// password from the file its [server].master_password_file names
     Master {
         #[command(subcommand)]
         action: MasterAction,
     },
-    /// Print a target's password encrypted under the config's [master], to paste
-    /// under its [passwords] as NAME = "…", NAME being what a target's
-    /// password_ref or vnc_password_ref says. Prompts for it (twice on a
-    /// terminal; one line when piped)
     Encrypt {
-        /// The config whose [master] to encrypt under; nothing in it is changed
-        /// (default: the installed global config)
         #[arg(short, long)]
         config: Option<PathBuf>,
     },
-    /// Print the web login's password as a bcrypt hash encrypted under the
-    /// config's [master], to paste as [server].site_passwd_hash = "…". Prompts
-    /// for it (twice on a terminal; one line when piped); it must be 8 characters
-    /// to 71 bytes
     Hash {
-        /// The config whose [master] to hash under; nothing in it is changed
-        /// (default: the installed global config)
         #[arg(short, long)]
         config: Option<PathBuf>,
     },
@@ -161,42 +128,155 @@ pub enum PasswordAction {
 
 #[derive(Subcommand)]
 pub enum MasterAction {
-    /// Print a new [master] block under the master password already in the
-    /// config's [server].master_password_file, for another config made under
-    /// the same one
     Show {
-        /// A config whose [server].master_password_file holds the master
-        /// password; nothing in it is changed (default: the installed global
-        /// config)
         #[arg(short, long)]
         config: Option<PathBuf>,
     },
-    /// Ask for a new master password (twice on a terminal; one line when
-    /// piped), write it to the config's [server].master_password_file,
-    /// readable by this user alone, and print the [master] block under it. A
-    /// config naming no such file gets the block alone
     Create {
-        /// A config whose [server].master_password_file is to hold the master
-        /// password; nothing in the config is changed (default: the installed
-        /// global config, when there is one)
         #[arg(short, long)]
         config: Option<PathBuf>,
-        /// Replace a master password file that already exists. Every value
-        /// encrypted under the master password it held stops opening
         #[arg(long)]
         force: bool,
     },
 }
 
+/// The language `--lang` asks for, read ahead of clap: clap prints the help while
+/// it parses, so the help has to be in that language before it does. A value that
+/// names no language is left for clap to refuse.
+pub fn requested_language<I: IntoIterator<Item = OsString>>(args: I) -> Language {
+    let mut args = args.into_iter().skip(1);
+    while let Some(arg) = args.next() {
+        let Some(arg) = arg.to_str() else { continue };
+        if arg == "--" {
+            break;
+        }
+        let value = if arg == "--lang" {
+            args.next()
+        } else if let Some(value) = arg.strip_prefix("--lang=") {
+            Some(value.into())
+        } else {
+            continue;
+        };
+        return value
+            .and_then(|v| v.to_str().and_then(Language::from_id))
+            .unwrap_or_default();
+    }
+    Language::default()
+}
+
+/// The command line with its help in `language`.
+pub fn command(language: Language) -> Command {
+    let mut command = Cli::command();
+    // Built first, so clap's own help and version flags and its help subcommand
+    // are there to be translated too.
+    command.build();
+    localize(command, "cli", language)
+        .after_help(text(language, "cli.features").replace("%{features}", &features_line()))
+}
+
+/// The text of `key`, or the key itself where there is none, which a test catches.
+fn text(language: Language, key: &str) -> String {
+    optional(language, key).unwrap_or_else(|| key.to_owned())
+}
+
+fn optional(language: Language, key: &str) -> Option<String> {
+    crate::_rust_i18n_try_translate(language.id(), key).map(Cow::into_owned)
+}
+
+fn localize(command: Command, key: &str, language: Language) -> Command {
+    let long_about = optional(language, &format!("{key}.long_about"));
+    let long_helps: Vec<(String, String)> = command
+        .get_arguments()
+        .filter_map(|arg| {
+            let id = arg.get_id().as_str();
+            optional(language, &format!("{key}.{id}.long_help")).map(|long| (id.to_owned(), long))
+        })
+        .collect();
+    // Whether `-h` and `--help` differ here, which clap's own help flag says.
+    let long_help = long_about.is_some() || !long_helps.is_empty();
+
+    let mut command = command.about(text(language, &format!("{key}.about")));
+    if let Some(long) = long_about {
+        command = command.long_about(long);
+    }
+    if language == Language::En {
+        command = command.before_help(CHINESE_HINT);
+    } else {
+        // clap's own heading is English; the table's carries its own colon.
+        let usage = *command.get_styles().get_usage();
+        command = command.help_template(format!(
+            "{{before-help}}{{about-with-newline}}\n{usage}{}{usage:#}{{usage}}\n\n{{all-args}}{{after-help}}",
+            text(language, "cli.heading.usage")
+        ));
+    }
+
+    let options = text(language, "cli.heading.options");
+    let arguments = text(language, "cli.heading.arguments");
+    // In place: `mut_arg` would move the argument to the end, behind the lookup
+    // clap built for the command, and `-h` would print the version.
+    command = command.mut_args(|arg| {
+        if arg.is_hide_set() {
+            return arg;
+        }
+        let id = arg.get_id().as_str().to_owned();
+        let heading = if arg.is_positional() {
+            arguments.clone()
+        } else {
+            options.clone()
+        };
+        let arg = arg.help_heading(heading);
+        match id.as_str() {
+            "help" if long_help => arg
+                .help(text(language, "cli.flag.help_more"))
+                .long_help(text(language, "cli.flag.help_summary")),
+            "help" => arg.help(text(language, "cli.flag.help")),
+            "version" => arg.help(text(language, "cli.flag.version")),
+            // Its help names the three, in each language.
+            "lang" => arg
+                .help(text(language, "cli.lang.help"))
+                .hide_default_value(true)
+                .hide_possible_values(true),
+            id => {
+                let arg = arg.help(text(language, &format!("{key}.{id}.help")));
+                match long_helps.iter().find(|(with, _)| with == id) {
+                    Some((_, long)) => arg.long_help(long.clone()),
+                    None => arg,
+                }
+            }
+        }
+    });
+
+    if command.has_subcommands() {
+        command = command
+            .subcommand_help_heading(text(language, "cli.heading.commands"))
+            .mut_subcommands(|sub| {
+                if sub.is_hide_set() {
+                    sub
+                } else if sub.get_name() == "help" {
+                    // clap's own: its subtree is a copy of this one for
+                    // completions, and only its line in the list is shown.
+                    sub.about(text(language, "cli.help_command.about"))
+                } else {
+                    let name = sub.get_name().to_owned();
+                    localize(sub, &format!("{key}.{name}"), language)
+                }
+            });
+    }
+    command
+}
+
 #[cfg(test)]
 mod tests {
-    use clap::{CommandFactory, Parser};
+    use clap::Parser;
 
-    use super::{Cli, Commands, FEATURES, MasterAction, PasswordAction, features_line};
+    use super::{
+        Cli, Commands, FEATURES, Language, MasterAction, PasswordAction, command, features_line,
+        requested_language,
+    };
 
     #[test]
     fn help_names_the_features_and_version_does_not() {
-        let mut command = Cli::command();
+        let mut command = command(Language::En);
         let help = command.render_help().to_string();
         assert!(
             help.trim_end()
@@ -264,7 +344,7 @@ mod tests {
     #[test]
     fn serve_worker_takes_the_one_path_the_launcher_knows() {
         let cli = Cli::try_parse_from(["zdesk", "serve-worker", "--instance-dir", "/i"]).unwrap();
-        let Commands::ServeWorker { instance_dir } = cli.command else {
+        let Commands::ServeWorker { instance_dir, .. } = cli.command else {
             panic!("expected the serve-worker subcommand");
         };
         assert_eq!(instance_dir, std::path::Path::new("/i"));
@@ -410,5 +490,69 @@ mod tests {
             panic!("expected the check-config subcommand");
         };
         assert!(config.is_none());
+    }
+
+    /// `--lang` is found wherever it stands, either spelling, and only before a
+    /// `--`; anything that names no language leaves the help English for clap to
+    /// refuse the value.
+    #[test]
+    fn the_help_language_is_read_ahead_of_clap() {
+        let lang = |argv: &[&str]| requested_language(argv.iter().map(Into::into));
+        assert_eq!(lang(&["zdesk", "--help"]), Language::En);
+        assert_eq!(
+            lang(&["zdesk", "--lang", "zh-TW", "--help"]),
+            Language::ZhTw
+        );
+        assert_eq!(
+            lang(&["zdesk", "serve", "--help", "--lang=zh-CN"]),
+            Language::ZhCn
+        );
+        assert_eq!(lang(&["zdesk", "--lang", "fr", "--help"]), Language::En);
+        assert_eq!(lang(&["zdesk", "--lang"]), Language::En);
+        assert_eq!(lang(&["zdesk", "--", "--lang", "zh-CN"]), Language::En);
+        assert!(
+            command(Language::En)
+                .try_get_matches_from(["zdesk", "--lang", "fr", "serve"])
+                .is_err()
+        );
+        let matches = command(Language::En)
+            .try_get_matches_from(["zdesk", "serve", "--lang", "zh-TW"])
+            .unwrap();
+        let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches).unwrap();
+        assert_eq!(cli.lang, Language::ZhTw);
+    }
+
+    /// Every command's help, short and long, in every language, is all table text:
+    /// a key the tables lack would print as itself, `cli.…`.
+    #[test]
+    fn every_help_is_in_every_language() {
+        fn walk(command: &mut clap::Command, path: &mut Vec<String>, seen: &mut usize) {
+            if command.is_hide_set() || command.get_name() == "help" && !path.is_empty() {
+                return;
+            }
+            *seen += 1;
+            for help in [command.render_help(), command.render_long_help()] {
+                let help = help.to_string();
+                assert!(!help.contains("cli."), "{path:?}:\n{help}");
+                assert!(help.trim_end().len() > 20, "{path:?}:\n{help}");
+            }
+            for sub in command.get_subcommands_mut() {
+                path.push(sub.get_name().to_owned());
+                walk(sub, path, seen);
+                path.pop();
+            }
+        }
+        for language in Language::ALL {
+            let mut seen = 0;
+            walk(&mut command(language), &mut Vec::new(), &mut seen);
+            assert!(seen >= 8, "{language}: {seen} commands");
+        }
+        let english = command(Language::En).render_help().to_string();
+        assert!(english.contains(super::CHINESE_HINT), "{english}");
+        assert!(english.contains("Usage:"), "{english}");
+        let chinese = command(Language::ZhTw).render_help().to_string();
+        assert!(!chinese.contains(super::CHINESE_HINT), "{chinese}");
+        assert!(!chinese.contains("Usage:"), "{chinese}");
+        assert!(!chinese.contains("Options:"), "{chinese}");
     }
 }

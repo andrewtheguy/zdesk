@@ -9,6 +9,8 @@
 // The gateway states its version on `GET /api/targets` and `POST /api/session`
 // (src/server.rs, `state_version`).
 
+import { t } from "./i18n/index.ts";
+
 /** The header an answer states the gateway's version in. */
 export const VERSION_HEADER = "X-Zdesk-Version";
 
@@ -34,6 +36,6 @@ export function versionMismatch(
     return null;
   }
   return gateway === null
-    ? `This page is v${page} and the gateway did not state its version. Reload the page.`
-    : `This page is v${page} and the gateway is v${gateway}. Reload the page.`;
+    ? t("version.unstated", { page })
+    : t("version.mismatch", { page, gateway });
 }

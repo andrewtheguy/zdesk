@@ -1,0 +1,1313 @@
+# The TUI's own words: `zdesk tui`, its list, prompts, pages and status line,
+# read by src/worker/manager.rs and src/keychain.rs. The configure screens are
+# in configure.toml. Each Chinese text is translated from the English, never one
+# from the other. Key letters (e, n, P, K, J, E, L…) stay as they are typed.
+_version = 2
+
+# The language chooser. Its first showing has no language yet, so it shows
+# these in all three.
+
+["tui.language.question"]
+en = "Choose a language"
+zh-CN = "选择语言"
+zh-TW = "選擇語言"
+
+["tui.language.later"]
+en = "L changes it later"
+zh-CN = "之后可按 L 更改"
+zh-TW = "之後可按 L 變更"
+
+["tui.language.keep_english"]
+en = "English"
+zh-CN = "使用英语"
+zh-TW = "使用英文"
+
+["tui.language.next_start"]
+en = "The TUI and the pages it serves change at once; a running instance at its next start."
+zh-CN = "TUI 及其提供的页面会立即切换；正在运行的实例在下次启动时切换。"
+zh-TW = "TUI 及其提供的頁面會立即切換；正在執行的執行個體在下次啟動時切換。"
+
+["tui.language.switched"]
+en = "language: %{language}; running instances use it from their next start"
+zh-CN = "语言：%{language}；正在运行的实例从下次启动起使用它"
+zh-TW = "語言：%{language}；正在執行的執行個體從下次啟動起使用它"
+
+# The key bar's words.
+
+["tui.bar.select"]
+en = "select"
+zh-CN = "选择"
+zh-TW = "選擇"
+
+["tui.bar.choose"]
+en = "choose"
+zh-CN = "确定"
+zh-TW = "確定"
+
+["tui.bar.cancel"]
+en = "cancel"
+zh-CN = "取消"
+zh-TW = "取消"
+
+["tui.bar.scroll"]
+en = "scroll"
+zh-CN = "滚动"
+zh-TW = "捲動"
+
+["tui.bar.back"]
+en = "back"
+zh-CN = "返回"
+zh-TW = "返回"
+
+["tui.bar.more_below"]
+en = "more below"
+zh-CN = "下面还有"
+zh-TW = "下方還有"
+
+["tui.list_separator"]
+en = ", "
+zh-CN = "、"
+zh-TW = "、"
+
+# Opening, and the list.
+
+["tui.startup.keychain_problem"]
+en = "%{error}; an instance whose config names passwords cannot start until it answers"
+zh-CN = "%{error}；在它响应之前，配置中引用了密码的实例无法启动"
+zh-TW = "%{error}；在它回應之前，設定中參照了密碼的執行個體無法啟動"
+
+["tui.startup.settings_problem"]
+en = "%{error}; instances are listed by name until it is fixed (E edits it)"
+zh-CN = "%{error}；修好之前实例按名称排列（按 E 编辑）"
+zh-TW = "%{error}；修正之前執行個體依名稱排列（按 E 編輯）"
+
+["tui.startup.mock"]
+en = "%{variable}=mock: passwords set now open only until the TUI quits"
+zh-CN = "%{variable}=mock：现在设置的密码只在 TUI 退出前可以解开"
+zh-TW = "%{variable}=mock：現在設定的密碼只在 TUI 結束前可以解開"
+
+["tui.startup.listening"]
+en = "control plane listening on %{url}"
+zh-CN = "控制面正在 %{url} 上监听"
+zh-TW = "控制平面正在 %{url} 上監聽"
+
+["tui.list.directory"]
+en = "instances directory %{path}"
+zh-CN = "实例目录 %{path}"
+zh-TW = "執行個體目錄 %{path}"
+
+["tui.list.instance"]
+en = "instance"
+zh-CN = "实例"
+zh-TW = "執行個體"
+
+["tui.list.state"]
+en = "state"
+zh-CN = "状态"
+zh-TW = "狀態"
+
+["tui.list.url"]
+en = "URL"
+zh-CN = "网址"
+zh-TW = "網址"
+
+["tui.list.empty"]
+en = "  no instances — press n to create one"
+zh-CN = "  还没有实例——按 n 创建一个"
+zh-TW = "  還沒有執行個體——按 n 建立一個"
+
+["tui.refused_config"]
+en = "%{name}: its zdesk.toml is refused; e shows why"
+zh-CN = "%{name}：其 zdesk.toml 未通过检查；按 e 查看原因"
+zh-TW = "%{name}：其 zdesk.toml 未通過檢查；按 e 檢視原因"
+
+["tui.state.stopped"]
+en = "stopped"
+zh-CN = "已停止"
+zh-TW = "已停止"
+
+["tui.state.starting"]
+en = "starting"
+zh-CN = "启动中"
+zh-TW = "啟動中"
+
+["tui.state.running"]
+en = "running"
+zh-CN = "运行中"
+zh-TW = "執行中"
+
+["tui.state.exited"]
+en = "exited"
+zh-CN = "已退出"
+zh-TW = "已結束"
+
+["tui.state.failed"]
+en = "failed"
+zh-CN = "失败"
+zh-TW = "失敗"
+
+["tui.state.invalid"]
+en = "invalid"
+zh-CN = "无效"
+zh-TW = "無效"
+
+# The access panel.
+
+["tui.access.title"]
+en = "access PIN"
+zh-CN = "访问 PIN"
+zh-TW = "存取 PIN"
+
+["tui.access.hint"]
+en = "press P for a new PIN · c copies it"
+zh-CN = "按 P 生成新的 PIN · 按 c 复制"
+zh-TW = "按 P 產生新的 PIN · 按 c 複製"
+
+["tui.access.refused"]
+en = "no new browser can log in · logged-in ones stay in"
+zh-CN = "新的浏览器无法登录 · 已登录的保持登录"
+zh-TW = "新的瀏覽器無法登入 · 已登入的維持登入"
+
+["tui.access.dash"]
+en = " · enter it with or without the dash"
+zh-CN = " · 输入时带不带短横线均可"
+zh-TW = " · 輸入時帶不帶連字號皆可"
+
+["tui.access.expires"]
+en = "expires %{time} · %{minutes} min left"
+zh-CN = "%{time} 过期 · 还剩 %{minutes} 分钟"
+zh-TW = "%{time} 到期 · 還剩 %{minutes} 分鐘"
+
+["tui.access.used"]
+en = "PIN used: a browser logged in at %{time}"
+zh-CN = "PIN 已使用：一个浏览器于 %{time} 登录"
+zh-TW = "PIN 已使用：一個瀏覽器於 %{time} 登入"
+
+["tui.access.expired"]
+en = "PIN expired"
+zh-CN = "PIN 已过期"
+zh-TW = "PIN 已到期"
+
+["tui.access.withdrawn"]
+en = "PIN withdrawn after %{count} wrong entries"
+zh-CN = "输错 %{count} 次后 PIN 已作废"
+zh-TW = "輸錯 %{count} 次後 PIN 已作廢"
+
+["tui.pin.new"]
+en = "new PIN"
+zh-CN = "已生成新的 PIN"
+zh-TW = "已產生新的 PIN"
+
+["tui.pin.new_expires"]
+en = "new PIN; it expires at %{time}"
+zh-CN = "已生成新的 PIN；将于 %{time} 过期"
+zh-TW = "已產生新的 PIN；將於 %{time} 到期"
+
+["tui.pin.copied"]
+en = "PIN sent to the clipboard; if a paste does not give it, select the PIN instead"
+zh-CN = "PIN 已发送到剪贴板；如果粘贴不出来，请直接选中 PIN"
+zh-TW = "PIN 已傳送到剪貼簿；如果貼上沒有出現，請直接選取 PIN"
+
+["tui.pin.cannot_copy"]
+en = "cannot copy the PIN: %{error}"
+zh-CN = "无法复制 PIN：%{error}"
+zh-TW = "無法複製 PIN：%{error}"
+
+["tui.pin.none_open"]
+en = "no PIN is open; press P for a new one"
+zh-CN = "没有可用的 PIN；按 P 生成新的"
+zh-TW = "沒有可用的 PIN；按 P 產生新的"
+
+# The keys page and the key bar under the list: each binding's word and its
+# sentence.
+
+["tui.keys.title"]
+en = "keys"
+zh-CN = "按键"
+zh-TW = "按鍵"
+
+["tui.group.selected"]
+en = "the selected instance"
+zh-CN = "选中的实例"
+zh-TW = "選取的執行個體"
+
+["tui.group.instances"]
+en = "instances"
+zh-CN = "实例"
+zh-TW = "執行個體"
+
+["tui.group.control_plane"]
+en = "control plane"
+zh-CN = "控制面"
+zh-TW = "控制平面"
+
+["tui.key.up.label"]
+en = "up"
+zh-CN = "上移"
+zh-TW = "上移"
+
+["tui.key.up.about"]
+en = "select the instance above"
+zh-CN = "选中上一个实例"
+zh-TW = "選取上一個執行個體"
+
+["tui.key.down.label"]
+en = "down"
+zh-CN = "下移"
+zh-TW = "下移"
+
+["tui.key.down.about"]
+en = "select the instance below"
+zh-CN = "选中下一个实例"
+zh-TW = "選取下一個執行個體"
+
+["tui.key.specs.label"]
+en = "specs"
+zh-CN = "详情"
+zh-TW = "詳細資料"
+
+["tui.key.specs.about"]
+en = "show its settings and what each target will do"
+zh-CN = "显示它的设置，以及每个目标将会如何工作"
+zh-TW = "顯示它的設定，以及每個目標將會如何運作"
+
+["tui.key.start.label"]
+en = "start"
+zh-CN = "启动"
+zh-TW = "啟動"
+
+["tui.key.start.about"]
+en = "start it"
+zh-CN = "启动它"
+zh-TW = "啟動它"
+
+["tui.key.stop.label"]
+en = "stop"
+zh-CN = "停止"
+zh-TW = "停止"
+
+["tui.key.stop.about"]
+en = "stop it"
+zh-CN = "停止它"
+zh-TW = "停止它"
+
+["tui.key.restart.label"]
+en = "restart"
+zh-CN = "重启"
+zh-TW = "重新啟動"
+
+["tui.key.restart.about"]
+en = "restart it, which applies an edited config"
+zh-CN = "重启它，使修改后的配置生效"
+zh-TW = "重新啟動它，使修改後的設定生效"
+
+["tui.key.open.label"]
+en = "open"
+zh-CN = "打开"
+zh-TW = "開啟"
+
+["tui.key.open.about"]
+en = "open it in the browser, once it is running"
+zh-CN = "在浏览器中打开它（须已在运行）"
+zh-TW = "在瀏覽器中開啟它（須已在執行）"
+
+["tui.key.configure.label"]
+en = "configure"
+zh-CN = "配置"
+zh-TW = "設定"
+
+["tui.key.configure.about"]
+en = "configure its targets, passwords and settings; f there edits zdesk.toml in $VISUAL or $EDITOR"
+zh-CN = "配置它的目标、密码和设置；在那里按 f 可用 $VISUAL 或 $EDITOR 编辑 zdesk.toml"
+zh-TW = "設定它的目標、密碼和選項；在那裡按 f 可用 $VISUAL 或 $EDITOR 編輯 zdesk.toml"
+
+["tui.key.rename.label"]
+en = "rename"
+zh-CN = "重命名"
+zh-TW = "重新命名"
+
+["tui.key.rename.about"]
+en = "rename it, once it is stopped; its address changes with its name"
+zh-CN = "重命名它（须已停止）；它的地址随名称一起改变"
+zh-TW = "重新命名它（須已停止）；它的位址隨名稱一起改變"
+
+["tui.key.delete.label"]
+en = "delete"
+zh-CN = "删除"
+zh-TW = "刪除"
+
+["tui.key.delete.about"]
+en = "delete it and everything in its directory, once it is stopped and the word delete is typed"
+zh-CN = "删除它及其目录中的一切（须已停止，并输入 delete 一词）"
+zh-TW = "刪除它及其目錄中的一切（須已停止，並輸入 delete 一詞）"
+
+["tui.key.new.label"]
+en = "new"
+zh-CN = "新建"
+zh-TW = "新增"
+
+["tui.key.new.about"]
+en = "create an instance"
+zh-CN = "创建一个实例"
+zh-TW = "建立一個執行個體"
+
+["tui.key.start_all.label"]
+en = "start all"
+zh-CN = "全部启动"
+zh-TW = "全部啟動"
+
+["tui.key.start_all.about"]
+en = "start every stopped instance"
+zh-CN = "启动所有已停止的实例"
+zh-TW = "啟動所有已停止的執行個體"
+
+["tui.key.rescan.label"]
+en = "rescan"
+zh-CN = "重新扫描"
+zh-TW = "重新掃描"
+
+["tui.key.rescan.about"]
+en = "rescan the instances directory and reload the TUI settings"
+zh-CN = "重新扫描实例目录，并重新读取 TUI 设置"
+zh-TW = "重新掃描執行個體目錄，並重新讀取 TUI 設定"
+
+["tui.key.move_up.label"]
+en = "move up"
+zh-CN = "上移位置"
+zh-TW = "往上移"
+
+["tui.key.move_up.about"]
+en = "move the selected instance up the list, keeping the order in tui.toml"
+zh-CN = "把选中的实例在列表中上移，并把顺序保存在 tui.toml 中"
+zh-TW = "把選取的執行個體在清單中往上移，並把順序儲存在 tui.toml 中"
+
+["tui.key.move_down.label"]
+en = "move down"
+zh-CN = "下移位置"
+zh-TW = "往下移"
+
+["tui.key.move_down.about"]
+en = "move the selected instance down the list, keeping the order in tui.toml"
+zh-CN = "把选中的实例在列表中下移，并把顺序保存在 tui.toml 中"
+zh-TW = "把選取的執行個體在清單中往下移，並把順序儲存在 tui.toml 中"
+
+["tui.key.open_directory.label"]
+en = "directory"
+zh-CN = "目录"
+zh-TW = "目錄"
+
+["tui.key.open_directory.about"]
+en = "open the instances directory in the file manager"
+zh-CN = "在文件管理器中打开实例目录"
+zh-TW = "在檔案管理員中開啟執行個體目錄"
+
+["tui.key.edit_settings.label"]
+en = "settings"
+zh-CN = "设置"
+zh-TW = "設定"
+
+["tui.key.edit_settings.about"]
+en = "edit the TUI settings (tui.toml), such as the order instances are listed in"
+zh-CN = "编辑 TUI 设置（tui.toml），例如实例的排列顺序"
+zh-TW = "編輯 TUI 設定（tui.toml），例如執行個體的排列順序"
+
+["tui.key.new_pin.label"]
+en = "new PIN"
+zh-CN = "新 PIN"
+zh-TW = "新 PIN"
+
+["tui.key.new_pin.about"]
+en = "generate a new PIN"
+zh-CN = "生成新的 PIN"
+zh-TW = "產生新的 PIN"
+
+["tui.key.copy_pin.label"]
+en = "copy PIN"
+zh-CN = "复制 PIN"
+zh-TW = "複製 PIN"
+
+["tui.key.copy_pin.about"]
+en = "send the PIN to the clipboard through the terminal (OSC 52, or a tmux buffer); Apple's Terminal.app drops it"
+zh-CN = "通过终端把 PIN 发送到剪贴板（OSC 52，或 tmux 缓冲区）；Apple 的 Terminal.app 会丢弃它"
+zh-TW = "透過終端機把 PIN 傳送到剪貼簿（OSC 52，或 tmux 緩衝區）；Apple 的 Terminal.app 會捨棄它"
+
+["tui.key.language.label"]
+en = "language"
+zh-CN = "语言"
+zh-TW = "語言"
+
+["tui.key.language.about"]
+en = "choose the language of the TUI and of the pages it serves"
+zh-CN = "选择 TUI 及其提供的页面所用的语言"
+zh-TW = "選擇 TUI 及其提供的頁面所用的語言"
+
+["tui.key.keys.label"]
+en = "help"
+zh-CN = "帮助"
+zh-TW = "說明"
+
+["tui.key.keys.about"]
+en = "show every key"
+zh-CN = "显示所有按键"
+zh-TW = "顯示所有按鍵"
+
+["tui.key.quit.label"]
+en = "quit"
+zh-CN = "退出"
+zh-TW = "結束"
+
+["tui.key.quit.about"]
+en = "stop every instance and quit, as Ctrl+C does"
+zh-CN = "停止所有实例并退出，与 Ctrl+C 相同"
+zh-TW = "停止所有執行個體並結束，與 Ctrl+C 相同"
+
+# The prompt under the list.
+
+["tui.prompt.create"]
+en = "create an instance"
+zh-CN = "创建实例"
+zh-TW = "建立執行個體"
+
+["tui.prompt.name"]
+en = "name: "
+zh-CN = "名称："
+zh-TW = "名稱："
+
+["tui.prompt.rename"]
+en = "rename %{name}"
+zh-CN = "重命名 %{name}"
+zh-TW = "重新命名 %{name}"
+
+["tui.prompt.new_name"]
+en = "new name: "
+zh-CN = "新名称："
+zh-TW = "新名稱："
+
+["tui.prompt.delete"]
+en = "delete %{name}"
+zh-CN = "删除 %{name}"
+zh-TW = "刪除 %{name}"
+
+["tui.prompt.delete_word"]
+en = "type %{word} to delete it and everything in its directory: "
+zh-CN = "输入 %{word} 以删除它及其目录中的一切："
+zh-TW = "輸入 %{word} 以刪除它及其目錄中的一切："
+
+["tui.prompt.enter_create"]
+en = "create"
+zh-CN = "创建"
+zh-TW = "建立"
+
+["tui.prompt.enter_rename"]
+en = "rename"
+zh-CN = "重命名"
+zh-TW = "重新命名"
+
+["tui.prompt.enter_delete"]
+en = "delete"
+zh-CN = "删除"
+zh-TW = "刪除"
+
+["tui.prompt.create_cancelled"]
+en = "instance creation cancelled"
+zh-CN = "已取消创建实例"
+zh-TW = "已取消建立執行個體"
+
+["tui.prompt.not_renamed"]
+en = "%{name} not renamed"
+zh-CN = "%{name} 未重命名"
+zh-TW = "%{name} 未重新命名"
+
+["tui.prompt.not_deleted"]
+en = "%{name} not deleted"
+zh-CN = "%{name} 未删除"
+zh-TW = "%{name} 未刪除"
+
+["tui.delete.type_exactly"]
+en = "type %{word} exactly, or Esc to keep it"
+zh-CN = "请准确输入 %{word}，或按 Esc 保留它"
+zh-TW = "請準確輸入 %{word}，或按 Esc 保留它"
+
+# The status line: what the last key did.
+
+["tui.instance_error"]
+en = "%{name}: %{error}"
+zh-CN = "%{name}：%{error}"
+zh-TW = "%{name}：%{error}"
+
+["tui.created"]
+en = "created %{name}; add its first target"
+zh-CN = "已创建 %{name}；请添加它的第一个目标"
+zh-TW = "已建立 %{name}；請新增它的第一個目標"
+
+["tui.cannot_create"]
+en = "cannot create %{path}"
+zh-CN = "无法创建 %{path}"
+zh-TW = "無法建立 %{path}"
+
+["tui.renamed"]
+en = "renamed %{from} to %{to}"
+zh-CN = "已将 %{from} 重命名为 %{to}"
+zh-TW = "已將 %{from} 重新命名為 %{to}"
+
+["tui.deleted"]
+en = "deleted %{name}"
+zh-CN = "已删除 %{name}"
+zh-TW = "已刪除 %{name}"
+
+["tui.started"]
+en = "started %{name}"
+zh-CN = "已启动 %{name}"
+zh-TW = "已啟動 %{name}"
+
+["tui.started_all"]
+en = "started every stopped instance"
+zh-CN = "已启动所有已停止的实例"
+zh-TW = "已啟動所有已停止的執行個體"
+
+["tui.stopped"]
+en = "stopped %{name}"
+zh-CN = "已停止 %{name}"
+zh-TW = "已停止 %{name}"
+
+["tui.restarted"]
+en = "restarted %{name}"
+zh-CN = "已重启 %{name}"
+zh-TW = "已重新啟動 %{name}"
+
+["tui.already_running"]
+en = "%{name} is already running; x stops it"
+zh-CN = "%{name} 已在运行；按 x 停止它"
+zh-TW = "%{name} 已在執行；按 x 停止它"
+
+["tui.busy"]
+en = "%{name} is %{state}; x stops it first"
+zh-CN = "%{name} %{state}；请先按 x 停止它"
+zh-TW = "%{name} %{state}；請先按 x 停止它"
+
+["tui.not_running"]
+en = "%{name} is %{state}; s starts it"
+zh-CN = "%{name} %{state}；按 s 启动它"
+zh-TW = "%{name} %{state}；按 s 啟動它"
+
+["tui.no_longer_listed"]
+en = "%{name} is no longer listed"
+zh-CN = "%{name} 已不在列表中"
+zh-TW = "%{name} 已不在清單中"
+
+["tui.rescanned"]
+en = "rescanned the instances directory"
+zh-CN = "已重新扫描实例目录"
+zh-TW = "已重新掃描執行個體目錄"
+
+["tui.moved"]
+en = "moved %{name}; the order is kept in %{file}"
+zh-CN = "已移动 %{name}；顺序保存在 %{file} 中"
+zh-TW = "已移動 %{name}；順序儲存在 %{file} 中"
+
+["tui.already_first"]
+en = "%{name} is already first"
+zh-CN = "%{name} 已在最前"
+zh-TW = "%{name} 已在最前面"
+
+["tui.already_last"]
+en = "%{name} is already last"
+zh-CN = "%{name} 已在最后"
+zh-TW = "%{name} 已在最後面"
+
+["tui.opening"]
+en = "opening %{target}"
+zh-CN = "正在打开 %{target}"
+zh-TW = "正在開啟 %{target}"
+
+["tui.cannot_open"]
+en = "cannot open %{target}: %{error}"
+zh-CN = "无法打开 %{target}：%{error}"
+zh-TW = "無法開啟 %{target}：%{error}"
+
+["tui.cannot_start_browser"]
+en = "cannot start the browser launcher"
+zh-CN = "无法启动浏览器启动程序"
+zh-TW = "無法啟動瀏覽器啟動程式"
+
+["tui.cannot_start_file_manager"]
+en = "cannot start the file manager"
+zh-CN = "无法启动文件管理器"
+zh-TW = "無法啟動檔案管理員"
+
+["tui.settings.applied"]
+en = "TUI settings applied"
+zh-CN = "TUI 设置已生效"
+zh-TW = "TUI 設定已套用"
+
+["tui.every_instance_stopped"]
+en = "every instance stopped"
+zh-CN = "所有实例均已停止"
+zh-TW = "所有執行個體皆已停止"
+
+# The specs page.
+
+["tui.specs.title"]
+en = "instance %{name}"
+zh-CN = "实例 %{name}"
+zh-TW = "執行個體 %{name}"
+
+["tui.specs.state"]
+en = "state"
+zh-CN = "状态"
+zh-TW = "狀態"
+
+["tui.specs.url"]
+en = "url"
+zh-CN = "网址"
+zh-TW = "網址"
+
+["tui.specs.config"]
+en = "config"
+zh-CN = "配置"
+zh-TW = "設定"
+
+["tui.specs.log"]
+en = "log"
+zh-CN = "日志"
+zh-TW = "記錄檔"
+
+["tui.specs.detail"]
+en = "detail"
+zh-CN = "详情"
+zh-TW = "詳細資料"
+
+["tui.specs.will_not_start"]
+en = "this config will not start: %{error}"
+zh-CN = "此配置无法启动：%{error}"
+zh-TW = "此設定無法啟動：%{error}"
+
+["tui.specs.shown_as"]
+en = "shown as"
+zh-CN = "显示名称"
+zh-TW = "顯示名稱"
+
+["tui.specs.targets"]
+en = "targets"
+zh-CN = "目标"
+zh-TW = "目標"
+
+["tui.specs.no_targets"]
+en = "no targets yet — press e to add one"
+zh-CN = "还没有目标——按 e 添加一个"
+zh-TW = "還沒有目標——按 e 新增一個"
+
+["tui.specs.target"]
+en = "target %{name}"
+zh-CN = "目标 %{name}"
+zh-TW = "目標 %{name}"
+
+["tui.specs.protocol"]
+en = "protocol"
+zh-CN = "协议"
+zh-TW = "通訊協定"
+
+["tui.specs.address"]
+en = "address"
+zh-CN = "地址"
+zh-TW = "位址"
+
+["tui.specs.sign_in"]
+en = "sign-in"
+zh-CN = "登录"
+zh-TW = "登入"
+
+["tui.specs.user"]
+en = "user %{name}"
+zh-CN = "用户 %{name}"
+zh-TW = "使用者 %{name}"
+
+["tui.specs.domain"]
+en = "domain %{name}"
+zh-CN = "域 %{name}"
+zh-TW = "網域 %{name}"
+
+["tui.specs.account_password"]
+en = "account password [passwords].%{name}"
+zh-CN = "账户密码 [passwords].%{name}"
+zh-TW = "帳戶密碼 [passwords].%{name}"
+
+["tui.specs.vnc_password"]
+en = "vnc password [passwords].%{name}"
+zh-CN = "VNC 密码 [passwords].%{name}"
+zh-TW = "VNC 密碼 [passwords].%{name}"
+
+["tui.specs.no_credentials"]
+en = "none configured"
+zh-CN = "未配置"
+zh-TW = "未設定"
+
+["tui.specs.size"]
+en = "size"
+zh-CN = "尺寸"
+zh-TW = "尺寸"
+
+["tui.specs.picker"]
+en = "picker"
+zh-CN = "目标选择器"
+zh-TW = "目標選擇器"
+
+["tui.specs.security"]
+en = "security"
+zh-CN = "安全"
+zh-TW = "安全性"
+
+["tui.specs.nla"]
+en = "nla — the credentials are checked before the session"
+zh-CN = "NLA——凭据在会话开始前检查"
+zh-TW = "NLA——認證在工作階段開始前檢查"
+
+["tui.specs.graphics"]
+en = "graphics"
+zh-CN = "图形"
+zh-TW = "圖形"
+
+["tui.specs.egfx"]
+en = "egfx pipeline; a resize is a graphics reset"
+zh-CN = "EGFX 图形管道；调整尺寸即重置图形"
+zh-TW = "EGFX 圖形管線；調整尺寸即重設圖形"
+
+["tui.specs.bitmap"]
+en = "bitmap updates at the opening size"
+zh-CN = "以打开时的尺寸进行位图更新"
+zh-TW = "以開啟時的尺寸進行點陣圖更新"
+
+["tui.specs.audio"]
+en = "audio"
+zh-CN = "音频"
+zh-TW = "音訊"
+
+["tui.specs.render"]
+en = "render"
+zh-CN = "画面"
+zh-TW = "畫面"
+
+["tui.specs.offers"]
+en = "offers %{choices}"
+zh-CN = "提供 %{choices}"
+zh-TW = "提供 %{choices}"
+
+["tui.specs.offers_nothing"]
+en = "nothing to choose"
+zh-CN = "没有可选项"
+zh-TW = "沒有可選項目"
+
+["tui.offer.resize"]
+en = "resize"
+zh-CN = "调整尺寸"
+zh-TW = "調整尺寸"
+
+["tui.offer.sound"]
+en = "sound"
+zh-CN = "声音"
+zh-TW = "聲音"
+
+["tui.offer.camera"]
+en = "camera"
+zh-CN = "摄像头"
+zh-TW = "攝影機"
+
+["tui.offer.microphone"]
+en = "microphone"
+zh-CN = "麦克风"
+zh-TW = "麥克風"
+
+["tui.offer.passed"]
+en = "%{stream} passed through"
+zh-CN = "直通传送%{stream}"
+zh-TW = "直接傳遞%{stream}"
+
+["tui.offer.placement"]
+en = "where the second display sits"
+zh-CN = "第二个显示器的位置"
+zh-TW = "第二個顯示器的位置"
+
+["tui.offer.pipeline"]
+en = "high quality or adaptive H.264"
+zh-CN = "高画质或自适应 H.264"
+zh-TW = "高畫質或自動調整的 H.264"
+
+["tui.stream.rdp_graphics"]
+en = "the host's graphics pipeline"
+zh-CN = "主机的图形管道"
+zh-TW = "主機的圖形管線"
+
+["tui.stream.apple_media"]
+en = "the Mac's HEVC"
+zh-CN = "Mac 的 HEVC"
+zh-TW = "Mac 的 HEVC"
+
+["tui.stream.apple_h264"]
+en = "the Mac's H.264"
+zh-CN = "Mac 的 H.264"
+zh-TW = "Mac 的 H.264"
+
+["tui.stream.apple_adaptive"]
+en = "the Mac's Adaptive picture"
+zh-CN = "Mac 的自适应画面"
+zh-TW = "Mac 的自動調整畫面"
+
+["tui.stream.wlshare_video"]
+en = "wlshare's H.264 video"
+zh-CN = "wlshare 的 H.264 视频"
+zh-TW = "wlshare 的 H.264 視訊"
+
+["tui.stream.wlshare_vp9"]
+en = "wlshare's VP9 video"
+zh-CN = "wlshare 的 VP9 视频"
+zh-TW = "wlshare 的 VP9 視訊"
+
+["tui.stream.wlshare_tiles_motion"]
+en = "wlshare's tiles with motion"
+zh-CN = "wlshare 的带运动的图块"
+zh-TW = "wlshare 的含移動的圖塊"
+
+["tui.stream.wlshare_tiles_progressive"]
+en = "wlshare's progressive tiles"
+zh-CN = "wlshare 的渐进式图块"
+zh-TW = "wlshare 的漸進式圖塊"
+
+["tui.stream.wlshare_tiles_lossless"]
+en = "wlshare's lossless tiles"
+zh-CN = "wlshare 的无损图块"
+zh-TW = "wlshare 的無損圖塊"
+
+["tui.size.remote"]
+en = "the remote's own"
+zh-CN = "远程端自身的尺寸"
+zh-TW = "遠端本身的尺寸"
+
+["tui.size.fixed_or_window"]
+en = "%{w}×%{h} points, or the client's window"
+zh-CN = "%{w}×%{h} 点，或客户端窗口的尺寸"
+zh-TW = "%{w}×%{h} 點，或用戶端視窗的尺寸"
+
+["tui.size.fixed"]
+en = "%{w}×%{h} points"
+zh-CN = "%{w}×%{h} 点"
+zh-TW = "%{w}×%{h} 點"
+
+["tui.size.window"]
+en = "the client's window, or %{w}×%{h} points on a phone"
+zh-CN = "客户端窗口的尺寸，在手机上为 %{w}×%{h} 点"
+zh-TW = "用戶端視窗的尺寸，在手機上為 %{w}×%{h} 點"
+
+["tui.size.default"]
+en = "%{w}×%{h} points, the default"
+zh-CN = "%{w}×%{h} 点（默认）"
+zh-TW = "%{w}×%{h} 點（預設）"
+
+["tui.audio.aac_eld"]
+en = "the Mac's AAC-ELD, passed through"
+zh-CN = "直通传送 Mac 的 AAC-ELD"
+zh-TW = "直接傳遞 Mac 的 AAC-ELD"
+
+["tui.audio.none"]
+en = "none"
+zh-CN = "无"
+zh-TW = "無"
+
+["tui.audio.opus"]
+en = "opus ≤%{ceiling} kbit/s, adaptive down to %{floor} kbit/s, or flac"
+zh-CN = "Opus ≤%{ceiling} kbit/s，可自适应降至 %{floor} kbit/s，或 FLAC"
+zh-TW = "Opus ≤%{ceiling} kbit/s，可自動調降至 %{floor} kbit/s，或 FLAC"
+
+# How a gateway that was not asked to came to end.
+
+["tui.exit.see_log"]
+en = "%{exit}; see %{path}"
+zh-CN = "%{exit}；请查看 %{path}"
+zh-TW = "%{exit}；請檢視 %{path}"
+
+["tui.exit.clean_unix"]
+en = "the gateway shut down cleanly (exit code 0) without this control plane asking; something else sent it SIGINT or SIGTERM, such as a pkill matching 'zdesk serve'"
+zh-CN = "网关在本控制面未要求的情况下正常关闭（退出码 0）；有其他程序向它发送了 SIGINT 或 SIGTERM，例如匹配 'zdesk serve' 的 pkill"
+zh-TW = "閘道在本控制平面未要求的情況下正常關閉（結束代碼 0）；有其他程式向它傳送了 SIGINT 或 SIGTERM，例如符合 'zdesk serve' 的 pkill"
+
+["tui.exit.clean"]
+en = "the gateway shut down cleanly (exit code 0) without this control plane asking"
+zh-CN = "网关在本控制面未要求的情况下正常关闭（退出码 0）"
+zh-TW = "閘道在本控制平面未要求的情況下正常關閉（結束代碼 0）"
+
+["tui.exit.code"]
+en = "the gateway failed with exit code %{code}"
+zh-CN = "网关失败，退出码为 %{code}"
+zh-TW = "閘道失敗，結束代碼為 %{code}"
+
+["tui.exit.stopped_signal"]
+en = "the gateway was stopped from outside by signal %{signal} (%{name})"
+zh-CN = "网关被外部以信号 %{signal}（%{name}）停止"
+zh-TW = "閘道被外部以訊號 %{signal}（%{name}）停止"
+
+["tui.exit.stopped_status"]
+en = "the gateway was stopped from outside with status %{status} (%{name})"
+zh-CN = "网关被外部停止，状态为 %{status}（%{name}）"
+zh-TW = "閘道被外部停止，狀態為 %{status}（%{name}）"
+
+["tui.exit.crashed_signal"]
+en = "the gateway died on signal %{signal} (%{name})"
+zh-CN = "网关因信号 %{signal}（%{name}）而终止"
+zh-TW = "閘道因訊號 %{signal}（%{name}）而終止"
+
+["tui.exit.crashed_status"]
+en = "the gateway died with status %{status} (%{name})"
+zh-CN = "网关异常终止，状态为 %{status}（%{name}）"
+zh-TW = "閘道異常終止，狀態為 %{status}（%{name}）"
+
+["tui.exit.uncommon_signal"]
+en = "an uncommon signal"
+zh-CN = "一个不常见的信号"
+zh-TW = "一個不常見的訊號"
+
+["tui.exit.uncommon_status"]
+en = "an uncommon status"
+zh-CN = "一个不常见的状态"
+zh-TW = "一個不常見的狀態"
+
+["tui.exit.fail_fast"]
+en = "%{name}, a fail-fast such as an abort"
+zh-CN = "%{name}，即 abort 之类的快速失败"
+zh-TW = "%{name}，即 abort 之類的快速失敗"
+
+# Errors the TUI's own steps give, each followed by the cause from below.
+
+["tui.cannot_read"]
+en = "cannot read %{path}"
+zh-CN = "无法读取 %{path}"
+zh-TW = "無法讀取 %{path}"
+
+["tui.cannot_open_file"]
+en = "cannot open %{path}"
+zh-CN = "无法打开 %{path}"
+zh-TW = "無法開啟 %{path}"
+
+["tui.cannot_lock"]
+en = "cannot lock %{path}"
+zh-CN = "无法锁定 %{path}"
+zh-TW = "無法鎖定 %{path}"
+
+["tui.cannot_delete"]
+en = "cannot delete %{path}"
+zh-CN = "无法删除 %{path}"
+zh-TW = "無法刪除 %{path}"
+
+["tui.cannot_resolve"]
+en = "cannot resolve %{path}"
+zh-CN = "无法解析 %{path}"
+zh-TW = "無法解析 %{path}"
+
+["tui.cannot_set_permissions"]
+en = "cannot set the permissions of %{path}"
+zh-CN = "无法设置 %{path} 的权限"
+zh-TW = "無法設定 %{path} 的權限"
+
+["tui.cannot_install"]
+en = "cannot install %{path}"
+zh-CN = "无法写入 %{path}"
+zh-TW = "無法寫入 %{path}"
+
+["tui.in_file"]
+en = "in %{path}"
+zh-CN = "位于 %{path}"
+zh-TW = "位於 %{path}"
+
+["tui.cannot_locate_binary"]
+en = "cannot locate the zdesk executable"
+zh-CN = "找不到 zdesk 可执行文件"
+zh-TW = "找不到 zdesk 執行檔"
+
+["tui.cannot_read_size"]
+en = "cannot read terminal size"
+zh-CN = "无法读取终端尺寸"
+zh-TW = "無法讀取終端機尺寸"
+
+["tui.cannot_listen_interrupt"]
+en = "cannot listen for Ctrl+C"
+zh-CN = "无法监听 Ctrl+C"
+zh-TW = "無法監聽 Ctrl+C"
+
+["tui.input_ended"]
+en = "terminal input ended"
+zh-CN = "终端输入已结束"
+zh-TW = "終端機輸入已結束"
+
+["tui.cannot_read_input"]
+en = "cannot read terminal input"
+zh-CN = "无法读取终端输入"
+zh-TW = "無法讀取終端機輸入"
+
+["tui.needs_terminal"]
+en = "the TUI needs a terminal"
+zh-CN = "TUI 需要在终端中运行"
+zh-TW = "TUI 需要在終端機中執行"
+
+["tui.editing.title"]
+en = "zDesk %{version} · editing in %{editor}"
+zh-CN = "zDesk %{version} · 正在用 %{editor} 编辑"
+zh-TW = "zDesk %{version} · 正在用 %{editor} 編輯"
+
+["tui.editing.back"]
+en = "Save it and close the editor to come back here."
+zh-CN = "保存并关闭编辑器即可回到这里。"
+zh-TW = "儲存並關閉編輯器即可回到這裡。"
+
+["tui.editor.cannot_start"]
+en = "cannot start editor %{editor}"
+zh-CN = "无法启动编辑器 %{editor}"
+zh-TW = "無法啟動編輯器 %{editor}"
+
+["tui.editor.failed"]
+en = "editor %{editor} exited with %{status}"
+zh-CN = "编辑器 %{editor} 以 %{status} 退出"
+zh-TW = "編輯器 %{editor} 以 %{status} 結束"
+
+["tui.settings.invalid"]
+en = "%{path} is not valid"
+zh-CN = "%{path} 无效"
+zh-TW = "%{path} 無效"
+
+["tui.settings.invalid_edit"]
+en = "%{path} is not valid; E edits it"
+zh-CN = "%{path} 无效；按 E 编辑它"
+zh-TW = "%{path} 無效；按 E 編輯它"
+
+["tui.settings.changed"]
+en = "%{path} changed since the TUI read it; R reloads it"
+zh-CN = "%{path} 在 TUI 读取后已被修改；按 R 重新读取"
+zh-TW = "%{path} 在 TUI 讀取後已被修改；按 R 重新讀取"
+
+["tui.settings.order_names"]
+en = "order names %{name}"
+zh-CN = "order 中列有 %{name}"
+zh-TW = "order 中列有 %{name}"
+
+["tui.settings.order_twice"]
+en = "order names %{name} twice"
+zh-CN = "order 中 %{name} 出现了两次"
+zh-TW = "order 中 %{name} 出現了兩次"
+
+["tui.name.empty"]
+en = "the name is empty"
+zh-CN = "名称为空"
+zh-TW = "名稱為空"
+
+["tui.name.too_long"]
+en = "the name is longer than one DNS label"
+zh-CN = "名称超过了一个 DNS 标签的长度"
+zh-TW = "名稱超過了一個 DNS 標籤的長度"
+
+["tui.name.characters"]
+en = "use lowercase ASCII letters, digits, and hyphens only"
+zh-CN = "只能使用小写 ASCII 字母、数字和连字符"
+zh-TW = "只能使用小寫 ASCII 字母、數字和連字號"
+
+["tui.name.hyphen"]
+en = "the name may not start or end with '-'"
+zh-CN = "名称不能以 '-' 开头或结尾"
+zh-TW = "名稱不能以 '-' 開頭或結尾"
+
+["tui.create.not_listed"]
+en = "the new instance did not appear after rescan"
+zh-CN = "重新扫描后没有出现新实例"
+zh-TW = "重新掃描後沒有出現新的執行個體"
+
+["tui.rename.same"]
+en = "%{name} is its name already"
+zh-CN = "它的名称已经是 %{name}"
+zh-TW = "它的名稱已經是 %{name}"
+
+["tui.rename.taken"]
+en = "%{name} is another instance's name"
+zh-CN = "%{name} 是另一个实例的名称"
+zh-TW = "%{name} 是另一個執行個體的名稱"
+
+["tui.rename.exists"]
+en = "%{path} already exists"
+zh-CN = "%{path} 已存在"
+zh-TW = "%{path} 已存在"
+
+["tui.rename.cannot"]
+en = "cannot rename %{from} to %{to}"
+zh-CN = "无法将 %{from} 重命名为 %{to}"
+zh-TW = "無法將 %{from} 重新命名為 %{to}"
+
+["tui.rename.order_lost"]
+en = "renamed %{from} to %{to}, but not its place in the list"
+zh-CN = "已将 %{from} 重命名为 %{to}，但未能保留它在列表中的位置"
+zh-TW = "已將 %{from} 重新命名為 %{to}，但未能保留它在清單中的位置"
+
+["tui.delete.order_lost"]
+en = "deleted %{name}, but not its place in the list"
+zh-CN = "已删除 %{name}，但未能从列表顺序中移除它"
+zh-TW = "已刪除 %{name}，但未能從清單順序中移除它"
+
+["tui.unknown_instance"]
+en = "unknown instance %{name}"
+zh-CN = "未知实例 %{name}"
+zh-TW = "未知的執行個體 %{name}"
+
+["tui.invalid_config"]
+en = "instance %{name} has an invalid config"
+zh-CN = "实例 %{name} 的配置无效"
+zh-TW = "執行個體 %{name} 的設定無效"
+
+["tui.already_managed"]
+en = "another zdesk tui already manages %{path}; quit it first, or give this one another --instances-dir"
+zh-CN = "已有另一个 zdesk tui 在管理 %{path}；请先退出它，或为此 TUI 指定另一个 --instances-dir"
+zh-TW = "已有另一個 zdesk tui 在管理 %{path}；請先結束它，或為此 TUI 指定另一個 --instances-dir"
+
+["tui.gateway.cannot_start"]
+en = "cannot start gateway for %{path}"
+zh-CN = "无法为 %{path} 启动网关"
+zh-TW = "無法為 %{path} 啟動閘道"
+
+["tui.gateway.cannot_hand_key"]
+en = "cannot hand the gateway its key"
+zh-CN = "无法把密钥交给网关"
+zh-TW = "無法把金鑰交給閘道"
+
+["tui.gateway.no_handshake"]
+en = "gateway did not print its handshake within %{seconds} seconds"
+zh-CN = "网关未在 %{seconds} 秒内输出握手信息"
+zh-TW = "閘道未在 %{seconds} 秒內輸出交握資訊"
+
+["tui.gateway.exited_early"]
+en = "gateway exited before printing its handshake; see %{path}"
+zh-CN = "网关在输出握手信息前就退出了；请查看 %{path}"
+zh-TW = "閘道在輸出交握資訊前就結束了；請檢視 %{path}"
+
+["tui.gateway.malformed"]
+en = "gateway printed a malformed handshake: %{line}"
+zh-CN = "网关输出的握手信息格式有误：%{line}"
+zh-TW = "閘道輸出的交握資訊格式有誤：%{line}"
+
+["tui.gateway.empty_token"]
+en = "gateway returned an empty token"
+zh-CN = "网关返回了空令牌"
+zh-TW = "閘道傳回了空權杖"
+
+# The master password, and the keychain it is kept in.
+
+["tui.master.cannot_read"]
+en = "cannot read the master password"
+zh-CN = "无法读取主密码"
+zh-TW = "無法讀取主密碼"
+
+["tui.master.cannot_keep"]
+en = "cannot keep a new master password"
+zh-CN = "无法保存新的主密码"
+zh-TW = "無法儲存新的主密碼"
+
+["tui.master.no_parent"]
+en = "the instances directory has no parent"
+zh-CN = "实例目录没有上级目录"
+zh-TW = "執行個體目錄沒有上層目錄"
+
+["tui.master.foreign"]
+en = "%{path} was encrypted under another account's master password: remove its [master], empty each value under [passwords] (name = \"\") and set each target's password again from its form (e)"
+zh-CN = "%{path} 是用另一个账户的主密码加密的：请删除其中的 [master]，清空 [passwords] 下的每个值（name = \"\"），再在每个目标的表单（e）中重新设置密码"
+zh-TW = "%{path} 是用另一個帳戶的主密碼加密的：請移除其中的 [master]，清空 [passwords] 下的每個值（name = \"\"），再在每個目標的表單（e）中重新設定密碼"
+
+["tui.keychain.mock_value"]
+en = "%{variable} is %{value}; the only value it takes is \"mock\""
+zh-CN = "%{variable} 的值为 %{value}；它只接受 \"mock\""
+zh-TW = "%{variable} 的值為 %{value}；它只接受 \"mock\""
+
+["tui.keychain.empty"]
+en = "the keychain's zDesk master password is empty"
+zh-CN = "钥匙串中的 zDesk 主密码为空"
+zh-TW = "鑰匙圈中的 zDesk 主密碼為空"
+
+["tui.keychain.cannot_read"]
+en = "cannot read the keychain"
+zh-CN = "无法读取钥匙串"
+zh-TW = "無法讀取鑰匙圈"
+
+["tui.keychain.cannot_write"]
+en = "cannot write the keychain"
+zh-CN = "无法写入钥匙串"
+zh-TW = "無法寫入鑰匙圈"
+
+["tui.keychain.cannot_name"]
+en = "cannot name the keychain entry"
+zh-CN = "无法命名钥匙串条目"
+zh-TW = "無法命名鑰匙圈項目"
+
+["tui.keychain.no_mock"]
+en = "no mock keychain"
+zh-CN = "没有模拟钥匙串"
+zh-TW = "沒有模擬鑰匙圈"
+
+["tui.keychain.none"]
+en = "no keychain: %{error}"
+zh-CN = "没有钥匙串：%{error}"
+zh-TW = "沒有鑰匙圈：%{error}"
+
+["tui.keychain.unsupported"]
+en = "this platform has no keychain this build speaks"
+zh-CN = "此平台没有本版本支持的钥匙串"
+zh-TW = "此平台沒有本版本支援的鑰匙圈"
+
+["tui.cannot_create_instance"]
+en = "cannot create instance: %{error}"
+zh-CN = "无法创建实例：%{error}"
+zh-TW = "無法建立執行個體：%{error}"
+
+# The terminal, which the TUI takes and gives back.
+
+["tui.terminal.raw_mode"]
+en = "cannot enable terminal raw mode"
+zh-CN = "无法开启终端原始模式"
+zh-TW = "無法開啟終端機原始模式"
+
+["tui.terminal.enter"]
+en = "cannot enter the alternate screen"
+zh-CN = "无法进入备用屏幕"
+zh-TW = "無法進入替代畫面"
+
+["tui.terminal.leave"]
+en = "cannot leave the alternate screen"
+zh-CN = "无法离开备用屏幕"
+zh-TW = "無法離開替代畫面"
+
+["tui.terminal.restore"]
+en = "cannot restore terminal input"
+zh-CN = "无法恢复终端输入"
+zh-TW = "無法還原終端機輸入"
+
+["tui.terminal.write"]
+en = "cannot write to the terminal"
+zh-CN = "无法写入终端"
+zh-TW = "無法寫入終端機"
+
+["tui.terminal.discard"]
+en = "cannot discard typed-ahead keys"
+zh-CN = "无法丢弃预先键入的按键"
+zh-TW = "無法捨棄預先鍵入的按鍵"
+
+# An instance's directory and config, as the TUI and its workers both read them.
+
+["tui.config.cannot_read"]
+en = "failed to read config file %{path}"
+zh-CN = "无法读取配置文件 %{path}"
+zh-TW = "無法讀取設定檔 %{path}"
+
+["tui.config.in"]
+en = "in config file %{path}"
+zh-CN = "位于配置文件 %{path}"
+zh-TW = "位於設定檔 %{path}"
+
+["tui.instance.served"]
+en = "%{path} is already served by another gateway"
+zh-CN = "%{path} 已由另一个网关提供服务"
+zh-TW = "%{path} 已由另一個閘道提供服務"
+
+["tui.instance.no_parent"]
+en = "%{path} has no parent directory"
+zh-CN = "%{path} 没有上级目录"
+zh-TW = "%{path} 沒有上層目錄"

@@ -194,6 +194,13 @@ site_passwd_hash = ""
 # terminal, and never reads the keychain.
 #master_password_file = "/run/secrets/zdesk_master"
 
+# The browser page's language (optional; default shown): "en", "zh-CN"
+# (Simplified Chinese) or "zh-TW" (Traditional Chinese). The page does not guess
+# one from the browser. Only for a served gateway (`zdesk serve`): an instance
+# of `zdesk tui` has no [server], and its page takes the TUI's language from
+# tui.toml.
+#language = "en"
+
 # Target profiles (at least one required). Each needs a unique name. Every
 # profile is served; the browser picks one from a picker after login (there is
 # no --target selector).

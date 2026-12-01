@@ -821,3 +821,54 @@ fn a_refused_password_change_keeps_its_panel() {
     assert!(screen.contains("change pi"), "{screen}");
     assert!(screen.contains("•••••"), "{screen}");
 }
+
+/// Chinese has no spaces to break at, and each character takes two columns: a
+/// line breaks between characters by the columns they take, never inside one.
+#[test]
+fn chinese_wraps_by_the_columns_it_takes() {
+    let text = t!(
+        "configure.kind.about.ard_high_performance",
+        locale = "zh-CN"
+    );
+    let lines = wrap(&text, 20);
+    assert!(lines.len() > 1, "{lines:?}");
+    for line in &lines {
+        assert!(columns(line) <= 20, "{line:?} takes {}", columns(line));
+    }
+    assert_eq!(
+        lines.concat().replace(' ', ""),
+        text.replace(' ', ""),
+        "nothing is lost"
+    );
+    // English still breaks at its spaces.
+    assert_eq!(wrap("one two three", 8), ["one two", "three"]);
+    // A run of Chinese after English breaks inside the run, not at the space
+    // before it, so the line is used.
+    assert_eq!(wrap("on 一二三四五", 8), ["on 一二", "三四五"]);
+    // A character wider than the line is a line of its own, and the wrap
+    // moves on past it.
+    assert_eq!(wrap("a ⸻ b", 2), ["a", "⸻", "b"]);
+}
+
+/// A form's values line up under each other in every language: a Chinese label,
+/// two columns a character, is padded to the same column as an English one.
+#[test]
+fn a_chinese_label_takes_the_columns_of_an_english_one() {
+    let value = |label: &str| {
+        let lead: String = form_row(false, label, "x", false, "")
+            .iter()
+            .map(|(text, ..)| text.as_str())
+            .collect();
+        columns(&lead[..lead.rfind('x').unwrap()])
+    };
+    let english = value(&t!("configure.field.password", locale = "en"));
+    for language in ["zh-CN", "zh-TW"] {
+        let label = t!("configure.field.password", locale = language);
+        assert_ne!(label.len(), columns(&label), "{label} is wide");
+        assert_eq!(value(&label), english, "{language}");
+    }
+    // One wider than its columns keeps a space after it.
+    let long = "很长很长很长很长很长的标签";
+    assert!(columns(long) > 18);
+    assert_eq!(value(long), 2 + columns(long) + 1);
+}

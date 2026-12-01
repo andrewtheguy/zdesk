@@ -845,7 +845,7 @@ async def main() -> int:
                             tab = f"  tab={display['tab']}" if display["tab"] else ""
                             print(
                                 f"    {mark} id={display['id']:#x}  "
-                                f"{display['label']!r}  {display['detail']!r}"
+                                f"{display['label']}  {display['detail']}"
                                 f"{main_display}{tab}"
                             )
                         tabbed = any(d["tab"] == 2 for d in data["displays"])

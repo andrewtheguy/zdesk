@@ -5,6 +5,7 @@ import {
   ViewOnlyCover,
 } from "./FloatingMenu.tsx";
 import { FloatingButton, useFloatingButton } from "./floatingButton.tsx";
+import { t } from "./i18n/index.ts";
 import { type VideoStreamInfo, videoLabel } from "./mediaLabel.ts";
 import type { RemoteSize } from "./useRemoteDesktop.ts";
 
@@ -83,7 +84,9 @@ export default function DisplayMenu({
         <div className="toolbar" style={toolbarStyle}>
           <FullscreenSection onSettled={onFullscreenSettled} />
           <div className="toolbar-section">
-            <span className="toolbar-label">Display {display}</span>
+            <span className="toolbar-label">
+              {t("display.numbered", { display })}
+            </span>
             {size && <p className="toolbar-note">{remoteSizeLabel(size)}</p>}
             {videoStream && (
               <p className="toolbar-note">{videoLabel(videoStream, null)}</p>
@@ -95,9 +98,9 @@ export default function DisplayMenu({
                 setOpen(false);
                 onDisconnect();
               }}
-              title="Stop showing this display in this tab"
+              title={t("display.disconnect.title")}
             >
-              Disconnect
+              {t("display.disconnect")}
             </button>
           </div>
         </div>

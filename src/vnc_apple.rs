@@ -63,7 +63,8 @@ use log::{debug, warn};
 
 use crate::config::StandardQuality;
 use crate::protocol::{
-    CursorShape, CursorUnit, DisplayInfo, MAX_CURSOR_DIM, MosaicRect, MosaicRegion,
+    CursorShape, CursorUnit, DisplayDetail, DisplayInfo, DisplayLabel, MAX_CURSOR_DIM, MosaicRect,
+    MosaicRegion,
 };
 use crate::vnc::ENCODING_ZRLE;
 use crate::vnc_encodings::inflate_independent;
@@ -1031,17 +1032,12 @@ fn parse_layout_kind(payload: &[u8], virtual_display: bool) -> anyhow::Result<La
             );
         }
         // "1600×900 at 2x" — the points a window occupies, which is the size a
-        // person recognises, and then the density that earns it more pixels.
-        // `f32`'s own Display gives "2" for 2.0 and "1.5" for 1.5, which is exactly
-        // the two shapes wanted and neither of them "2.0x". A physical screen at 1x
-        // stays bare — the suffix flags the Retina screens in a list of them — but a
-        // virtual display's density is a negotiated outcome, so it is always stated:
-        // "at 1x" on a display that should be Retina is the whole finding.
-        let suffix = if density > 1.005 || virtual_display {
-            format!(" at {density}x")
-        } else {
-            String::new()
-        };
+        // person recognises, and then the density that earns it more pixels. A
+        // physical screen at 1x states no density — the scale flags the Retina
+        // screens in a list of them — but a virtual display's density is a
+        // negotiated outcome, so it is always stated: "at 1x" on a display that
+        // should be Retina is the whole finding.
+        let scale = (density > 1.005 || virtual_display).then_some(density);
         origins.push(origin);
         displays.push(Display {
             info: DisplayInfo {
@@ -1049,11 +1045,17 @@ fn parse_layout_kind(payload: &[u8], virtual_display: bool) -> anyhow::Result<La
                 // One virtual display is named as what it is. Two are numbered
                 // like any screens, and flagged virtual beside it.
                 label: if virtual_display && count == 1 {
-                    "Virtual display".to_owned()
+                    DisplayLabel::Virtual
                 } else {
-                    format!("Display {}", index + 1)
+                    DisplayLabel::Number {
+                        number: index as u32 + 1,
+                    }
                 },
-                detail: format!("{}×{}{suffix}", logical.0, logical.1),
+                detail: DisplayDetail::Size {
+                    width: u32::from(logical.0),
+                    height: u32::from(logical.1),
+                    scale,
+                },
                 main: flags & 0x01 != 0,
                 virtual_display,
                 tab: None,
@@ -1682,17 +1684,22 @@ mod tests {
 
         let main = &parsed.displays[0];
         assert_eq!(main.info.id, 1, "the CGDirectDisplayID SSH also reported");
-        assert_eq!(main.info.label, "Display 1");
-        assert_eq!(main.info.detail, "1280×800", "no suffix on a 1x screen");
+        assert_eq!(main.info.label.to_string(), "Display 1");
+        assert_eq!(
+            main.info.detail.to_string(),
+            "1280×800",
+            "no suffix on a 1x screen"
+        );
         assert_eq!(main.density, 1.0);
         assert!(main.info.main);
         assert!(!main.info.virtual_display);
 
         let retina = &parsed.displays[1];
         assert_eq!(retina.info.id, 4);
-        assert_eq!(retina.info.label, "Display 2");
+        assert_eq!(retina.info.label.to_string(), "Display 2");
         assert_eq!(
-            retina.info.detail, "1600×900 at 2x",
+            retina.info.detail.to_string(),
+            "1600×900 at 2x",
             "points, then the density"
         );
         assert_eq!(retina.density, 2.0);
@@ -1892,11 +1899,14 @@ mod tests {
         let payload = layout(None, &[(9, (1600, 1000), (1600, 1000), 0x01)]);
         let parsed = parse_virtual_display_layout(&payload).unwrap();
         assert_eq!(parsed.displays.len(), 1);
-        assert_eq!(parsed.displays[0].info.label, "Virtual display");
+        assert_eq!(parsed.displays[0].info.label.to_string(), "Virtual display");
         assert!(parsed.displays[0].info.virtual_display);
         // A virtual display states its density even at 1x: whether the negotiated
         // density took is exactly what a person opening the list wants to read.
-        assert_eq!(parsed.displays[0].info.detail, "1600×1000 at 1x");
+        assert_eq!(
+            parsed.displays[0].info.detail.to_string(),
+            "1600×1000 at 1x"
+        );
         assert_eq!(parsed.scale(), 1.0);
 
         // A granted Retina mode comes back on the same sentinel, and the one
@@ -1906,7 +1916,10 @@ mod tests {
         // from the wrong scale and skipped itself as a no-op.
         let retina = layout(None, &[(9, (1600, 1000), (3200, 2000), 0x01)]);
         let parsed = parse_virtual_display_layout(&retina).unwrap();
-        assert_eq!(parsed.displays[0].info.detail, "1600×1000 at 2x");
+        assert_eq!(
+            parsed.displays[0].info.detail.to_string(),
+            "1600×1000 at 2x"
+        );
         assert_eq!(parsed.scale(), 2.0);
     }
 

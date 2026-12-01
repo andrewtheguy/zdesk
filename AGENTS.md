@@ -50,6 +50,10 @@ belong in the linked documentation.
   English, never one by converting the other's characters: their technical terms
   differ (网关/閘道, 配置/設定, 软件包/套件, 会话/工作階段, 文件/檔案), so each
   keeps its own vocabulary.
+- Text a user reads in the page, the TUI or the command line's help goes into
+  the string tables in all three languages in the same change: the page's are
+  `frontend/src/i18n/`, the Rust side's `locales/*.toml`. See
+  [Languages](docs/architecture.md#languages).
 - The user guide and the home and demo pages live on
   [zdesk.dev](https://zdesk.dev), in
   [zdesk-website](https://github.com/andrewtheguy/zdesk-website), not in this

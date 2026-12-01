@@ -4053,7 +4053,10 @@ is caught before the instance stops, so it keeps running as it was. The list say
 the parse reads is neither a row nor named as left to the file. The TUI's own settings are `tui.toml` in the instances directory, a file
 and so never an instance. `E` opens it the same way, first writing it from a
 commented template when it is missing, and applies it when the editor exits.
-It is parsed strictly, an unknown key refused, and holds one setting: `order`
+It is parsed strictly, an unknown key refused, and holds two settings. `language`
+is the TUI's, and the page's on every origin it serves (see
+[Languages](#languages)): with none named the TUI asks for one before its list,
+and `L` changes it, written back the way K and J write the order. `order`
 lists the instances it names first, the rest by name after them, in the TUI and on the landing page alike. A file that does not
 parse keeps the order the TUI already had and says why. K and J move the selected
 instance and write the whole list's order back, changing only `order`'s value
@@ -4463,6 +4466,48 @@ supported tab-icon formats and decodes inline data. `check-config` therefore
 rejects an unsupported media type or malformed inline image. A path is read on
 each request, so replacing that file changes the served logo without restarting
 the gateway.
+
+### Languages
+
+zDesk speaks English, Simplified Chinese and Traditional Chinese (`en`, `zh-CN`,
+`zh-TW`), the languages of zdesk.dev. Each surface takes its language from a
+setting rather than from the machine it runs on, and none of them guesses:
+
+- **A served gateway's page:** `[server].language`, `en` when absent. It is a
+  `[server]` key because a managed instance has no `[server]`.
+- **The TUI and every page it serves:** `language` in `tui.toml`. This covers
+  its landing page, its PIN page and every instance's page, since an instance's
+  config has no `[server]` to name one. The TUI asks for it on its first start
+  (or whenever `tui.toml` names none), and `L` changes it afterwards. A worker
+  is handed the TUI's language on its command line, so an instance picks up a
+  change at its next start.
+- **The command line's help:** `--lang`, `en` when absent. The English help
+  names the flag in Chinese on its first line. The flag changes the help and
+  nothing else.
+
+The page reads its language from `GET /api/config` before it draws anything, and
+sets the document's `lang` from it. The page and the Rust side keep their own
+tables, each holding every key in all three languages:
+
+| Side | Tables | What catches a missing translation |
+|---|---|---|
+| Page | `frontend/src/i18n/` | the type check |
+| Rust | `locales/*.toml` (embedded by `rust-i18n`) | a unit test |
+
+zh-CN and zh-TW are each translated from the English, never one from the other,
+since their technical terms differ.
+
+Text a component writes itself is translated. Text that passes through is
+not:
+
+- logs;
+- the TOML keys and values of a config;
+- clap's parse errors;
+- the cause under an error from below: an I/O error, a config refusal, a
+  failed connection to a host, the detail of a message the gateway sends the
+  page.
+
+Each of those is English wherever it shows.
 
 ### Throughput meter
 

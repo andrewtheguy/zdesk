@@ -36,8 +36,9 @@ use crate::encode::{Oversize, RdpPassed, VideoSink};
 use crate::engine::{self, clamp_u16};
 use crate::keymap;
 use crate::protocol::{
-    ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayInfo, HostDisplay,
-    MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, Painted, ServerMsg, UNSCALED, WheelUnit,
+    ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
+    DisplayLabel, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, Painted,
+    ServerMsg, UNSCALED, WheelUnit,
 };
 use crate::rdp_camera;
 use crate::rdp_client::proto::gfx::{BitmapCache, H264};
@@ -1125,17 +1126,18 @@ impl View {
             let density = applied.of(column);
             let points = |pixels: u16| (f32::from(pixels) / density.scale()).round() as u32;
             let (w, h) = self.column_size(column);
-            format!(
-                "{}×{} at {}x",
-                points(w),
-                points(h),
-                density.percent() / 100
-            )
+            DisplayDetail::Size {
+                width: points(w),
+                height: points(h),
+                scale: Some(density.percent() as f32 / 100.0),
+            }
         };
         let mut displays: Vec<DisplayInfo> = (0..self.columns)
             .map(|column| DisplayInfo {
                 id: u32::from(column),
-                label: format!("Display {}", column + 1),
+                label: DisplayLabel::Number {
+                    number: u32::from(column) + 1,
+                },
                 detail: detail(column),
                 main: column == 0,
                 // The host made each of them for this session; none is a screen
@@ -1147,8 +1149,8 @@ impl View {
         if self.columns > 1 {
             displays.push(DisplayInfo {
                 id: ALL_DISPLAYS,
-                label: "All Displays".into(),
-                detail: "One browser tab each".into(),
+                label: DisplayLabel::All,
+                detail: DisplayDetail::Tabs,
                 main: false,
                 virtual_display: false,
                 tab: None,
@@ -4040,7 +4042,10 @@ mod tests {
         assert_eq!(
             displays
                 .iter()
-                .map(|d| (d.id, d.label.as_str(), d.detail.as_str(), d.main))
+                .map(|d| (d.id, d.label.to_string(), d.detail.to_string(), d.main))
+                .collect::<Vec<_>>()
+                .iter()
+                .map(|(id, label, detail, main)| (*id, label.as_str(), detail.as_str(), *main))
                 .collect::<Vec<_>>(),
             vec![
                 (0, "Display 1", "1280×800 at 1x", true),
@@ -4059,7 +4064,7 @@ mod tests {
         else {
             panic!("not a list")
         };
-        assert_eq!(displays[1].detail, "1280×800 at 2x");
+        assert_eq!(displays[1].detail.to_string(), "1280×800 at 2x");
 
         // The picker's choice: the second column, then the same one again, then
         // one that is not there.
