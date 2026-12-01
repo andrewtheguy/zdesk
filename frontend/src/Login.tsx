@@ -1,6 +1,19 @@
 import { type FormEvent, useState } from "react";
 import { AppVersion } from "./AppVersion.tsx";
 import { gatewayFetch } from "./gateway.ts";
+import { t } from "./i18n/index.ts";
+
+// Too many failed logins, and when to try again: in the seconds `Retry-After`
+// names, where it names a number of them.
+function tooManyLogins(retryAfter: string | null): string {
+  const secs = Number(retryAfter);
+  if (retryAfter === null || !Number.isInteger(secs) || secs < 0) {
+    return t("login.tooMany");
+  }
+  return secs === 1
+    ? t("login.tooManyIn_one", { secs })
+    : t("login.tooManyIn_other", { secs });
+}
 
 // The web-login gate: one user, POST /api/auth/login sets the
 // session cookie. Shown while the mount-time auth check runs and whenever the
@@ -37,19 +50,17 @@ export default function Login({
       }
       setError(
         res.status === 401
-          ? "Invalid credentials"
+          ? t("login.invalid")
           : res.status === 429
-            ? `Too many failed logins. Try again in ${res.headers.get("Retry-After") ?? "a few"} seconds.`
-            : `Login failed (${res.status})`,
+            ? tooManyLogins(res.headers.get("Retry-After"))
+            : t("login.failed", { status: res.status }),
       );
     } catch (cause) {
       // What went wrong, not the word "network": `fetch` rejects for a request that
       // never left as well as for one that did, and its own message distinguishes
       // them. "Network error" sent people to check DNS for problems that were not
       // there.
-      setError(
-        cause instanceof Error ? cause.message : "Could not reach the server",
-      );
+      setError(cause instanceof Error ? cause.message : t("login.unreachable"));
     } finally {
       setSubmitting(false);
     }
@@ -58,12 +69,12 @@ export default function Login({
   return (
     <div className="login-screen">
       {checking ? (
-        <span className="login-hint">Checking authentication…</span>
+        <span className="login-hint">{t("login.checking")}</span>
       ) : (
         <form className="login-form" onSubmit={(e) => void submit(e)}>
           <h1>{branding}</h1>
           {error && <p className="login-error">{error}</p>}
-          <label htmlFor="login-username">Username</label>
+          <label htmlFor="login-username">{t("login.username")}</label>
           <input
             id="login-username"
             type="text"
@@ -75,7 +86,7 @@ export default function Login({
             spellCheck={false}
             disabled={submitting}
           />
-          <label htmlFor="login-password">Password</label>
+          <label htmlFor="login-password">{t("login.password")}</label>
           <input
             id="login-password"
             type="password"
@@ -85,7 +96,7 @@ export default function Login({
             disabled={submitting}
           />
           <button type="submit" disabled={submitting}>
-            {submitting ? "Logging in…" : "Log in"}
+            {submitting ? t("login.submitting") : t("login.submit")}
           </button>
         </form>
       )}

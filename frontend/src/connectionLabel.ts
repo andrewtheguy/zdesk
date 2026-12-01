@@ -1,3 +1,5 @@
+import { t } from "./i18n/index.ts";
+
 // What this session is actually speaking, for the "This session" card.
 //
 // A module of its own because it is a pure function of two strings, where the
@@ -31,8 +33,8 @@ export function connectionLabel(
     return family;
   }
   const known: Record<string, string> = {
-    ard: "Apple Screen Sharing, Standard mode",
-    "ard-high-performance": "Apple Screen Sharing, High Performance",
+    ard: t("connection.ard"),
+    "ard-high-performance": t("connection.ardHighPerformance"),
   };
   const described = known[subtype];
   return described

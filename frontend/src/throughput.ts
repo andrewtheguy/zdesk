@@ -10,6 +10,7 @@
 // over the seconds it spans, and the range's over the seconds something moved in.
 
 import { gatewayFetch } from "./gateway.ts";
+import { language, type PlainKey, t } from "./i18n/index.ts";
 
 export type ThroughputSocket = "session" | "audio" | "camera" | "mic";
 
@@ -20,12 +21,17 @@ export const THROUGHPUT_SOCKETS: readonly ThroughputSocket[] = [
   "mic",
 ];
 
-export const THROUGHPUT_SOCKET_LABEL: Record<ThroughputSocket, string> = {
-  session: "Session",
-  audio: "Audio",
-  camera: "Camera",
-  mic: "Microphone",
+const SOCKET_LABEL: Record<ThroughputSocket, PlainKey> = {
+  session: "throughput.socket.session",
+  audio: "throughput.socket.audio",
+  camera: "throughput.socket.camera",
+  mic: "throughput.socket.mic",
 };
+
+/** A socket as the filter names it. */
+export function socketLabel(socket: ThroughputSocket): string {
+  return t(SOCKET_LABEL[socket]);
+}
 
 /**
  * What one socket moved for one target in one timeframe, and its busiest second in
@@ -97,6 +103,11 @@ export const THROUGHPUT_UNITS: readonly ThroughputUnit[] = [
   "days",
 ];
 
+/** A unit as the custom range's select names it. */
+export function unitLabel(unit: ThroughputUnit): string {
+  return t(`throughput.unit.${unit}`);
+}
+
 const UNIT_SECONDS: Record<ThroughputUnit, number> = {
   seconds: 1,
   minutes: 60,
@@ -164,10 +175,13 @@ export function throughputRangeKey(range: ThroughputRange): string {
     : `${range.amount}:${range.unit}`;
 }
 
-/** A Unix second as a local time, with the day before it where the range needs one. */
+/**
+ * A Unix second as a local time, with the day before it where the range needs one,
+ * written the way the page's language writes it.
+ */
 export function timeLabel(unixSecs: number, withDay: boolean): string {
   return new Date(unixSecs * 1000).toLocaleString(
-    [],
+    language(),
     withDay
       ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
       : { hour: "numeric", minute: "2-digit" },
@@ -176,15 +190,17 @@ export function timeLabel(unixSecs: number, withDay: boolean): string {
 
 export function throughputRangeLabel(range: ThroughputRange): string {
   if (range === "all") {
-    return "Everything kept";
+    return t("throughput.range.all");
   }
   if (isThroughputWindow(range)) {
     const day = (at: number) => new Date(at * 1000).toDateString();
     const crosses = day(range.from) !== day(range.to);
     return `${timeLabel(range.from, true)} – ${timeLabel(range.to, crosses)}`;
   }
-  const unit = range.amount === 1 ? range.unit.slice(0, -1) : range.unit;
-  return `Last ${range.amount} ${unit}`;
+  const count = range.amount === 1 ? "one" : "other";
+  return t(`throughput.range.last.${range.unit}_${count}`, {
+    amount: range.amount,
+  });
 }
 
 /**
@@ -286,18 +302,18 @@ export async function fetchThroughput(
     if (res.status === 404) {
       return {
         kind: "error",
-        message: "This gateway is not recording throughput",
+        message: t("throughput.notRecording"),
       };
     }
     if (!res.ok) {
       return {
         kind: "error",
-        message: `Could not load throughput (HTTP ${res.status})`,
+        message: t("throughput.loadFailedStatus", { status: res.status }),
       };
     }
     return { kind: "ok", report: (await res.json()) as ThroughputReport };
   } catch {
-    return { kind: "error", message: "Could not load throughput" };
+    return { kind: "error", message: t("throughput.loadFailed") };
   }
 }
 
@@ -377,15 +393,15 @@ export function throughputRangeIsLive(range: ThroughputRange): boolean {
 /** A length of time in its largest unit, to one decimal: "45 s", "5 min", "1.5 h". */
 export function spanLabel(secs: number): string {
   for (const [unit, name] of [
-    [86_400, "d"],
-    [3600, "h"],
-    [60, "min"],
+    [86_400, "throughput.span.days"],
+    [3600, "throughput.span.hours"],
+    [60, "throughput.span.minutes"],
   ] as const) {
     if (secs >= unit) {
-      return `${Math.round((secs / unit) * 10) / 10} ${name}`;
+      return t(name, { n: Math.round((secs / unit) * 10) / 10 });
     }
   }
-  return `${Math.round(secs)} s`;
+  return t("throughput.span.seconds", { n: Math.round(secs) });
 }
 
 /**
@@ -822,5 +838,5 @@ export function throughputTargets(
 }
 
 export function targetLabel(target: string | null): string {
-  return target ?? "No target (picker)";
+  return target ?? t("throughput.noTarget");
 }

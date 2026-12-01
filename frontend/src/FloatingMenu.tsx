@@ -23,6 +23,7 @@ import {
   onFullscreenChange,
   toggleFullscreen,
 } from "./fullscreen.ts";
+import { t } from "./i18n/index.ts";
 import { keyboardLockSupported } from "./keyboardLock.ts";
 import {
   type AudioBlock,
@@ -70,43 +71,73 @@ const CSS_DPI = 96;
 // A density in the unit a host's own display settings talk in, since that is where
 // someone checks whether a remote actually applied one.
 function dpiLabel(hundredths: number): string {
-  return `${Math.round((hundredths / 100) * CSS_DPI)} dpi`;
+  return t("menu.dpi", { dpi: Math.round((hundredths / 100) * CSS_DPI) });
 }
 
 // What the Mac key override does, which is more than fits on the button that
 // toggles it — hence "Mac key override: on" there and the detail here. Shown only
 // on a Mac host, the only place that button exists. Mirrors macKeys.ts, including
 // the six chords a browser keeps whatever this is set to.
-const MAC_KEY_HELP: readonly { situation: string; effect: string }[] = [
-  {
-    situation: "While on",
-    effect: "⌘A ⌘C ⌘F ⌘P ⌘S ⌘V ⌘X ⌘Z arrive as Ctrl chords",
-  },
-  { situation: "While off", effect: "Every key arrives as pressed" },
-  { situation: "⌘ on its own", effect: "Arrives as the Windows key" },
-  { situation: "Kept by this browser", effect: "⌘W ⌘T ⌘N ⌘L ⌘O ⌘R" },
-  { situation: "A Mac remote", effect: "n/a — ⌘ is sent as ⌘" },
-];
+function macKeyHelp(): readonly { situation: string; effect: string }[] {
+  return [
+    { situation: t("help.macKeys.whileOn"), effect: t("help.macKeys.chords") },
+    {
+      situation: t("help.macKeys.whileOff"),
+      effect: t("help.macKeys.asPressed"),
+    },
+    {
+      situation: t("help.macKeys.alone"),
+      effect: t("help.macKeys.windowsKey"),
+    },
+    { situation: t("help.macKeys.kept"), effect: "⌘W ⌘T ⌘N ⌘L ⌘O ⌘R" },
+    {
+      situation: t("help.macKeys.macRemote"),
+      effect: t("help.macKeys.notApplicable"),
+    },
+  ];
+}
 
 // What this keyboard's modifiers become on a Mac remote, mirroring
 // altAsCommand.ts. The mirror of the table above in every sense: it is shown
 // only on a host with no Command key of its own, and only against a Mac.
-const ALT_AS_COMMAND_HELP: readonly { situation: string; effect: string }[] = [
-  { situation: "Left Alt", effect: "Arrives as ⌘, so Alt+C copies" },
-  { situation: "Windows key", effect: "Arrives as ⌘" },
-  { situation: "Right Alt", effect: "Arrives as ⌥" },
-  { situation: "Left ⌥", effect: "Not on this keyboard — use the right Alt" },
-];
+function altAsCommandHelp(): readonly { situation: string; effect: string }[] {
+  return [
+    {
+      situation: t("help.altKeys.leftAlt"),
+      effect: t("help.altKeys.leftAltEffect"),
+    },
+    {
+      situation: t("help.altKeys.windowsKey"),
+      effect: t("help.altKeys.windowsKeyEffect"),
+    },
+    {
+      situation: t("help.altKeys.rightAlt"),
+      effect: t("help.altKeys.rightAltEffect"),
+    },
+    {
+      situation: t("help.altKeys.leftOption"),
+      effect: t("help.altKeys.leftOptionEffect"),
+    },
+  ];
+}
 
 // The touch gesture cheat-sheet, mirroring touchGestures.ts.
-const GESTURE_HELP: readonly { gesture: string; action: string }[] = [
-  { gesture: "Tap", action: "Left-click" },
-  { gesture: "Double-tap and hold", action: "Grab, then drag" },
-  { gesture: "One-finger drag", action: "Move cursor + pan" },
-  { gesture: "Two-finger tap", action: "Right-click" },
-  { gesture: "Two-finger pinch", action: "Zoom" },
-  { gesture: "Two-finger swipe", action: "Scroll" },
-];
+function gestureHelp(): readonly { gesture: string; action: string }[] {
+  return [
+    { gesture: t("help.gesture.tap"), action: t("help.gesture.tapAction") },
+    {
+      gesture: t("help.gesture.doubleTapHold"),
+      action: t("help.gesture.doubleTapHoldAction"),
+    },
+    { gesture: t("help.gesture.drag"), action: t("help.gesture.dragAction") },
+    {
+      gesture: t("help.gesture.twoFingerTap"),
+      action: t("help.gesture.twoFingerTapAction"),
+    },
+    { gesture: t("help.gesture.pinch"), action: t("help.gesture.pinchAction") },
+    { gesture: t("help.gesture.swipe"), action: t("help.gesture.swipeAction") },
+  ];
+}
 
 // Which docked panel is open, if any.
 //
@@ -142,11 +173,8 @@ function AppWindowHelpRow() {
   }
   return (
     <div className="help-item">
-      <dt>Give this window every shortcut</dt>
-      <dd>
-        Chrome menu → Install page as app. ⌘W, Ctrl+W and ⌘T then reach the
-        remote
-      </dd>
+      <dt>{t("help.appWindow")}</dt>
+      <dd>{t("help.appWindowHow")}</dd>
     </div>
   );
 }
@@ -166,22 +194,20 @@ function ImmersiveHelpRows() {
     <>
       <div className="help-item">
         <dt>
-          {locks
-            ? "Send every key, Super and Alt+Tab included"
-            : "Fill the screen with the remote desktop"}
+          {locks ? t("help.immersive.everyKey") : t("help.immersive.fill")}
         </dt>
         <dd>
           {locks
-            ? "Menu → Immersive full screen. Chrome's own full screen — ⛶ beside the zoom row, or F11 — looks the same and does not do this"
-            : "Menu → Full screen. This browser has no Keyboard Lock, so Super, Alt+Tab and the browser's own chords stay with this computer"}
+            ? t("help.immersive.everyKeyHow")
+            : t("help.immersive.fillHow")}
         </dd>
       </div>
       <div className="help-item">
-        <dt>{locks ? "Leave immersive full screen" : "Leave full screen"}</dt>
+        <dt>
+          {locks ? t("help.immersive.leave") : t("help.fullscreen.leave")}
+        </dt>
         <dd>
-          {locks
-            ? "Hold Esc, or the same menu button"
-            : "Esc, or the same menu button"}
+          {locks ? t("help.immersive.leaveHow") : t("help.fullscreen.leaveHow")}
         </dd>
       </div>
     </>
@@ -244,7 +270,7 @@ function ThroughputButton({ onOpen }: { onOpen: () => void }) {
   }
   return (
     <button type="button" className="toolbar-btn" onClick={onOpen}>
-      Throughput
+      {t("throughput.title")}
     </button>
   );
 }
@@ -267,12 +293,12 @@ function ThroughputModal({
   }
   return (
     <ModalOverlay
-      label="Throughput"
+      label={t("throughput.title")}
       className="help-card throughput-card"
       onDismiss={onDismiss}
     >
       <ThroughputPanel
-        closeLabel="Back to info"
+        closeLabel={t("menu.backToInfo")}
         onClose={onBack}
         onUnauthorized={onUnauthorized}
       />
@@ -333,7 +359,9 @@ export function ViewOnlyCover({
     // biome-ignore lint/a11y/noStaticElementInteractions: the cover behind the drawer
     <div className="view-only" onClick={onDismiss}>
       <span className="view-only-label">
-        View only while the {over} is open
+        {over === "menu"
+          ? t("menu.viewOnly.menu")
+          : t("menu.viewOnly.clipboard")}
       </span>
     </div>
   );
@@ -436,7 +464,7 @@ function DisplaySection({
   const active = displays.find((display) => display.id === activeDisplayId);
   return (
     <div className="toolbar-section">
-      <span className="toolbar-label">Display</span>
+      <span className="toolbar-label">{t("menu.display")}</span>
       {/* Unlike Clipboard, this opens straight away: the list is pushed, so
           there is nothing to fetch and nothing to wait for. */}
       <button
@@ -444,9 +472,9 @@ function DisplaySection({
         className="toolbar-btn"
         onClick={onToggle}
         aria-pressed={open}
-        title="Choose which of the remote's displays to view"
+        title={t("menu.display.title")}
       >
-        {open ? "Hide displays" : (active?.label ?? "Display")}
+        {open ? t("menu.display.hide") : (active?.label ?? t("menu.display"))}
       </button>
       {/* A display shown in a tab of its own is one click from the drawer: All
           Displays is what a session of two starts on, and the other display is
@@ -458,9 +486,9 @@ function DisplaySection({
               key={display.id}
               tab={display.tab}
               className="toolbar-btn toolbar-link"
-              title={`Show ${display.label} in a browser tab of its own`}
+              title={t("menu.display.tabTitle", { display: display.label })}
             >
-              Open {display.label} ↗
+              {t("menu.display.open", { display: display.label })}
             </DisplayTabLink>
           ),
       )}
@@ -497,7 +525,7 @@ export function FullscreenSection({ onSettled }: { onSettled: () => void }) {
   const locks = keyboardLockSupported();
   return (
     <div className="toolbar-section">
-      <span className="toolbar-label">Full screen</span>
+      <span className="toolbar-label">{t("menu.fullscreen")}</span>
       <button
         type="button"
         className="toolbar-btn"
@@ -510,17 +538,17 @@ export function FullscreenSection({ onSettled }: { onSettled: () => void }) {
         aria-pressed={fullscreen}
         title={
           fullscreen
-            ? "Return to the window; the browser and this computer take their shortcuts back"
+            ? t("menu.fullscreen.leaveTitle")
             : locks
-              ? "Fill the screen and let Super, Alt+Tab and the browser's own chords reach the remote. Hold Esc to leave"
-              : "Fill the screen with the remote desktop. This browser has no Keyboard Lock, so Super, Alt+Tab and the browser's own chords stay with this computer. Esc leaves"
+              ? t("menu.fullscreen.immersiveTitle")
+              : t("menu.fullscreen.plainTitle")
         }
       >
         {fullscreen
-          ? "Leave full screen"
+          ? t("menu.fullscreen.leave")
           : locks
-            ? "Immersive full screen"
-            : "Full screen"}
+            ? t("menu.fullscreen.immersive")
+            : t("menu.fullscreen")}
       </button>
       {refusal && <p className="toolbar-note">{refusal}</p>}
     </div>
@@ -546,17 +574,17 @@ function WindowSection({
   const viewport = size ? desktopViewportSize(size, size.scale) : null;
   return (
     <div className="toolbar-section">
-      <span className="toolbar-label">Window</span>
+      <span className="toolbar-label">{t("menu.window")}</span>
       <button
         type="button"
         className="toolbar-btn"
         onClick={onSize}
         disabled={!viewport}
-        title="Resize this app window so its content area exactly matches the remote desktop"
+        title={t("menu.window.title")}
       >
         {viewport
-          ? `Size to ${viewport.w}×${viewport.h}`
-          : "Waiting for desktop size"}
+          ? t("menu.window.sizeTo", { w: viewport.w, h: viewport.h })
+          : t("menu.window.waiting")}
       </button>
     </div>
   );
@@ -565,7 +593,12 @@ function WindowSection({
 // A remote display's pixels and the density it draws them at, as the Info card says
 // it of the display on its page and a second display's menu says it of its own.
 export function remoteSizeLabel(size: RemoteSize): string {
-  return `${size.w}×${size.h} at ${densityLabel(size.scale * 100)} (${dpiLabel(size.scale * 100)})`;
+  return t("menu.remoteSize", {
+    w: size.w,
+    h: size.h,
+    density: densityLabel(size.scale * 100),
+    dpi: dpiLabel(size.scale * 100),
+  });
 }
 
 // What the remote is drawing against what this browser is, at the top of the Info
@@ -607,35 +640,38 @@ function ScreenHelp({
   const video = videoLabel(videoStream, oversize);
   return (
     <>
-      <h3>This session</h3>
+      <h3>{t("info.thisSession")}</h3>
       <dl className="help-list">
         <div className="help-item">
-          <dt>Remote desktop</dt>
+          <dt>{t("info.remoteDesktop")}</dt>
           {/* Null before the first `resize`, which is the "waiting for the remote
               desktop" state: a placeholder reading 0×0 would be a worse answer
               than saying so. */}
           <dd>
-            {size ? remoteSizeLabel(size) : "Waiting for the remote desktop"}
+            {size ? remoteSizeLabel(size) : t("info.remoteDesktop.waiting")}
           </dd>
         </div>
         <div className="help-item">
-          <dt>This browser</dt>
+          <dt>{t("info.thisBrowser")}</dt>
           <dd>
-            {densityLabel(hostScale)} ({dpiLabel(hostScale)})
+            {t("info.thisBrowser.density", {
+              density: densityLabel(hostScale),
+              dpi: dpiLabel(hostScale),
+            })}
           </dd>
         </div>
         <div className="help-item">
-          <dt>Connection</dt>
+          <dt>{t("info.connection")}</dt>
           {/* Which of the three `vnc` targets this is, where it is one of them.
               Nothing else on screen distinguishes a plain VNC server from a Mac in
               either Screen Sharing mode, and what a person notices — a display
               list, whether the desktop follows the window, a path with no
               specification behind it — follows from exactly that. Empty only
               before `connected`. */}
-          <dd>{connection || "Waiting for the target"}</dd>
+          <dd>{connection || t("info.waitingForTarget")}</dd>
         </div>
         <div className="help-item">
-          <dt>Render</dt>
+          <dt>{t("info.render")}</dt>
           {/* The picture the gateway resolved, which is the one property of a session that
               decides how the picture looks and costs and that nothing else reveals: it
               lives in the operator's config file, which whoever is looking at the screen
@@ -643,7 +679,7 @@ function ScreenHelp({
           <dd>{renderLabel(renderPlan)}</dd>
         </div>
         <div className="help-item">
-          <dt>Audio</dt>
+          <dt>{t("info.audio")}</dt>
           {/* The row above describes the picture and says nothing about the sound,
               which is a separate per-target choice made in the same config file:
               which of the two audio paths this target uses, at what rate, and — the
@@ -652,7 +688,7 @@ function ScreenHelp({
           <dd>{audioLabel(audio)}</dd>
         </div>
         <div className="help-item">
-          <dt>Camera</dt>
+          <dt>{t("info.camera")}</dt>
           {/* Whether the picker's Camera tick offered the remote this browser's
               camera, and what became of it. The tick is the only control, and
               the camera light stays off until an application on the remote
@@ -661,12 +697,12 @@ function ScreenHelp({
           <dd>{cameraLabel(camera)}</dd>
         </div>
         <div className="help-item">
-          <dt>Microphone</dt>
+          <dt>{t("info.microphone")}</dt>
           {/* The Camera row's twin, for the picker's Microphone tick. */}
           <dd>{micLabel(microphone)}</dd>
         </div>
         <div className="help-item">
-          <dt>Video decoder</dt>
+          <dt>{t("info.videoDecoder")}</dt>
           {/* The exact WebCodecs configuration the decoder was built with. It is
               what a `VideoDecoder` complaint names, and until this row it was
               readable only in the console — on a session that is *working*, not
@@ -677,7 +713,7 @@ function ScreenHelp({
         </div>
         {hostPicture && (
           <div className="help-item">
-            <dt>Host's picture</dt>
+            <dt>{t("info.hostPicture")}</dt>
             {/* Whether an RDP host draws its pipeline losslessly, which its own
                 image quality policy decides and nothing in the protocol states:
                 read off the codecs it has drawn with, by the gateway. */}
@@ -701,20 +737,21 @@ function DisplaysHelp({ shown }: { shown: DisplayInfo[] }) {
   }
   return (
     <>
-      <h3>Displays</h3>
+      <h3>{t("info.displays")}</h3>
       <dl className="help-list">
         {shown.map((display) => (
           <div key={display.id} className="help-item">
             <dt>
-              {display.label}
-              {display.tab === null ? " (Current)" : ""}
+              {display.tab === null
+                ? t("info.displays.current", { display: display.label })
+                : display.label}
             </dt>
             <dd>
               {display.tab === null ? (
-                "On this page"
+                t("info.displays.onThisPage")
               ) : (
                 <DisplayTabLink tab={display.tab}>
-                  Open in a new tab ↗
+                  {t("info.displays.openInTab")}
                 </DisplayTabLink>
               )}
             </dd>
@@ -764,7 +801,7 @@ function AudioSection({
     const copy = audioBlockCopy(blocked);
     return (
       <div className="toolbar-section">
-        <span className="toolbar-label">Audio</span>
+        <span className="toolbar-label">{t("menu.audio")}</span>
         <button
           type="button"
           className="toolbar-btn"
@@ -781,15 +818,15 @@ function AudioSection({
   }
   return (
     <div className="toolbar-section">
-      <span className="toolbar-label">Audio</span>
+      <span className="toolbar-label">{t("menu.audio")}</span>
       <button
         type="button"
         className="toolbar-btn"
         onClick={() => onChange(!enabled)}
         aria-pressed={enabled}
-        title="Play the remote's sound in this browser"
+        title={t("menu.audio.title")}
       >
-        {enabled ? "Mute" : "Unmute"}
+        {enabled ? t("menu.audio.mute") : t("menu.audio.unmute")}
       </button>
       {/* Quiet remotes have no distinct client-visible state. */}
       {error && <p className="audio-note">{error}</p>}
@@ -820,13 +857,13 @@ function MacKeyboardSection({
   // for a Mac guest: the preference may well be on, and it is the guest that
   // makes it inapplicable.
   const label = remoteIsMac
-    ? "Mac key override: n/a"
+    ? t("menu.macKeys.notApplicable")
     : active
-      ? "Mac key override: on"
-      : "Mac key override: off";
+      ? t("menu.macKeys.on")
+      : t("menu.macKeys.off");
   return (
     <div className="toolbar-section">
-      <span className="toolbar-label">Mac keyboard</span>
+      <span className="toolbar-label">{t("menu.macKeyboard")}</span>
       <button
         type="button"
         className="toolbar-btn"
@@ -835,8 +872,8 @@ function MacKeyboardSection({
         disabled={remoteIsMac}
         title={
           remoteIsMac
-            ? "This remote is a Mac, so Command chords are sent as Command"
-            : "Send ⌘A ⌘C ⌘F ⌘P ⌘S ⌘V ⌘X ⌘Z to the remote as Ctrl chords, and a bare ⌘ as the Windows key. Your browser keeps ⌘W, ⌘T, ⌘N, ⌘L, ⌘O and ⌘R for itself."
+            ? t("menu.macKeys.macRemoteTitle")
+            : t("menu.macKeys.title")
         }
       >
         {label}
@@ -858,11 +895,11 @@ function KeyboardHelp({
   let heading = "";
   let rows: readonly { situation: string; effect: string }[] = [];
   if (isMacHost) {
-    heading = "Mac key override";
-    rows = MAC_KEY_HELP;
+    heading = t("help.macKeys");
+    rows = macKeyHelp();
   } else if (remoteIsMac) {
-    heading = "Mac remote keys";
-    rows = ALT_AS_COMMAND_HELP;
+    heading = t("help.altKeys");
+    rows = altAsCommandHelp();
   } else {
     return null;
   }
@@ -1188,7 +1225,7 @@ export default function FloatingMenu({
           />
 
           <div className="toolbar-section">
-            <span className="toolbar-label">Clipboard</span>
+            <span className="toolbar-label">{t("menu.clipboard")}</span>
             <button
               type="button"
               className="toolbar-btn"
@@ -1196,13 +1233,13 @@ export default function FloatingMenu({
               disabled={clipboardPending}
               aria-pressed={panel === "clipboard"}
               aria-busy={clipboardPending}
-              title="Read and write the remote's clipboard"
+              title={t("menu.clipboard.title")}
             >
               {clipboardPending
-                ? "Fetching…"
+                ? t("menu.clipboard.fetching")
                 : panel === "clipboard"
-                  ? "Hide clipboard"
-                  : "Clipboard"}
+                  ? t("menu.clipboard.hide")
+                  : t("menu.clipboard")}
             </button>
           </div>
 
@@ -1230,9 +1267,9 @@ export default function FloatingMenu({
                 modalOpenerRef.current = e.currentTarget;
                 setModal("info");
               }}
-              title="This session's displays, density, render plan and decoders, with the shortcuts and gestures under Help"
+              title={t("menu.info.title")}
             >
-              Info
+              {t("menu.info")}
             </button>
             <button
               type="button"
@@ -1240,22 +1277,24 @@ export default function FloatingMenu({
               onClick={onSoftKeyboard}
               aria-pressed={panel === "keyboard"}
             >
-              {panel === "keyboard" ? "Hide keyboard" : "Soft keyboard"}
+              {panel === "keyboard"
+                ? t("menu.keyboard.hide")
+                : t("menu.keyboard")}
             </button>
             <button
               type="button"
               className="toolbar-btn"
               onClick={onSwitchTarget}
-              title="Disconnect and return to the target picker"
+              title={t("menu.endSession.title")}
             >
-              End session
+              {t("menu.endSession")}
             </button>
             <button
               type="button"
               className="toolbar-btn toolbar-btn-danger"
               onClick={onLogout}
             >
-              Log out
+              {t("menu.logout")}
             </button>
           </div>
 
@@ -1271,8 +1310,12 @@ export default function FloatingMenu({
       />
 
       {modal === "info" && (
-        <ModalOverlay label="Info" className="help-card" onDismiss={closeModal}>
-          <h2>Info</h2>
+        <ModalOverlay
+          label={t("menu.info")}
+          className="help-card"
+          onDismiss={closeModal}
+        >
+          <h2>{t("menu.info")}</h2>
           <ScreenHelp
             size={size}
             hostScale={hostScale}
@@ -1309,10 +1352,10 @@ export default function FloatingMenu({
               className="toolbar-btn"
               onClick={() => setModal("help")}
             >
-              Help
+              {t("help.title")}
             </button>
             <button type="button" className="toolbar-btn" onClick={closeModal}>
-              Close
+              {t("menu.close")}
             </button>
           </div>
           <AppVersion className="app-version" />
@@ -1322,12 +1365,16 @@ export default function FloatingMenu({
       {/* The Info card switched to Help: how the session is driven, apart from
           what it is. Back returns to Info, as from Throughput. */}
       {modal === "help" && (
-        <ModalOverlay label="Help" className="help-card" onDismiss={closeModal}>
-          <h2>Help</h2>
-          <h3>Shortcuts</h3>
+        <ModalOverlay
+          label={t("help.title")}
+          className="help-card"
+          onDismiss={closeModal}
+        >
+          <h2>{t("help.title")}</h2>
+          <h3>{t("help.shortcuts")}</h3>
           <dl className="help-list">
             <div className="help-item">
-              <dt>Hide or show this menu</dt>
+              <dt>{t("help.hideMenu")}</dt>
               {/* Worth documenting precisely because of what it does: once the
                   ☰ button is hidden there is nothing left on screen to read the
                   way back off, so a shortcut nobody wrote down is a menu that
@@ -1338,9 +1385,9 @@ export default function FloatingMenu({
             <AppWindowHelpRow />
           </dl>
           <KeyboardHelp isMacHost={isMacHost} remoteIsMac={remoteIsMac} />
-          <h3>Touch gestures</h3>
+          <h3>{t("help.gestures")}</h3>
           <dl className="help-list">
-            {GESTURE_HELP.map((row) => (
+            {gestureHelp().map((row) => (
               <div key={row.gesture} className="help-item">
                 <dt>{row.gesture}</dt>
                 <dd>{row.action}</dd>
@@ -1349,10 +1396,10 @@ export default function FloatingMenu({
           </dl>
           <div className="help-actions">
             <button type="button" className="toolbar-btn" onClick={backToInfo}>
-              Back to info
+              {t("menu.backToInfo")}
             </button>
             <button type="button" className="toolbar-btn" onClick={closeModal}>
-              Close
+              {t("menu.close")}
             </button>
           </div>
         </ModalOverlay>

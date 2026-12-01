@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import DisplayMenu from "./DisplayMenu.tsx";
 import FloatingMenu from "./FloatingMenu.tsx";
+import { type PlainKey, t } from "./i18n/index.ts";
 import { keepsEndedWorkers, saysOutOfMemory } from "./memoryBudget.ts";
 import type { DisplayInfo, HoldCause } from "./protocol.ts";
 import { asksToReconnect } from "./reconnect.ts";
@@ -12,19 +13,31 @@ import {
   useRemoteDesktop,
 } from "./useRemoteDesktop.ts";
 
-const STATUS_LABEL: Record<ConnectionStatus, string> = {
-  connecting: "Connecting…",
+const STATUS_LABEL: Record<ConnectionStatus, PlainKey> = {
+  connecting: "common.connecting",
   // The gateway has given this browser the session and has yet to announce the
   // remote's desktop: it may still be dialling a remote that never answers.
-  connected: "Connecting to the remote desktop…",
-  reconnecting: "Reconnecting…",
-  busy: "Session in use",
-  takenOver: "Session taken over",
-  failed: "Cannot open the session",
-  unavailable: "Display not available",
-  idle: "Not connected",
-  stale: "Page out of date",
+  connected: "status.connected",
+  reconnecting: "status.reconnecting",
+  busy: "status.busy",
+  takenOver: "status.takenOver",
+  failed: "status.failed",
+  unavailable: "status.unavailable",
+  idle: "status.idle",
+  stale: "status.stale",
 };
+
+// Why a High Performance Mac's display has no picture at this size: which
+// picture it withheld, and of what size, as far as either is known.
+function withheldHint(hevc: boolean, size: RemoteSize | null): string {
+  if (size === null) {
+    return hevc ? t("status.withheld.hevc") : t("status.withheld.any");
+  }
+  const sized = { w: size.w, h: size.h };
+  return hevc
+    ? t("status.withheld.hevcSized", sized)
+    : t("status.withheld.anySized", sized);
+}
 
 // The notice over a desktop with no picture, offering every display but the one
 // being sent, which is the one held: past the ceiling of the video stream that
@@ -47,16 +60,13 @@ function OversizeNotice({
   const others = displays.filter((display) => display.id !== activeDisplayId);
   return (
     <div className="oversize-overlay" role="alert">
-      <span className="status">Too large to show</span>
+      <span className="status">{t("status.oversize")}</span>
       <span className="status-hint">
-        The remote desktop is {size.w}×{size.h} pixels as the remote sends it,
-        past the 3840×2400 its video stream carries.
+        {t("status.oversize.why", { w: size.w, h: size.h })}
       </span>
       {others.length > 0 ? (
         <>
-          <span className="status-hint">
-            Choose one display to show on its own:
-          </span>
+          <span className="status-hint">{t("status.oversize.choose")}</span>
           <div className="oversize-displays">
             {others.map((display) => (
               <button
@@ -71,9 +81,7 @@ function OversizeNotice({
           </div>
         </>
       ) : (
-        <span className="status-hint">
-          Nothing can be shown until the remote's desktop is smaller.
-        </span>
+        <span className="status-hint">{t("status.oversize.wait")}</span>
       )}
     </div>
   );
@@ -113,7 +121,7 @@ function SessionCovers({
           comes down. */}
       {resizing && (
         <output className="resize-overlay">
-          <span className="status">Resizing…</span>
+          <span className="status">{t("status.resizing")}</span>
         </output>
       )}
 
@@ -125,9 +133,9 @@ function SessionCovers({
           looking at. The resize notice stands in front while both hold. */}
       {unavailable && !withheld && !resizing && (
         <output className="resize-overlay">
-          <span className="status">Screen not available</span>
+          <span className="status">{t("status.screenUnavailable")}</span>
           <span className="status-hint">
-            Waiting for the Mac's picture. Input is held until it is back.
+            {t("status.screenUnavailable.hint")}
           </span>
         </output>
       )}
@@ -139,14 +147,8 @@ function SessionCovers({
           offers the HEVC where the gateway says this browser takes it. */}
       {unavailable && withheld && !resizing && (
         <div className="resize-overlay" role="alert">
-          <span className="status">No picture at this size</span>
-          <span className="status-hint">
-            {`The Mac sends no ${hevc ? "H.264 " : ""}picture of ${
-              size ? `a ${size.w}×${size.h} display` : "a display this size"
-            }. Resize the window to try another size${
-              hevc ? ", or start the session with HEVC" : ""
-            }.`}
-          </span>
+          <span className="status">{t("status.withheld")}</span>
+          <span className="status-hint">{withheldHint(hevc, size)}</span>
         </div>
       )}
 
@@ -189,10 +191,10 @@ function StatusOverlay({
       <span className="status-brand">{branding}</span>
       <span className={`status status-${status}`}>
         {tabDisplay !== null && status === "takenOver"
-          ? "Display taken over"
+          ? t("status.display.takenOver")
           : tabDisplay !== null && status === "busy"
-            ? "Display in use"
-            : STATUS_LABEL[status]}
+            ? t("status.display.busy")
+            : t(STATUS_LABEL[status])}
       </span>
       {/* Why the session is not up, when the reason is known. "Reconnecting…"
           is true and unhelpful next to "the server answered 502", and the
@@ -202,17 +204,17 @@ function StatusOverlay({
         <>
           <span className="status-hint">
             {tabDisplay === null
-              ? "This desktop is open in another browser."
-              : `Display ${tabDisplay} is open in another tab, and is shown in one tab at a time.`}
+              ? t("status.busy.hint")
+              : t("status.display.busy.hint", { display: tabDisplay })}
           </span>
           <button type="button" className="status-action" onClick={onTakeOver}>
-            Take over
+            {t("status.takeOver")}
           </button>
         </>
       )}
       {(status === "failed" || status === "unavailable") && (
         <button type="button" className="status-action" onClick={onRetry}>
-          Retry
+          {t("status.retry")}
         </button>
       )}
       {/* A display's tab that was disconnected from its menu: one tab shows the
@@ -220,11 +222,10 @@ function StatusOverlay({
       {status === "idle" && (
         <>
           <span className="status-hint">
-            Display {tabDisplay} is not shown in this tab. Connect to show it
-            here.
+            {t("status.idle.hint", { display: tabDisplay ?? "" })}
           </span>
           <button type="button" className="status-action" onClick={onRetry}>
-            Connect
+            {t("status.connect")}
           </button>
         </>
       )}
@@ -234,18 +235,18 @@ function StatusOverlay({
           className="status-action"
           onClick={() => location.reload()}
         >
-          Reload
+          {t("common.reload")}
         </button>
       )}
       {status === "takenOver" && (
         <>
           <span className="status-hint">
             {tabDisplay === null
-              ? "Another browser took over this session."
-              : `Another tab took over display ${tabDisplay}.`}
+              ? t("status.takenOver.hint")
+              : t("status.display.takenOver.hint", { display: tabDisplay })}
           </span>
           <button type="button" className="status-action" onClick={onTakeOver}>
-            Take it back
+            {t("status.takeBack")}
           </button>
         </>
       )}
@@ -355,7 +356,10 @@ export default function RemoteDesktop({
       mode === "desktop"
         ? `${cameraStreaming ? "🎥 " : ""}${micStreaming ? "🎤 " : ""}${audioEnabled ? "🔊 " : ""}`
         : "";
-    const shown = tabDisplay === null ? "" : `Display ${tabDisplay} · `;
+    const shown =
+      tabDisplay === null
+        ? ""
+        : `${t("display.numbered", { display: tabDisplay })} · `;
     document.title = `${marks}${shown}${branding}`;
   }, [mode, audioEnabled, cameraStreaming, micStreaming, branding, tabDisplay]);
 
@@ -510,14 +514,11 @@ export default function RemoteDesktop({
           {saysOutOfMemory(videoError) &&
             (keepsEndedWorkers() ? (
               <p className="video-banner-lead">
-                This page ran out of memory, and on this device reloading does
-                not free it. Close this tab and open the page in a new one to
-                start the session again.
+                {t("video.outOfMemory.newTab")}
               </p>
             ) : (
               <p className="video-banner-lead">
-                This page ran out of memory. Reload it to free the memory; the
-                session stays connected and comes back.
+                {t("video.outOfMemory.reload")}
               </p>
             ))}
           {videoError}
@@ -529,7 +530,7 @@ export default function RemoteDesktop({
               className="status-action video-banner-action"
               onClick={() => location.reload()}
             >
-              Reload
+              {t("common.reload")}
             </button>
           )}
         </div>

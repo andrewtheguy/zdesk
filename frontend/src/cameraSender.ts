@@ -18,6 +18,7 @@
 // named error instead of a fallback. A `cameraKeyframe` makes the next frame an
 // IDR so a stream the gateway had to drop can resume.
 
+import { t } from "./i18n/index.ts";
 import { type ClientMsg, encodeCameraFrame } from "./protocol";
 
 export interface CameraSenderCallbacks {
@@ -180,16 +181,16 @@ function captureRefusal(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
   switch (name) {
     case "NotAllowedError":
-      return "this browser was not allowed to use the camera; allow it in the site's settings";
+      return t("camera.notAllowed");
     case "NotFoundError":
     case "OverconstrainedError":
-      return "this browser has no camera to offer";
+      return t("camera.none");
     case "NotReadableError":
-      return "the camera could not be opened; another application may be using it";
+      return t("camera.busy");
     default:
       return e instanceof Error && e.message
         ? e.message
-        : "the camera could not be opened";
+        : t("camera.notOpened");
   }
 }
 
@@ -220,10 +221,10 @@ async function requestCamera(): Promise<MediaStreamTrack> {
   }
   const track = stream.getVideoTracks()[0];
   if (!track) {
-    for (const t of stream.getTracks()) {
-      t.stop();
+    for (const each of stream.getTracks()) {
+      each.stop();
     }
-    throw new Error("the camera produced no video track");
+    throw new Error(t("camera.noTrack"));
   }
   return track;
 }
@@ -240,15 +241,13 @@ export async function startCameraSender(
   // instead of the page, as a missing decoder costs the pictures that need it
   // (videoCodecs.ts).
   if (typeof VideoEncoder === "undefined") {
-    throw new Error("this browser has no VideoEncoder");
+    throw new Error(t("camera.noEncoder"));
   }
   if (typeof MediaStreamTrackProcessor === "undefined") {
-    throw new Error(
-      "this browser cannot read camera frames (no MediaStreamTrackProcessor)",
-    );
+    throw new Error(t("camera.noProcessor"));
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error("this browser offers no camera capture");
+    throw new Error(t("camera.noCapture"));
   }
 
   const width = CAMERA_WIDTH;
@@ -271,9 +270,7 @@ export async function startCameraSender(
   };
   const support = await VideoEncoder.isConfigSupported(config);
   if (!support.supported) {
-    throw new Error(
-      `this browser cannot encode ${codec} at ${width}x${height}`,
-    );
+    throw new Error(t("camera.cannotEncode", { codec, width, height }));
   }
 
   let stopped = false;
@@ -427,7 +424,7 @@ export async function startCameraSender(
     try {
       encodeFrame(frame);
     } catch (e) {
-      stop(e instanceof Error ? e.message : "the camera could not be encoded");
+      stop(e instanceof Error ? e.message : t("camera.notEncoded"));
     } finally {
       frame.close();
     }
@@ -468,13 +465,13 @@ export async function startCameraSender(
       } catch (e) {
         captureEnded(
           reader,
-          e instanceof Error ? e.message : "the camera capture failed",
+          e instanceof Error ? e.message : t("camera.captureFailed"),
         );
         break;
       }
       if (result.done || stopped) {
         result.value?.close();
-        captureEnded(reader, "the camera stopped");
+        captureEnded(reader, t("camera.stopped"));
         break;
       }
       take(result.value);
@@ -496,7 +493,7 @@ export async function startCameraSender(
       opening = false;
       if (!stopped) {
         callbacks.onCaptureError(
-          e instanceof Error ? e.message : "the camera could not be opened",
+          e instanceof Error ? e.message : t("camera.notOpened"),
         );
         unavailable();
       }
@@ -564,7 +561,7 @@ export async function startCameraSender(
   socket.onclose = (ev) => {
     // 4002 is the gateway saying the target carries no camera (or the engine
     // is gone); everything else is an ordinary end of the session's camera.
-    stop(ev.code === 4002 ? "this target carries no camera" : null);
+    stop(ev.code === 4002 ? t("camera.notCarried") : null);
   };
 
   return { stop: () => stop(null) };

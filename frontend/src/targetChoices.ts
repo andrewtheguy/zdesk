@@ -69,6 +69,7 @@
 //   (softwareDecoder.ts).
 
 import { gatewayScoped } from "./gateway.ts";
+import { type PlainKey, t } from "./i18n/index.ts";
 
 /** A stream a target can pass untouched, as `/api/targets` names it. */
 export type Passthrough =
@@ -371,34 +372,23 @@ export interface TargetOptions {
 }
 
 // An RDP host's graphics pipeline: passed in every session of a target that has
-// it on, so said and not offered.
-const RDP_GRAPHICS: PassedNote & { blocked: string } = {
-  label: "Always passed through",
-  note: "egfx is on for this target, so every session passes the host's graphics pipeline through: composed by this browser, or under H.264 full screen played as video.",
-  blocked:
-    "This browser can neither compose the host's graphics pipeline, which this target always passes, nor play its H.264 full screen: composing needs WebGL 2 and a cross-origin isolated page, and full screen a VideoDecoder that takes the host's H.264. Use a browser that can, or a target with egfx disabled.",
-};
+// it on, so said and not offered. Every text here is the page's language's, so
+// it is asked for when the picker draws rather than once at load.
+function rdpGraphics(): PassedNote & { blocked: string } {
+  return {
+    label: t("choice.rdpGraphics"),
+    note: t("choice.rdpGraphics.note"),
+    blocked: t("choice.rdpGraphics.blocked"),
+  };
+}
 
-// Why a way of drawing the pipeline that this browser would compose is greyed.
-const NO_COMPOSING =
-  "This browser cannot compose the host's graphics pipeline: that needs WebGL 2 and a cross-origin isolated page.";
-
-// Why wlshare's progressive tiles are greyed: the module that composes an RDP
-// host's pipeline decodes them, and this page cannot run it.
-const NO_PROGRESSIVE =
-  "This page cannot decode wlshare's progressive tiles: that needs WebGL 2 and a cross-origin isolated page.";
-
-// Why wlshare's lossless tiles are greyed: the same module decodes them.
-const NO_LOSSLESS =
-  "This page cannot decode wlshare's lossless tiles: that needs WebGL 2 and a cross-origin isolated page.";
-
-// Why a `wlshare` target cannot start in a browser that takes neither picture.
-const NO_WLSHARE_PICTURE =
-  "This browser decodes none of wlshare's pictures: its H.264 video, its VP9 at 4:4:4, its progressive or lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.";
-
-// Why a High Performance Mac cannot start in a browser that takes neither picture.
-const NO_APPLE_PICTURE =
-  "This browser decodes neither of the Mac's pictures, its HEVC or its H.264, which are all this target sends. Use a browser that does, or the Mac's Screen Sharing Standard.";
+// The reasons a choice is greyed or a target cannot start are the `choice.no…`
+// texts: a way of drawing the pipeline that this browser would compose
+// (`noComposing`); wlshare's progressive tiles (`noProgressive`), which the
+// module that composes an RDP host's pipeline decodes, where this page cannot
+// run it, and its lossless tiles (`noLossless`), which the same module decodes;
+// a `wlshare` target (`noWlsharePicture`) and a High Performance Mac
+// (`noApplePicture`) in a browser that takes none of their pictures.
 
 /**
  * Why a Mac's HEVC is greyed here: the browser's own decoder refuses it, and the
@@ -406,9 +396,7 @@ const NO_APPLE_PICTURE =
  * decoder runs on (softwareSupport.ts).
  */
 function noHevc(target: TargetInfo): string {
-  return target.software
-    ? "This browser does not decode the Mac's HEVC, and this page cannot decode it itself: that needs WebCodecs, WebGL 2 with Display P3, WebAssembly SIMD and a cross-origin isolated page."
-    : "This browser does not decode the Mac's HEVC, and this gateway serves no decoder for this page to decode it with.";
+  return target.software ? t("choice.noHevc.page") : t("choice.noHevc.gateway");
 }
 
 /**
@@ -442,64 +430,62 @@ function pictureOptions(
   const options: Record<Exclude<Passthrough, "rdp-graphics">, PictureOption> = {
     "apple-media": {
       value: "apple-media",
-      label: "HEVC, passed through",
-      note: hevc
-        ? "The Mac's own picture in 4:4:4. Recommended, for the best quality. Safari may show its colour halved, as 4:2:0, which Chrome and Edge on a desktop keep whole where they decode this HEVC."
-        : noHevc(target),
+      label: t("choice.appleMedia"),
+      note: hevc ? t("choice.appleMedia.note") : noHevc(target),
       disabled: !hevc,
     },
     "apple-h264": {
       value: "apple-h264",
-      label: "H.264 (beta), passed through",
+      label: t("choice.appleH264"),
       note: abilities.appleH264
-        ? "The Mac's own picture in 4:2:0, in the browser's own decoder. For compatibility."
-        : "This browser has no video decoder for the Mac's H.264.",
+        ? t("choice.appleH264.note")
+        : t("choice.appleH264.none"),
       disabled: !abilities.appleH264,
     },
     "apple-adaptive": {
       value: "apple-adaptive",
-      label: "Apple's Adaptive (beta), passed through",
-      note: "The Mac's own Adaptive quality, as Apple's viewer has it: a coarse pass and its refinement, the same on any link, where a slower link gets fewer updates. Decoded by this page, and never lossless.",
+      label: t("choice.appleAdaptive"),
+      note: t("choice.appleAdaptive.note"),
       disabled: false,
     },
     "wlshare-video": {
       value: "wlshare-video",
-      label: "Video",
+      label: t("choice.wlshareVideo"),
       note: abilities.wlshareH264
-        ? "wlshare's H.264 of the whole desktop, fitted to this browser's link: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Light on the host's processor, and coded by its hardware encoder where it has one, but text can be less crisp. For any link; never lossless."
-        : "This browser has no video decoder for the H.264 of wlshare's video.",
+        ? t("choice.wlshareVideo.note")
+        : t("choice.wlshareVideo.none"),
       disabled: !abilities.wlshareH264,
     },
     "wlshare-vp9": {
       value: "wlshare-vp9",
-      label: "VP9 4:4:4 (alpha)",
+      label: t("choice.wlshareVp9"),
       note: abilities.wlshareVp9
-        ? "wlshare's video as VP9 at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video, and finer while the desktop moves than the tiles for fewer bytes, at about three times the tiles' share of the host's processor, coded in software. For a host with processor to spare; never lossless."
-        : "This browser's video decoder does not take VP9 at 4:4:4, as Safari's does not.",
+        ? t("choice.wlshareVp9.note")
+        : t("choice.wlshareVp9.none"),
       disabled: !abilities.wlshareVp9,
     },
     "wlshare-tiles-progressive": {
       value: "wlshare-tiles-progressive",
-      label: "Tiles (alpha)",
+      label: t("choice.wlshareProgressive"),
       note: abilities.rdpGraphics
-        ? "wlshare's tiles as a Windows host draws without H.264: every tile coarse first and refined once still, what moves sent as the change from what this page holds, a slower link getting coarser first passes, then fewer frames. Crisper text than the video, for more of the host's processor, coded in software. For a link that is not always wide. Decoded by this page, with no video decoder; never lossless."
-        : NO_PROGRESSIVE,
+        ? t("choice.wlshareProgressive.note")
+        : t("choice.noProgressive"),
       disabled: !abilities.rdpGraphics,
     },
     "wlshare-tiles-motion": {
       value: "wlshare-tiles-motion",
-      label: "Settles to lossless",
+      label: t("choice.wlshareMotion"),
       note: abilities.wlshareH264
-        ? "wlshare's own tiles: lossless WebP where the desktop is still, H.264 only where it moves (by the host's hardware encoder where it has one and libx264 otherwise), lossless again once it stops. A picture that ends lossless, for several times the video's bytes: Wi-Fi or better is recommended, and it is not recommended on a phone or tablet."
-        : "This browser has no video decoder for the H.264 of wlshare's moving regions.",
+        ? t("choice.wlshareMotion.note")
+        : t("choice.wlshareMotion.none"),
       disabled: !abilities.wlshareH264,
     },
     "wlshare-tiles-lossless": {
       value: "wlshare-tiles-lossless",
-      label: "Fully lossless (experimental)",
+      label: t("choice.wlshareLossless"),
       note: abilities.rdpGraphics
-        ? "wlshare's tiles, every tile exact, still or moving, with no video: what is still in RDP's planar codec, as a Windows host draws under its Lossless policy, and what moves coded by a median predictor, a slower link getting fewer frames. Many times the video's bytes: a wired connection is recommended, and it is not recommended on a phone or tablet. Decoded by this page, with no video decoder."
-        : NO_LOSSLESS,
+        ? t("choice.wlshareLossless.note")
+        : t("choice.noLossless"),
       disabled: !abilities.rdpGraphics,
     },
   };
@@ -508,7 +494,7 @@ function pictureOptions(
   );
   // A Standard Mac's other picture is coded here, and names no passthrough.
   return target.passthroughs.includes("apple-adaptive")
-    ? [...offered, GATEWAY_ADAPTIVE]
+    ? [...offered, gatewayAdaptive()]
     : offered;
 }
 
@@ -516,18 +502,18 @@ function pictureOptions(
 // the link and never lossless, and lossless, for a link with room: Wi-Fi or
 // better where it settles to lossless, wired where it is lossless throughout.
 const PICTURE_KINDS: {
-  label: string;
-  note: string;
+  label: PlainKey;
+  note: PlainKey;
   pictures: readonly Passthrough[];
 }[] = [
   {
-    label: "Adaptive",
-    note: "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, in H.264 or in VP9 at 4:4:4, or its tiles. Never lossless.",
+    label: "choice.kind.adaptive",
+    note: "choice.kind.adaptive.note",
     pictures: ["wlshare-video", "wlshare-vp9", "wlshare-tiles-progressive"],
   },
   {
-    label: "Lossless (requires high bandwidth)",
-    note: "Exact once the desktop is still, or throughout, for many times the adaptive pictures' bytes. Wi-Fi or better is recommended for the picture that settles to lossless, and a wired connection for the fully lossless one; not recommended on a phone or tablet.",
+    label: "choice.kind.lossless",
+    note: "choice.kind.lossless.note",
     pictures: ["wlshare-tiles-motion", "wlshare-tiles-lossless"],
   },
 ];
@@ -549,10 +535,12 @@ function pictureKinds(pictures: PictureOption[] | null): PictureKind[] | null {
     );
     const disabled = members.every((option) => option.disabled);
     return {
-      label: kind.label,
+      label: t(kind.label),
       note: disabled
-        ? [...new Set(members.map((option) => option.note))].join(" ")
-        : kind.note,
+        ? [...new Set(members.map((option) => option.note))].join(
+            t("choice.noteSeparator"),
+          )
+        : t(kind.note),
       disabled,
       pictures: members,
     };
@@ -561,25 +549,28 @@ function pictureKinds(pictures: PictureOption[] | null): PictureKind[] | null {
 
 // The gateway's own picture of a Standard Mac: its lossless Full quality, zlib,
 // inflated by the gateway and coded as the tiles, as any picture coded here is.
-const GATEWAY_ADAPTIVE: PictureOption = {
-  value: null,
-  label: "Gateway adaptive, settles to lossless",
-  note: "The Mac's lossless Full quality, coded by the gateway as tiles that fit this browser's link: JPEG while a region changes, lossless once it has settled. Resumes when this browser comes back.",
-  disabled: false,
-};
+function gatewayAdaptive(): PictureOption {
+  return {
+    value: null,
+    label: t("choice.gatewayAdaptive"),
+    note: t("choice.gatewayAdaptive.note"),
+    disabled: false,
+  };
+}
 
-const FOLLOWS: Record<"window" | "screen", SizeOption> = {
-  window: {
-    value: "window",
-    label: "This window's size",
-    note: "The desktop follows the window as it changes.",
-  },
-  screen: {
-    value: "window",
-    label: "This screen's size",
-    note: "Asked for once, in landscape. Rotating does not change it.",
-  },
-};
+function followed(follows: "window" | "screen"): SizeOption {
+  return follows === "window"
+    ? {
+        value: "window",
+        label: t("choice.size.window"),
+        note: t("choice.size.window.note"),
+      }
+    : {
+        value: "window",
+        label: t("choice.size.screen"),
+        note: t("choice.size.screen.note"),
+      };
+}
 
 /**
  * The ways `target`'s desktop can be sized from a client that `follows`.
@@ -599,8 +590,8 @@ function sizeOptions(
     return [
       {
         value: "target",
-        label: "The remote's own size",
-        note: "This target is shown at the size its server has.",
+        label: t("choice.size.remote"),
+        note: t("choice.size.remote.note"),
       },
     ];
   }
@@ -611,12 +602,16 @@ function sizeOptions(
     fallback: boolean,
   ): SizeOption => ({
     value,
-    label: `${size.w}×${size.h}${fallback ? " (default)" : ""}`,
-    note: `${fallback ? "The default size." : "The size set for this target."} The desktop stays at it.`,
+    label: fallback
+      ? t("choice.size.default", { w: size.w, h: size.h })
+      : t("choice.size.points", { w: size.w, h: size.h }),
+    note: fallback
+      ? t("choice.size.default.note")
+      : t("choice.size.configured.note"),
   });
   const configured = target.size ? [kept(target.size, "target", false)] : [];
   if (target.resize && follows) {
-    return [...configured, FOLLOWS[follows]];
+    return [...configured, followed(follows)];
   }
   if (target.size === null) {
     return [kept(target.defaultSize, "target", true)];
@@ -647,19 +642,17 @@ function soundRow(
     {
       value: "opus",
       label: "Opus",
-      note: !plays
-        ? "This browser has no WebCodecs AudioDecoder to play it with."
-        : "Compressed, up to 192 kbit/s, lower while the link is behind.",
+      note: !plays ? t("choice.sound.noDecoder") : t("choice.sound.opus.note"),
       disabled: !plays,
     },
     {
       value: "flac",
       label: "FLAC",
       note: lossless
-        ? "Lossless, about a megabit a second of music. For a LAN."
+        ? t("choice.sound.flac.note")
         : !plays
-          ? "This browser has no WebCodecs AudioDecoder to play it with."
-          : "This browser's AudioDecoder does not decode FLAC.",
+          ? t("choice.sound.noDecoder")
+          : t("choice.sound.flac.none"),
       disabled: !lossless,
     },
   ];
@@ -669,10 +662,8 @@ function soundRow(
       ?.value ?? "off";
   return {
     row: {
-      label: "Sound",
-      note: plays
-        ? "Take the remote's sound and play it here."
-        : "This browser has no WebCodecs AudioDecoder, so it cannot play the remote's sound.",
+      label: t("choice.sound"),
+      note: plays ? t("choice.sound.note") : t("audio.noDecoder"),
       checked: audio !== "off",
       disabled: !plays,
       formats,
@@ -685,15 +676,12 @@ function soundRow(
 // put them: an RDP host over its channels, wlshare over its extensions. Each
 // tick plugs its device in for the session, and this browser's camera or
 // microphone opens while an application on the remote uses it.
-const DEVICES: Record<"camera" | "microphone", Omit<DeviceRow, "checked">> = {
-  camera: {
-    label: "Camera (experimental)",
-    note: "Give the remote a camera for the session, as H.264. This browser's camera opens while an application on the remote uses it. For a call.",
-  },
-  microphone: {
-    label: "Microphone (experimental)",
-    note: "Give the remote a microphone for the session, as speech Opus. This browser's microphone opens while an application on the remote records. For a call or a recording.",
-  },
+const DEVICES: Record<
+  "camera" | "microphone",
+  { label: PlainKey; note: PlainKey }
+> = {
+  camera: { label: "choice.camera", note: "choice.camera.note" },
+  microphone: { label: "choice.microphone", note: "choice.microphone.note" },
 };
 
 /**
@@ -709,37 +697,41 @@ function deviceRow(
     return { row: null, offered: false };
   }
   const offered = remembered === true;
-  return { row: { ...DEVICES[device], checked: offered }, offered };
+  const { label, note } = DEVICES[device];
+  return { row: { label: t(label), note: t(note), checked: offered }, offered };
 }
 
 // A Standard Mac's screens: one at a time, the Mac's own picture passed, or every
 // screen at once as Combined Display, which the gateway codes from the Mac's Full
 // quality, a screen denser than this display scaled down to it there.
-const VIEWS: ViewOption[] = [
-  {
-    value: "one",
-    label: "One at a time (beta)",
-    note: "The main screen first, the others in the display menu, in the picture chosen below.",
-  },
-  {
-    value: "combined",
-    label: "Combined (alpha)",
-    note: "Every screen at once, as Apple's viewer's Combined Display: the Mac's Full quality, sent as tiles by the gateway, which fit it to the link. Best for two screens that fit one window.",
-  },
-];
+function views(): ViewOption[] {
+  return [
+    {
+      value: "one",
+      label: t("choice.view.one"),
+      note: t("choice.view.one.note"),
+    },
+    {
+      value: "combined",
+      label: t("choice.view.combined"),
+      note: t("choice.view.combined.note"),
+    },
+  ];
+}
 
-// Why a Standard Mac's own picture is no choice under Combined Display.
-const COMBINED_PICTURE =
-  "Not with Combined Display, which is the gateway's tiles of every screen.";
+// Why a Standard Mac's own picture is no choice under Combined Display is
+// `choice.view.combinedPicture`.
 
 // The second display against the first: the edge of the first a window dragged
 // over arrives on the second from. The right is where it has always been.
-const PLACEMENTS: PlacementOption[] = [
-  { value: "right", label: "Right" },
-  { value: "left", label: "Left" },
-  { value: "top", label: "Top" },
-  { value: "bottom", label: "Bottom" },
-];
+function placements(): PlacementOption[] {
+  return [
+    { value: "right", label: t("choice.placement.right") },
+    { value: "left", label: t("choice.placement.left") },
+    { value: "top", label: t("choice.placement.top") },
+    { value: "bottom", label: t("choice.placement.bottom") },
+  ];
+}
 
 /**
  * `target`'s pipeline as the picker shows it: nothing where it is no choice, and
@@ -759,32 +751,28 @@ function pipelineOptions(
     return { options: null, pipeline: "high-quality" };
   }
   const composes = abilities.rdpGraphics;
-  const noDecoder =
-    "This browser has no VideoDecoder that takes the host's H.264.";
+  const noDecoder = t("choice.pipeline.noDecoder");
+  const noComposing = t("choice.noComposing");
   const options: PipelineOption[] = [
     {
       value: "high-quality",
-      label: "High quality",
-      note: composes
-        ? "The pipeline's codecs without H.264, composed by this page. Adaptive by frame rate: a slower link gets fewer frames, none of them coarser. Exact where the host's policy is Lossless, and otherwise mostly at full quality at once, the rest sharpened within a moment of going still."
-        : NO_COMPOSING,
+      label: t("choice.pipeline.highQuality"),
+      note: composes ? t("choice.pipeline.highQuality.note") : noComposing,
       disabled: !composes,
     },
     {
       value: "adaptive-desktop",
-      label: "H.264 full screen (beta)",
-      note: abilities.rdpVideo
-        ? "The whole desktop in H.264, which the host fits to the link, played by this browser's own video decoder with nothing composed in the page: the least memory and processor of the three. Recommended on a phone or tablet."
-        : noDecoder,
+      label: t("choice.pipeline.desktop"),
+      note: abilities.rdpVideo ? t("choice.pipeline.desktop.note") : noDecoder,
       disabled: !abilities.rdpVideo,
     },
     {
       value: "adaptive-region",
-      label: "H.264 region (alpha)",
+      label: t("choice.pipeline.region"),
       note: !composes
-        ? NO_COMPOSING
+        ? noComposing
         : abilities.rdpH264
-          ? "H.264 where the desktop moves like video and the pipeline's other codecs elsewhere, both fitted to the link: the H.264 by its rate, the rest coarser first while the link is behind. Composed by this page beside a video decoder, the most memory of the three: not recommended on a phone or tablet."
+          ? t("choice.pipeline.region.note")
           : noDecoder,
       disabled: !composes || !abilities.rdpH264,
     },
@@ -815,9 +803,9 @@ function viewRows(
   standardView: StandardView;
   pictures: PictureOption[] | null;
 } {
-  const views = target.standardView ? VIEWS : null;
+  const shown = target.standardView ? views() : null;
   const standardView =
-    views?.find((option) => option.value === remembered)?.value ?? "one";
+    shown?.find((option) => option.value === remembered)?.value ?? "one";
   const offered = target.passthroughs.some(
     (passthrough) => passthrough !== "rdp-graphics",
   )
@@ -828,10 +816,14 @@ function viewRows(
       ? offered.map((option) =>
           option.value === null
             ? option
-            : { ...option, note: COMBINED_PICTURE, disabled: true },
+            : {
+                ...option,
+                note: t("choice.view.combinedPicture"),
+                disabled: true,
+              },
         )
       : offered;
-  return { views, standardView, pictures };
+  return { views: shown, standardView, pictures };
 }
 
 /**
@@ -859,8 +851,9 @@ export function targetOptions(
   const microphone = deviceRow(target, "microphone", remembered?.microphone);
   // An RDP host's pipeline is passed whatever is chosen.
   const always = target.passthroughs.includes("rdp-graphics");
+  const graphics = rdpGraphics();
   const passed: PassedNote | null = always
-    ? { label: RDP_GRAPHICS.label, note: RDP_GRAPHICS.note }
+    ? { label: graphics.label, note: graphics.note }
     : null;
   const { views, standardView, pictures } = viewRows(
     target,
@@ -881,14 +874,14 @@ export function targetOptions(
           option.value === remembered.passthrough,
       ) ?? able[0]
     )?.value ?? null;
-  const placements = target.placement ? PLACEMENTS : null;
+  const placed = target.placement ? placements() : null;
   const choices: Choices = {
     size,
     audio: sound.audio,
     passthrough,
     placement:
-      placements?.find((option) => option.value === remembered?.placement)
-        ?.value ?? "right",
+      placed?.find((option) => option.value === remembered?.placement)?.value ??
+      "right",
     pipeline: drawn.pipeline,
     standardView,
     camera: camera.offered,
@@ -899,7 +892,7 @@ export function targetOptions(
     soundRow: sound.row,
     cameraRow: camera.row,
     microphoneRow: microphone.row,
-    placements,
+    placements: placed,
     pipelines: drawn.options,
     views,
     passed,
@@ -931,13 +924,13 @@ function blockedReason(
     !abilities.rdpGraphics &&
     !(target.pipeline && abilities.rdpVideo)
   ) {
-    return RDP_GRAPHICS.blocked;
+    return rdpGraphics().blocked;
   }
   if (target.passthroughs.includes("apple-media") && !pictured) {
-    return NO_APPLE_PICTURE;
+    return t("choice.noApplePicture");
   }
   if (target.protocol === "vnc" && target.subtype === "wlshare" && !pictured) {
-    return NO_WLSHARE_PICTURE;
+    return t("choice.noWlsharePicture");
   }
   return null;
 }

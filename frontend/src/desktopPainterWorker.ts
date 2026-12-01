@@ -35,6 +35,7 @@
 import { stopEgfx } from "./egfxCompositor.ts";
 import { createGraphicsPicture, type PicturePart } from "./egfxPicture.ts";
 import { createFramePainter, type FramePainter } from "./framePainter.ts";
+import { type Language, setLanguage } from "./i18n/index.ts";
 import type { MosaicView } from "./mosaic.ts";
 import { createPlanesPicture } from "./planesPicture.ts";
 import { batchFrameContinued, binaryFrameKind } from "./protocol.ts";
@@ -61,6 +62,11 @@ export type PainterCommand =
       graphics: OffscreenCanvas;
       /** How this page decodes the streams it is sent (softwareSupport.ts). */
       decoding: PageDecoding;
+      /**
+       * The page's language, which a worker does not share: what goes wrong with
+       * the picture is said from here, in it (framePainter.ts).
+       */
+      language: Language;
     }
   | {
       type: "frame";
@@ -309,6 +315,7 @@ export function createPainterWorker(
     handle(command) {
       switch (command.type) {
         case "init":
+          setLanguage(command.language);
           canvas = command.canvas;
           // `alpha: false` for the same reason the element's context asked for
           // it: the framebuffer is opaque. `desynchronized` does not come

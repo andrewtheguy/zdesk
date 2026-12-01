@@ -13,6 +13,7 @@
 import { APPLE_ELD_CODEC, appleEldConfig } from "./appleMedia.ts";
 import { type Scheduled, scheduleBuffer } from "./audioSchedule.ts";
 import { FLAC_CODEC, flacConfig } from "./flacSound.ts";
+import { t } from "./i18n/index.ts";
 
 /** What `audioFormat` said, which is everything needed to play the packets. */
 export interface AudioFormat {
@@ -248,8 +249,8 @@ export function createAudioPlayer(
         close();
         handlers.onError(
           e instanceof Error && e.name === "NotSupportedError"
-            ? `This browser cannot decode the ${format.codec} audio the gateway sends.`
-            : "This browser's audio decoder failed.",
+            ? t("audio.cannotDecode", { codec: format.codec })
+            : t("audio.decoderFailed"),
         );
       },
     });

@@ -20,6 +20,7 @@
 import { type ReactNode, useRef } from "react";
 import { displayTabName, displayTabUrl, showDisplayTab } from "./displayTab.ts";
 import { useDockedHeight, useIsDesktop } from "./dockedPanel.ts";
+import { t } from "./i18n/index.ts";
 import type { DisplayInfo } from "./protocol.ts";
 
 interface Props {
@@ -83,11 +84,11 @@ export default function DisplayPanel({
   return (
     <div className="panel" ref={panelRef}>
       <div className="panel-header">
-        <span className="panel-title">Display</span>
+        <span className="panel-title">{t("menu.display")}</span>
         <button
           type="button"
           className="panel-close"
-          aria-label="Close display picker"
+          aria-label={t("display.picker.close")}
           onClick={onClose}
         >
           ✕
@@ -133,7 +134,7 @@ export default function DisplayPanel({
             (display) =>
               display.tab !== null && (
                 <DisplayTabLink key={display.id} tab={display.tab}>
-                  Open {display.label} in a new tab ↗
+                  {t("display.picker.openInTab", { display: display.label })}
                 </DisplayTabLink>
               ),
           )}

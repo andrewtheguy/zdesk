@@ -4464,6 +4464,48 @@ rejects an unsupported media type or malformed inline image. A path is read on
 each request, so replacing that file changes the served logo without restarting
 the gateway.
 
+### Languages
+
+zDesk speaks English, Simplified Chinese and Traditional Chinese (`en`, `zh-CN`,
+`zh-TW`), the languages of zdesk.dev. Each surface takes its language from a
+setting rather than from the machine it runs on, and none of them guesses:
+
+- **A served gateway's page:** `[server].language`, `en` when absent. It is a
+  `[server]` key because a managed instance has no `[server]`.
+- **The TUI and every page it serves:** `language` in `tui.toml`. This covers
+  its landing page, its PIN page and every instance's page, since an instance's
+  config has no `[server]` to name one. The TUI asks for it on its first start
+  (or whenever `tui.toml` names none), and `L` changes it afterwards. A worker
+  is handed the TUI's language on its command line, so an instance picks up a
+  change at its next start.
+- **The command line's help:** `--lang`, `en` when absent. The English help
+  names the flag in Chinese on its first line. The flag changes the help and
+  nothing else.
+
+The page reads its language from `GET /api/config` before it draws anything, and
+sets the document's `lang` from it. The page and the Rust side keep their own
+tables, each holding every key in all three languages:
+
+| Side | Tables | What catches a missing translation |
+|---|---|---|
+| Page | `frontend/src/i18n/` | the type check |
+| Rust | `locales/*.toml` (embedded by `rust-i18n`) | a unit test |
+
+zh-CN and zh-TW are each translated from the English, never one from the other,
+since their technical terms differ.
+
+Text a component writes itself is translated. Text that passes through is
+not:
+
+- logs;
+- the TOML keys and values of a config;
+- clap's parse errors;
+- the cause under an error from below: an I/O error, a config refusal, a
+  failed connection to a host, the detail of a message the gateway sends the
+  page.
+
+Each of those is English wherever it shows.
+
 ### Throughput meter
 
 #### Scope and configuration

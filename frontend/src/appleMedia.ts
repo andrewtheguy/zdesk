@@ -40,6 +40,8 @@
 // that can find such a target unstartable is one without WebCodecs, where neither
 // of the Mac's pictures has a decoder (targetChoices.ts).
 
+import { t } from "./i18n/index.ts";
+
 /**
  * The picture asked about: the largest the Mac announces, a 3840×2160 display's, as
  * its sequence parameter set names it (`parse_sps` in src/vnc_apple_media.rs) —
@@ -250,7 +252,7 @@ export function appleEldConfig(format: {
   }
   const form = soundForm;
   if (!form) {
-    throw new Error("This browser does not decode the Mac's AAC-ELD sound.");
+    throw new Error(t("audio.aacEldUndecoded"));
   }
   return {
     codec: ELD_DECODE_CODEC,

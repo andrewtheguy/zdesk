@@ -27,9 +27,11 @@
 // goes. On an iPhone or an iPad a worker is ended only once it has stopped the
 // compositor's pool (`endPainter`), whose threads iOS would keep, with the memory,
 // until the tab closes.
+
 import { decodesAppleMedia } from "./appleMedia.ts";
 import type { PainterCommand, PainterEvent } from "./desktopPainterWorker.ts";
 import type { PicturePart } from "./egfxPicture.ts";
+import { language } from "./i18n/index.ts";
 import { keepsEndedWorkers } from "./memoryBudget.ts";
 import type { MosaicView } from "./mosaic.ts";
 import { batchFrameSequence } from "./protocol.ts";
@@ -228,6 +230,7 @@ export function desktopPainterFor(
         runs: runnableDecoders(),
         nativeHevc: decodesAppleMedia(),
       },
+      language: language(),
     },
     [offscreen, offscreenGraphics],
   );

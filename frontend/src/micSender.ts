@@ -15,6 +15,7 @@
 // voice mode at a low bitrate, on any link. The gateway decodes it to the PCM
 // the remote records in.
 
+import { t } from "./i18n/index.ts";
 import { encodeMicFrame } from "./protocol";
 
 export interface MicSenderCallbacks {
@@ -116,16 +117,14 @@ function captureRefusal(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
   switch (name) {
     case "NotAllowedError":
-      return "this browser was not allowed to use the microphone; allow it in the site's settings";
+      return t("mic.notAllowed");
     case "NotFoundError":
     case "OverconstrainedError":
-      return "this browser has no microphone to offer";
+      return t("mic.none");
     case "NotReadableError":
-      return "the microphone could not be opened; another application may be using it";
+      return t("mic.busy");
     default:
-      return e instanceof Error && e.message
-        ? e.message
-        : "the microphone could not be opened";
+      return e instanceof Error && e.message ? e.message : t("mic.notOpened");
   }
 }
 
@@ -150,10 +149,10 @@ async function requestMicrophone(): Promise<MediaStreamTrack> {
   }
   const track = stream.getAudioTracks()[0];
   if (!track) {
-    for (const t of stream.getTracks()) {
-      t.stop();
+    for (const each of stream.getTracks()) {
+      each.stop();
     }
-    throw new Error("the microphone produced no audio track");
+    throw new Error(t("mic.noTrack"));
   }
   return track;
 }
@@ -166,15 +165,13 @@ export async function startMicSender(
   callbacks: MicSenderCallbacks,
 ): Promise<MicSender> {
   if (typeof AudioEncoder === "undefined") {
-    throw new Error("this browser has no AudioEncoder");
+    throw new Error(t("mic.noEncoder"));
   }
   if (typeof MediaStreamTrackProcessor === "undefined") {
-    throw new Error(
-      "this browser cannot read microphone audio (no MediaStreamTrackProcessor)",
-    );
+    throw new Error(t("mic.noProcessor"));
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error("this browser offers no microphone capture");
+    throw new Error(t("mic.noCapture"));
   }
   // Checked at 48 kHz, the rate a browser's microphone almost always runs at,
   // since the real one is known only once a microphone is open. The encoder
@@ -183,7 +180,7 @@ export async function startMicSender(
     opusConfig(48_000),
   ).catch(() => ({ supported: false }));
   if (!support.supported) {
-    throw new Error("this browser cannot encode Opus from the microphone");
+    throw new Error(t("mic.cannotEncode"));
   }
 
   let stopped = false;
@@ -277,9 +274,7 @@ export async function startMicSender(
     try {
       encode(data);
     } catch (e) {
-      stop(
-        e instanceof Error ? e.message : "the microphone could not be encoded",
-      );
+      stop(e instanceof Error ? e.message : t("mic.notEncoded"));
     } finally {
       data.close();
     }
@@ -308,13 +303,13 @@ export async function startMicSender(
       } catch (e) {
         captureEnded(
           reader,
-          e instanceof Error ? e.message : "the microphone capture failed",
+          e instanceof Error ? e.message : t("mic.captureFailed"),
         );
         break;
       }
       if (result.done || stopped) {
         result.value?.close();
-        captureEnded(reader, "the microphone stopped");
+        captureEnded(reader, t("mic.stopped"));
         break;
       }
       take(result.value);
@@ -336,7 +331,7 @@ export async function startMicSender(
       opening = false;
       if (!stopped) {
         callbacks.onCaptureError(
-          e instanceof Error ? e.message : "the microphone could not be opened",
+          e instanceof Error ? e.message : t("mic.notOpened"),
         );
       }
       return;
@@ -389,7 +384,7 @@ export async function startMicSender(
 
   socket.onclose = (ev) => {
     // 4002 is the gateway saying the target carries no microphone.
-    stop(ev.code === 4002 ? "this target carries no microphone" : null);
+    stop(ev.code === 4002 ? t("mic.notCarried") : null);
   };
 
   return { stop: () => stop(null) };

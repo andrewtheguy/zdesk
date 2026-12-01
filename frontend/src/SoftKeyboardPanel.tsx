@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useDockedHeight } from "./dockedPanel.ts";
+import { t } from "./i18n/index.ts";
 import {
   type CellId,
   cellsOf,
@@ -21,6 +22,7 @@ import {
   PAGE_PC,
   PAGES,
   type PageId,
+  type SoftKeyDefinition,
   shiftHeld,
 } from "./softKeyboard.ts";
 import {
@@ -400,14 +402,21 @@ function useSoftKeyEngine(
 // ── Cells ──
 
 // The keys named by something other than what is drawn on them: an arrow is a
-// glyph, and so is the phone pages' Super.
-const SPOKEN_NAMES: ReadonlyMap<string, string> = new Map([
-  ["ArrowLeft", "Left"],
-  ["ArrowUp", "Up"],
-  ["ArrowDown", "Down"],
-  ["ArrowRight", "Right"],
-  ["MetaLeft", "Super"],
+// glyph, and so is the phone pages' Super, which is a key's name and is not
+// translated.
+const SPOKEN_NAMES: ReadonlyMap<string, () => string> = new Map([
+  ["ArrowLeft", () => t("keyboard.left")],
+  ["ArrowUp", () => t("keyboard.up")],
+  ["ArrowDown", () => t("keyboard.down")],
+  ["ArrowRight", () => t("keyboard.right")],
+  ["MetaLeft", () => "Super"],
 ]);
+
+// What a cell shows. The Sticky key's word is the page's own, and every other
+// cap is a key's name or its glyph, which stay as they are.
+function capOf(def: SoftKeyDefinition, shift: boolean): string {
+  return def.type === "sticky" ? t("keyboard.sticky") : labelOf(def, shift);
+}
 
 // A modifier that is a key sent alone: every one while the Sticky key is off.
 function isBareModifier(cell: LayoutCell, sticky: boolean): boolean {
@@ -418,10 +427,10 @@ function isBareModifier(cell: LayoutCell, sticky: boolean): boolean {
 function nameOf(cell: LayoutCell): string {
   const { def } = cell;
   if (def.type === "special") {
-    return SPOKEN_NAMES.get(def.code) ?? def.label;
+    return SPOKEN_NAMES.get(def.code)?.() ?? def.label;
   }
   if (def.type === "sticky") {
-    return "Sticky modifiers";
+    return t("keyboard.stickyModifiers");
   }
   return labelOf(def, false);
 }
@@ -452,7 +461,7 @@ function Cell({ cell, shift, active, modifier, sticky }: CellProps) {
       />
     );
   }
-  const label = labelOf(def, shift);
+  const label = capOf(def, shift);
   const hint =
     def.type === "printable" &&
     !shift &&
@@ -686,7 +695,7 @@ export function SoftKeyboardPanel({
           <button
             type="button"
             className="sk-drag-handle"
-            aria-label="Drag soft keyboard"
+            aria-label={t("keyboard.drag")}
             onPointerDown={handleDragStart}
           >
             ⠿
@@ -694,7 +703,7 @@ export function SoftKeyboardPanel({
           <button
             type="button"
             className="sk-close"
-            aria-label="Close soft keyboard"
+            aria-label={t("keyboard.close")}
             onClick={() => {
               if (!dragRef.current) {
                 onClose();
@@ -726,7 +735,7 @@ export function SoftKeyboardPanel({
             <button
               type="button"
               className="sk-close"
-              aria-label="Close soft keyboard"
+              aria-label={t("keyboard.close")}
               onClick={onClose}
             >
               ✕
@@ -777,7 +786,7 @@ export function SoftKeyboardPanel({
               aria-hidden="true"
               style={{ left: `${preview.x}px`, top: `${preview.y}px` }}
             >
-              {labelOf(cell.def, shift)}
+              {capOf(cell.def, shift)}
             </div>
           );
         })}
