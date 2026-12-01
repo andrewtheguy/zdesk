@@ -122,7 +122,7 @@ camera and microphone, and how its picture reaches the browser.
 
 | Server | Target | Displays | Sound | Camera and microphone | Picture |
 |---|---|---|---|---|---|
-| Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality or adaptive H.264; lossless when the host's policy requests it; tiles from the gateway on the bitmap path |
+| Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality, H.264 full screen (beta) or H.264 region (alpha); lossless when the host's policy requests it; tiles from the gateway on the bitmap path |
 | macOS Screen Sharing, High Performance | `vnc`, `subtype = "ard-high-performance"` | one virtual display, following the window at its density; or two, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | AAC-ELD, always | no | the Mac's HEVC or its H.264 (beta), passed through |
 | macOS Screen Sharing, Standard | `vnc`, `subtype = "ard"`, the unofficial `virtual_display = true` included | the Mac's physical displays, one or all, at their own size and density; the unofficial virtual display follows the window | none | no | tiles from the gateway of the Mac's lossless Full quality, which settle to lossless; or the Mac's Adaptive picture, passed through (beta) |
 | wlshare on Linux | `vnc`, `subtype = "wlshare"` | the compositor's outputs, switched from the picker or, on *All Displays* over two of them, the second shown in a browser tab of its own (beta); a headless one follows the window at its density | Opus or FLAC | yes, experimental | its own H.264 of the whole desktop, passed through, paced to the browser's link |
@@ -2480,7 +2480,7 @@ and `GET /api/targets` carries it:
 
 | Target | Window drives the size | Sound | Passthrough | Graphics | Camera and microphone |
 |---|---|---|---|---|---|
-| `rdp` | yes | shown | said, not offered: the graphics pipeline, always passed | shown: high quality or adaptive H.264 | shown |
+| `rdp` | yes | shown | said, not offered: the graphics pipeline, always passed | shown: high quality, H.264 full screen or H.264 region | shown |
 | `rdp` with `egfx = false` | no | shown | hidden | hidden | shown |
 | `vnc` | no | hidden | hidden | hidden | hidden |
 | `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video as VP9 at 4:4:4 (alpha), its progressive tiles (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
