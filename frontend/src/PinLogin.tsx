@@ -92,11 +92,16 @@ export default function PinLogin({
         globalThis.location.reload();
         return;
       }
+      // A refusal the page words; else the control plane's own reason for a
+      // request it could not take (its origin, method or body), as it says it.
       const body = (await res.json().catch(() => ({}))) as {
         refusal?: unknown;
+        error?: string;
       };
       setError(
-        refusalText(body.refusal) ?? t("login.failed", { status: res.status }),
+        refusalText(body.refusal) ??
+          body.error ??
+          t("login.failed", { status: res.status }),
       );
       setPin("");
     } catch (cause) {

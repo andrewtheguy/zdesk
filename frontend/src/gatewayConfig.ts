@@ -54,11 +54,17 @@ let pending: Promise<GatewayConfig> | null = null;
  * error. The language falls back to English with it.
  */
 export function gatewayConfig(): Promise<GatewayConfig> {
-  pending ??= gatewayFetch("/api/config", {
-    signal: AbortSignal.timeout(CONFIG_WAIT_MS),
-  })
-    .then((res) => res.json() as Promise<Partial<GatewayConfig>>)
-    .then(parseGatewayConfig)
-    .catch(() => FALLBACK);
+  if (pending === null) {
+    // A browser without `AbortSignal.timeout` (Safari before 16) waits as long
+    // as the request takes: calling it there would throw before the catch below.
+    const signal =
+      typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(CONFIG_WAIT_MS)
+        : undefined;
+    pending = gatewayFetch("/api/config", { signal })
+      .then((res) => res.json() as Promise<Partial<GatewayConfig>>)
+      .then(parseGatewayConfig)
+      .catch(() => FALLBACK);
+  }
   return pending;
 }
