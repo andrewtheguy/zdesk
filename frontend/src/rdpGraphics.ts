@@ -10,10 +10,11 @@
 // drops them takes it away. And a WebGL 2 canvas off the page, as the paint
 // worker's is, to present the picture on (egfxPicture.ts).
 //
-// Where the answer is no the picker will not start such a target, and it rides every
-// session socket this page opens (`gateway.ts`), so a page that comes back to its
-// session saying no is returned to the picker instead of being sent a stream it
-// cannot compose. Nothing is rebuilt for a page that says no, and nothing stands in.
+// Where the answer is no the picker starts such a target only under H.264 full screen,
+// which is played as video and composed by nothing, and greys the other ways of
+// drawing it. The answer rides every session socket this page opens (`gateway.ts`),
+// so a page that comes back saying no to a session drawn any other way is returned
+// to the picker instead of being sent a stream it cannot compose.
 
 let answer: boolean | null = null;
 

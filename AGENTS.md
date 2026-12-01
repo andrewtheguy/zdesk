@@ -18,8 +18,8 @@ belong in the linked documentation.
   own wlroots VNC server (`../wlshare`), reached as `subtype = "wlshare"`.
 - Design, QA and optimization start from these three. Behavior specific to one
   of them is welcome, and when work for them competes with work for other
-  servers, they come first. Other RDP and VNC servers remain supported through
-  each protocol's baseline.
+  servers, they come first. A plain VNC server is reached through the RFB
+  baseline; another RDP server may work but is not tested against.
 - Among the three, Windows and macOS come first: most people connect to them,
   so features are designed and tested on them first. wlshare follows, even
   where it integrates more seamlessly.

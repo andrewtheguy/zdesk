@@ -119,8 +119,9 @@ pub enum Commands {
     ///
     /// The master password is the config's [server].master_password_file when
     /// it names one, else asked for here; `password master create` writes that
-    /// file. The TUI writes its instances' configs itself (p), under the
-    /// keychain's master password.
+    /// file. The TUI writes its instances' configs itself, from a target's
+    /// password ref row on its configure screen (e), under the keychain's
+    /// master password.
     Password {
         #[command(subcommand)]
         action: PasswordAction,

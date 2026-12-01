@@ -7,7 +7,7 @@
 - **Windows 10 和 11 自带的远程桌面**，通过 RDP 及其现代图形管道。Windows 家庭版不能作为远程桌面主机。
 - **macOS 内置的屏幕共享**，两种模式都支持：标准（Standard）和高性能（High Performance）。
 - **Linux**，通过 [wlshare](https://github.com/andrewtheguy/wlshare/blob/main/README.zh-CN.md)，这是我们自己为 wlroots 合成器编写的 VNC 服务器。
-- 其他 RDP 和 VNC 服务器，通过各协议的基础功能。
+- 普通 VNC 服务器，通过 RFB 基础功能；其他 RDP 服务器可能能用，但未经测试。
 
 Windows 和 macOS 主机无需安装任何软件，只需打开系统自带的共享功能。网关提供一个显示桌面的网页，因此任何有浏览器的设备，无论是 Windows、macOS、Linux、iOS 还是 Android，同样无需安装客户端即可访问上述所有桌面。你的桌面因此不局限于某一台设备或某个地点：只要浏览器能访问网关，就能使用你的机器。
 
@@ -72,7 +72,7 @@ zDesk 围绕各平台原生的远程桌面服务器构建：Windows 自带的远
 | 高性能模式 Mac 的 HEVC | ✅ 原生；在 Windows 上仅当 GPU 支持 HEVC 4:4:4 解码时，否则 hevc-wasm | ✅ 原生 | ⚠️ 仅 hevc-wasm |
 | wlshare 的 VP9 4:4:4（alpha） | ✅ | ❌ 在选择器中置灰 | ✅ |
 | 高性能模式 Mac 的声音（AAC-ELD） | ✅ | ✅ 16.4 到 18 除外，它们完全没有声音 | ❌ |
-| 无损 FLAC 声音 | ✅ | ❌ 仅 Opus | ✅ |
+| 无损 FLAC 声音 | ✅ | ❌ 截至 27.2：在选择器中置灰，仅 Opus | ✅ |
 | 浏览器自己保留的组合键（⌘W、⌘T、⌘N） | ✅ 在应用窗口或沉浸式全屏中 | ❌ | ❌ |
 
 hevc-wasm 是页面的软件 HEVC 解码器：网关在其安装目录的 `share/zdesk` 中找到发布归档时提供它，归档放在别处时由 `[hevc_wasm]` 指明。它和浏览器都无法解码 HEVC 时，如果浏览器具备 `VideoDecoder`，选择器提供 Mac 的 H.264（beta）；没有它时，两种画面都不提供，该目标无法启动。
@@ -123,10 +123,15 @@ username = "Administrator"
 password_ref = "workstation"
 ```
 
-然后粘贴各个密码，它们都在你的主密码之下保存（见 [目标密码](https://zdesk.dev/zh-CN/guides/zdesk#target-passwords)）：`password master create` 询问新的主密码，把它写入该文件（只有你能读取），并输出配置所需的 `[master]` 块；`password hash` 输出网页登录密码经加密的 bcrypt 哈希，以 `site_passwd_hash = "…"` 的形式粘贴；`password encrypt` 输出目标的加密密码，以 `workstation = "…"` 的形式添加到 `[passwords]` 下。
+然后粘贴各个密码，它们都在你的主密码之下保存（见 [目标密码](https://zdesk.dev/zh-CN/guides/zdesk#target-passwords)）：`password master create` 询问新的主密码，把它写入该文件（只有你能读取），并输出一个 `[master]` 块。请先把它粘贴到配置中再继续，因为接下来的两个命令要读取它：
 
 ```sh
 zdesk password master create
+```
+
+`password hash` 输出网页登录密码经加密的 bcrypt 哈希，以 `site_passwd_hash = "…"` 的形式粘贴；`password encrypt` 输出目标的加密密码，以 `workstation = "…"` 的形式添加到 `[passwords]` 下：
+
+```sh
 zdesk password hash      # 网页登录的密码
 zdesk password encrypt   # 目标的密码
 ```

@@ -12,7 +12,8 @@ to your machines. It connects to:
   Performance.
 - **Linux**, through [wlshare](https://github.com/andrewtheguy/wlshare), our own
   VNC server for wlroots compositors.
-- Other RDP and VNC servers, through each protocol's baseline.
+- A plain VNC server, through the RFB baseline; another RDP server may work but
+  is not tested against.
 
 Windows and macOS need nothing installed on the host, only their own sharing
 switched on. The gateway serves one web page that shows the desktop, so anything
@@ -147,7 +148,7 @@ What each server and browser does and does not do, in one place.
 | A High Performance Mac's HEVC | ✅ native; on Windows only where the GPU decodes HEVC 4:4:4, else hevc-wasm | ⚠️ native, and may halve its colour to 4:2:0 | ⚠️ hevc-wasm only |
 | wlshare's VP9 at 4:4:4 (alpha) | ✅ | ❌ greyed at the picker | ✅ |
 | A High Performance Mac's sound (AAC-ELD) | ✅ | ✅ except 16.4 to 18, which play no sound at all | ❌ |
-| Lossless FLAC sound | ✅ | ❌ Opus only | ✅ |
+| Lossless FLAC sound | ✅ | ❌ as of 27.2: greyed at the picker, Opus only | ✅ |
 | Key chords the browser keeps for itself (⌘W, ⌘T, ⌘N) | ✅ in an app window or Immersive full screen | ❌ | ❌ |
 
 hevc-wasm is the page's software HEVC decoder, served by a gateway that finds
@@ -229,12 +230,18 @@ password_ref = "workstation"
 Then paste in the passwords, kept under your master password (see
 [Target passwords](https://zdesk.dev/guides/zdesk#target-passwords)): `password master create`
 asks for a new master password, writes it to that file, readable by you alone, and
-prints a `[master]` block for the config; `password hash` prints the web login's
-password as an encrypted bcrypt hash, pasted as `site_passwd_hash = "…"`, and `password encrypt`
-the target's, added as `workstation = "…"` under `[passwords]`.
+prints a `[master]` block. Paste it into the config before going on, since the next two
+commands read it:
 
 ```sh
 zdesk password master create
+```
+
+`password hash` prints the web login's password as an encrypted bcrypt hash, pasted as
+`site_passwd_hash = "…"`, and `password encrypt` the target's, added as `workstation = "…"`
+under `[passwords]`:
+
+```sh
 zdesk password hash      # the web login's password
 zdesk password encrypt   # the target's
 ```
