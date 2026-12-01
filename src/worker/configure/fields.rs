@@ -5,6 +5,8 @@
 //! once, and the test at the bottom fails until it is: every key the parse reads
 //! is a row, or is named as one the screens leave to the file.
 
+use rust_i18n::t;
+
 use crate::config::{Protocol, Subtype};
 
 /// What a target is, as a person names it: a protocol and the subtype that says
@@ -57,20 +59,20 @@ impl Kind {
     }
 
     /// The name the target list shows.
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> String {
         match self {
-            Self::Rdp => "Windows Remote Desktop",
-            Self::Ard => "Mac Screen Sharing · Standard",
-            Self::ArdHighPerformance => "Mac Screen Sharing · High Perf.",
-            Self::Wlshare => "wlshare",
-            Self::Vnc => "VNC server",
+            Self::Rdp => t!("configure.kind.rdp").into_owned(),
+            Self::Ard => t!("configure.kind.ard").into_owned(),
+            Self::ArdHighPerformance => t!("configure.kind.ard_high_performance").into_owned(),
+            Self::Wlshare => "wlshare".to_owned(),
+            Self::Vnc => t!("configure.kind.vnc").into_owned(),
         }
     }
 
     /// The name the list of kinds offers it under.
-    pub(super) fn choice(self) -> &'static str {
+    pub(super) fn choice(self) -> String {
         match self {
-            Self::Vnc => "Another VNC server",
+            Self::Vnc => t!("configure.kind.another_vnc").into_owned(),
             other => other.label(),
         }
     }
@@ -90,38 +92,22 @@ impl Kind {
             keys.push_str(&format!(", subtype = {:?}", subtype.name()));
         }
         let name = match self {
-            Self::ArdHighPerformance => "High Performance",
-            Self::Vnc => "Another VNC server",
-            other => other.label(),
+            Self::ArdHighPerformance => t!("configure.kind.high_performance").into_owned(),
+            other => other.choice(),
         };
         format!("{name} · {keys}")
     }
 
     /// One or two sentences for the panel under the list of kinds.
-    pub(super) fn about(self) -> &'static str {
-        match self {
-            Self::Rdp => {
-                "Windows' own Remote Desktop, over RDP with NLA. Takes an account, its password \
-                 and, if it has one, a domain. Can lay out two displays."
-            }
-            Self::Ard => {
-                "macOS Screen Sharing in Standard mode: the Mac's own displays, signed in with a \
-                 macOS account. Full or Adaptive picture, chosen in the browser."
-            }
-            Self::ArdHighPerformance => {
-                "macOS Screen Sharing in High Performance mode: a virtual display that follows \
-                 the window or keeps a set size, with the Mac's HEVC or H.264 picture and its \
-                 sound. Can lay out two displays."
-            }
-            Self::Wlshare => {
-                "wlshare, our wlroots VNC server, with its extensions: H.264 video or tiles, \
-                 sound, camera, microphone and virtual displays."
-            }
-            Self::Vnc => {
-                "Any other VNC server, read through the RFB baseline: shown at its own size, \
-                 without sound."
-            }
-        }
+    pub(super) fn about(self) -> String {
+        let key = match self {
+            Self::Rdp => "configure.kind.about.rdp",
+            Self::Ard => "configure.kind.about.ard",
+            Self::ArdHighPerformance => "configure.kind.about.ard_high_performance",
+            Self::Wlshare => "configure.kind.about.wlshare",
+            Self::Vnc => "configure.kind.about.vnc",
+        };
+        t!(key).into_owned()
     }
 
     pub(super) fn default_port(self) -> u16 {
@@ -150,7 +136,8 @@ pub(super) enum Field {
     Relay,
 }
 
-/// A row, the keys of `[[targets]]` it writes, and its label.
+/// A row, the keys of `[[targets]]` it writes, and its label's key in the
+/// string tables.
 pub(super) struct Spec {
     pub field: Field,
     #[cfg_attr(not(test), expect(dead_code, reason = "the key test reads them"))]
@@ -164,67 +151,67 @@ pub(super) const TARGET_FIELDS: &[Spec] = &[
     Spec {
         field: Field::Kind,
         keys: &["protocol", "subtype"],
-        label: "kind",
+        label: "configure.field.kind",
     },
     Spec {
         field: Field::Name,
         keys: &["name"],
-        label: "name",
+        label: "configure.field.name",
     },
     Spec {
         field: Field::Host,
         keys: &["host"],
-        label: "host",
+        label: "configure.field.host",
     },
     Spec {
         field: Field::Port,
         keys: &["port"],
-        label: "port",
+        label: "configure.field.port",
     },
     Spec {
         field: Field::Username,
         keys: &["username"],
-        label: "username",
+        label: "configure.field.username",
     },
     Spec {
         field: Field::Domain,
         keys: &["domain"],
-        label: "domain",
+        label: "configure.field.domain",
     },
     Spec {
         field: Field::Password,
         keys: &["password_ref"],
-        label: "password ref",
+        label: "configure.field.password",
     },
     Spec {
         field: Field::VncPassword,
         keys: &["vnc_password_ref"],
-        label: "vnc password ref",
+        label: "configure.field.vnc_password",
     },
     Spec {
         field: Field::VirtualDisplay,
         keys: &["virtual_display"],
-        label: "virtual display",
+        label: "configure.field.virtual_display",
     },
     Spec {
         field: Field::Size,
         keys: &["size"],
-        label: "size",
+        label: "configure.field.size",
     },
     Spec {
         field: Field::Egfx,
         keys: &["egfx"],
-        label: "graphics pipeline",
+        label: "configure.field.egfx",
     },
     Spec {
         field: Field::VirtualDisplays,
         keys: &["virtual_displays"],
-        label: "virtual displays",
+        label: "configure.field.virtual_displays",
     },
     Spec {
         field: Field::Relay,
         keys: &["relay"],
-        label: "relay",
+        label: "configure.field.relay",
     },
 ];
 
@@ -250,11 +237,12 @@ pub(super) const EDITED_SECTIONS: &[&str] =
 #[cfg(test)]
 pub(super) const UNEDITED_SECTIONS: &[&str] = &["server", "master"];
 
-pub(super) fn label(field: Field) -> &'static str {
+/// A row's label, in the TUI's language.
+pub(super) fn label(field: Field) -> String {
     TARGET_FIELDS
         .iter()
         .find(|spec| spec.field == field)
-        .map_or("", |spec| spec.label)
+        .map_or_else(String::new, |spec| t!(spec.label).into_owned())
 }
 
 /// Whether a target of `kind` takes `field`: the rows its form shows. A row the
@@ -295,33 +283,30 @@ pub(super) fn required(field: Field, kind: Kind) -> bool {
 }
 
 /// The status line's sentence for the focused row.
-pub(super) fn help(field: Field, kind: Kind) -> &'static str {
-    match field {
-        Field::Kind => "what the target is; Enter changes it, and the rows follow",
-        Field::Name => "shown in the browser's target picker; unique in this instance",
-        Field::Host => "the machine's address, as this computer reaches it",
-        Field::Port => "empty is the protocol's standard port",
+pub(super) fn help(field: Field, kind: Kind) -> String {
+    let key = match field {
+        Field::Kind => "configure.help.kind",
+        Field::Name => "configure.help.name",
+        Field::Host => "configure.help.host",
+        Field::Port => "configure.help.port",
         Field::Username => match kind {
-            Kind::Rdp => "the Windows account; NLA sends it with its password",
-            Kind::Ard | Kind::ArdHighPerformance => {
-                "a macOS account on the Mac, not the Screen Sharing password"
-            }
-            Kind::Wlshare | Kind::Vnc => "the account RSA-AES checks; it needs a password with it",
+            Kind::Rdp => "configure.help.username_rdp",
+            Kind::Ard | Kind::ArdHighPerformance => "configure.help.username_mac",
+            Kind::Wlshare | Kind::Vnc => "configure.help.username_vnc",
         },
-        Field::Domain => "the account's domain, if it has one",
+        Field::Domain => "configure.help.domain",
         Field::Password => match kind {
-            Kind::Ard | Kind::ArdHighPerformance => "the macOS account's password",
-            _ => "the account's password, kept encrypted in [passwords]",
+            Kind::Ard | Kind::ArdHighPerformance => "configure.help.password_mac",
+            _ => "configure.help.password",
         },
-        Field::VncPassword => "the VNC server's own password (VncAuth)",
-        Field::VirtualDisplay => {
-            "unofficial: Standard on one resizable virtual display; tested on macOS 26 only"
-        }
-        Field::Size => "kept when a session does not follow the window; empty keeps 1440x900",
-        Field::Egfx => "off draws with bitmaps at the opening size, without resizing",
-        Field::VirtualDisplays => "how many displays the remote lays out; two is beta",
-        Field::Relay => "QA: a zdesk-relay to reach the Mac through; set in the file (f)",
-    }
+        Field::VncPassword => "configure.help.vnc_password",
+        Field::VirtualDisplay => "configure.help.virtual_display",
+        Field::Size => "configure.help.size",
+        Field::Egfx => "configure.help.egfx",
+        Field::VirtualDisplays => "configure.help.virtual_displays",
+        Field::Relay => "configure.help.relay",
+    };
+    t!(key).into_owned()
 }
 
 #[cfg(test)]

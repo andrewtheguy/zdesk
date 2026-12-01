@@ -1,0 +1,1095 @@
+# The configure screens: an instance's zdesk.toml edited in the TUI
+# (src/worker/configure/). Each Chinese text is translated from the English,
+# never one from the other. TOML keys, file names and key letters stay as
+# they are in every language.
+_version = 2
+
+# The frame
+
+["configure.title"]
+en = "zDesk %{version} · %{name} › configure%{view}"
+zh-CN = "zDesk %{version} · %{name} › 配置%{view}"
+zh-TW = "zDesk %{version} · %{name} › 設定%{view}"
+
+["configure.on"]
+en = "on"
+zh-CN = "开"
+zh-TW = "開"
+
+["configure.off"]
+en = "off"
+zh-CN = "关"
+zh-TW = "關"
+
+["configure.none"]
+en = "none"
+zh-CN = "无"
+zh-TW = "無"
+
+# Key bar words
+
+["configure.key.add"]
+en = "add"
+zh-CN = "添加"
+zh-TW = "新增"
+
+["configure.key.back"]
+en = "back"
+zh-CN = "返回"
+zh-TW = "返回"
+
+["configure.key.cancel"]
+en = "cancel"
+zh-CN = "取消"
+zh-TW = "取消"
+
+["configure.key.change"]
+en = "change"
+zh-CN = "更改"
+zh-TW = "變更"
+
+["configure.key.choose"]
+en = "choose"
+zh-CN = "选择"
+zh-TW = "選擇"
+
+["configure.key.delete"]
+en = "delete"
+zh-CN = "删除"
+zh-TW = "刪除"
+
+["configure.key.discard"]
+en = "discard"
+zh-CN = "放弃"
+zh-TW = "捨棄"
+
+["configure.key.edit"]
+en = "edit"
+zh-CN = "编辑"
+zh-TW = "編輯"
+
+["configure.key.edit_file"]
+en = "edit file"
+zh-CN = "编辑文件"
+zh-TW = "編輯檔案"
+
+["configure.key.edit_the_file"]
+en = "edit the file"
+zh-CN = "编辑该文件"
+zh-TW = "編輯該檔案"
+
+["configure.key.field"]
+en = "field"
+zh-CN = "字段"
+zh-TW = "欄位"
+
+["configure.key.keep"]
+en = "keep"
+zh-CN = "保留"
+zh-TW = "保留"
+
+["configure.key.keep_editing"]
+en = "keep editing"
+zh-CN = "继续编辑"
+zh-TW = "繼續編輯"
+
+["configure.key.move"]
+en = "move"
+zh-CN = "移动"
+zh-TW = "移動"
+
+["configure.key.next"]
+en = "next"
+zh-CN = "下一项"
+zh-TW = "下一項"
+
+["configure.key.reload"]
+en = "reload, losing these edits"
+zh-CN = "重新读取，丢弃这些编辑"
+zh-TW = "重新讀取，捨棄這些編輯"
+
+["configure.key.rename"]
+en = "rename"
+zh-CN = "重命名"
+zh-TW = "重新命名"
+
+["configure.key.save"]
+en = "save"
+zh-CN = "保存"
+zh-TW = "儲存"
+
+["configure.key.scroll"]
+en = "scroll"
+zh-CN = "滚动"
+zh-TW = "捲動"
+
+["configure.key.select"]
+en = "select"
+zh-CN = "选择"
+zh-TW = "選取"
+
+["configure.key.switch"]
+en = "switch"
+zh-CN = "切换"
+zh-TW = "切換"
+
+["configure.key.undo"]
+en = "undo"
+zh-CN = "撤销"
+zh-TW = "復原"
+
+# After the editor
+
+["configure.edited.refused"]
+en = "%{name} config is still refused"
+zh-CN = "%{name} 的配置仍被拒绝"
+zh-TW = "%{name} 的設定仍被拒絕"
+
+["configure.edited.valid"]
+en = "%{name} config is valid"
+zh-CN = "%{name} 的配置有效"
+zh-TW = "%{name} 的設定有效"
+
+# The invalid screen
+
+["configure.invalid.title"]
+en = "invalid config"
+zh-CN = "无效配置"
+zh-TW = "無效的設定"
+
+["configure.invalid.explain"]
+en = "These screens only open a config zDesk can read, so this one has to be fixed in the file first. Nothing has been changed."
+zh-CN = "这些画面只能打开 zDesk 能读取的配置，所以这份配置必须先在文件中修好。目前没有更改任何内容。"
+zh-TW = "這些畫面只能開啟 zDesk 能讀取的設定，所以這份設定必須先在檔案中修正。目前沒有變更任何內容。"
+
+["configure.invalid.press_enter"]
+en = "Press Enter to edit it in %{editor}."
+zh-CN = "按 Enter 在 %{editor} 中编辑它。"
+zh-TW = "按 Enter 在 %{editor} 中編輯它。"
+
+["configure.invalid.running"]
+en = "%{name} keeps running on the config it started with"
+zh-CN = "%{name} 继续以启动时的配置运行"
+zh-TW = "%{name} 繼續以啟動時的設定執行"
+
+["configure.invalid.stopped"]
+en = "%{name} cannot start until the file is fixed"
+zh-CN = "文件修好之前，%{name} 无法启动"
+zh-TW = "檔案修正之前，%{name} 無法啟動"
+
+# The overview
+
+["configure.overview.instance"]
+en = "instance"
+zh-CN = "实例"
+zh-TW = "執行個體"
+
+["configure.overview.target"]
+en = "target"
+zh-CN = "目标"
+zh-TW = "目標"
+
+["configure.overview.kind"]
+en = "kind"
+zh-CN = "类型"
+zh-TW = "類型"
+
+["configure.overview.address"]
+en = "address"
+zh-CN = "地址"
+zh-TW = "位址"
+
+["configure.overview.add_target"]
+en = "+ add a target"
+zh-CN = "+ 添加目标"
+zh-TW = "+ 新增目標"
+
+["configure.overview.with_logo"]
+en = "with a logo"
+zh-CN = "有徽标"
+zh-TW = "有標誌"
+
+["configure.overview.no_logo"]
+en = "no logo"
+zh-CN = "无徽标"
+zh-TW = "無標誌"
+
+["configure.overview.default_with"]
+en = "the default, %{logo}"
+zh-CN = "默认，%{logo}"
+zh-TW = "預設，%{logo}"
+
+["configure.overview.meter_into"]
+en = "into %{database}"
+zh-CN = "写入 %{database}"
+zh-TW = "寫入 %{database}"
+
+["configure.overview.release_archive"]
+en = "the release archive"
+zh-CN = "发布的归档文件"
+zh-TW = "發行的封存檔"
+
+["configure.overview.decoder_found"]
+en = "found, the pinned release"
+zh-CN = "已找到，固定的发布版本"
+zh-TW = "已找到，固定的發行版本"
+
+["configure.overview.decoder_missing"]
+en = "not found: Mac H.264 only"
+zh-CN = "未找到：Mac 仅限 H.264"
+zh-TW = "未找到：Mac 只能用 H.264"
+
+["configure.overview.decoder_refused"]
+en = "refused: Enter says why"
+zh-CN = "被拒绝：按 Enter 查看原因"
+zh-TW = "被拒絕：按 Enter 檢視原因"
+
+["configure.overview.unnamed_one"]
+en = "1 named by no target"
+zh-CN = "1 个没有目标引用"
+zh-TW = "1 個沒有目標參照"
+
+["configure.overview.unnamed_many"]
+en = "%{count} named by no target"
+zh-CN = "%{count} 个没有目标引用"
+zh-TW = "%{count} 個沒有目標參照"
+
+["configure.overview.running"]
+en = "%{name} runs the config it started with; r restarts it onto this one"
+zh-CN = "%{name} 以启动时的配置运行；按 r 以这份配置重启它"
+zh-TW = "%{name} 以啟動時的設定執行；按 r 以這份設定重新啟動它"
+
+["configure.overview.reads"]
+en = "%{name} reads this file when it starts"
+zh-CN = "%{name} 启动时读取此文件"
+zh-TW = "%{name} 啟動時讀取此檔案"
+
+["configure.not_running"]
+en = "%{name} is not running; s on the list starts it"
+zh-CN = "%{name} 未在运行；在列表中按 s 启动它"
+zh-TW = "%{name} 未在執行；在清單中按 s 啟動它"
+
+["configure.delete_hint"]
+en = "D deletes the selected target"
+zh-CN = "按 D 删除所选目标"
+zh-TW = "按 D 刪除所選目標"
+
+["configure.already_first"]
+en = "%{name} is already first"
+zh-CN = "%{name} 已经在最前"
+zh-TW = "%{name} 已經在最前面"
+
+["configure.already_last"]
+en = "%{name} is already last"
+zh-CN = "%{name} 已经在最后"
+zh-TW = "%{name} 已經在最後面"
+
+["configure.moved"]
+en = "moved %{name}"
+zh-CN = "已移动 %{name}"
+zh-TW = "已移動 %{name}"
+
+# Sections
+
+["configure.section.branding"]
+en = "branding"
+zh-CN = "品牌"
+zh-TW = "品牌"
+
+["configure.section.meter"]
+en = "throughput meter"
+zh-CN = "吞吐量计量"
+zh-TW = "傳輸量計量"
+
+["configure.section.archive"]
+en = "HEVC decoder"
+zh-CN = "HEVC 解码器"
+zh-TW = "HEVC 解碼器"
+
+["configure.section.passwords"]
+en = "passwords"
+zh-CN = "密码"
+zh-TW = "密碼"
+
+["configure.section.kind"]
+en = "kind"
+zh-CN = "类型"
+zh-TW = "類型"
+
+["configure.section.new_target"]
+en = "new target"
+zh-CN = "新目标"
+zh-TW = "新目標"
+
+# Reviews and what is said once they are written
+
+["configure.review.new_target"]
+en = "new target %{name}"
+zh-CN = "新目标 %{name}"
+zh-TW = "新目標 %{name}"
+
+["configure.review.delete"]
+en = "delete %{name}"
+zh-CN = "删除 %{name}"
+zh-TW = "刪除 %{name}"
+
+["configure.review.password"]
+en = "password %{name}"
+zh-CN = "密码 %{name}"
+zh-TW = "密碼 %{name}"
+
+["configure.review.rename"]
+en = "rename %{name}"
+zh-CN = "重命名 %{name}"
+zh-TW = "重新命名 %{name}"
+
+["configure.review.lines"]
+en = "Changes these lines. Every other line and comment stays as it is."
+zh-CN = "会更改以下这些行。其他每一行和注释都保持不变。"
+zh-TW = "會變更以下這些行。其他每一行和註解都保持不變。"
+
+["configure.review.reads"]
+en = "✓ zDesk reads the result"
+zh-CN = "✓ zDesk 能读取结果"
+zh-TW = "✓ zDesk 能讀取結果"
+
+["configure.review.reads_running"]
+en = "✓ zDesk reads the result; saving does not restart %{name}, r then does"
+zh-CN = "✓ zDesk 能读取结果；保存不会重启 %{name}，之后按 r 才会"
+zh-TW = "✓ zDesk 能讀取結果；儲存不會重新啟動 %{name}，之後按 r 才會"
+
+["configure.review.changed"]
+en = "zdesk.toml changed on disk since it was opened; nothing was written"
+zh-CN = "zdesk.toml 打开后已在磁盘上被更改；未写入任何内容"
+zh-TW = "zdesk.toml 開啟後已在磁碟上變更；未寫入任何內容"
+
+["configure.review.reloaded"]
+en = "read zdesk.toml again; the changes made here are gone"
+zh-CN = "已重新读取 zdesk.toml；在这里所做的更改已丢弃"
+zh-TW = "已重新讀取 zdesk.toml；在這裡所做的變更已捨棄"
+
+["configure.done.saved"]
+en = "saved %{name}"
+zh-CN = "已保存 %{name}"
+zh-TW = "已儲存 %{name}"
+
+["configure.done.deleted"]
+en = "deleted %{name}"
+zh-CN = "已删除 %{name}"
+zh-TW = "已刪除 %{name}"
+
+["configure.done.changed"]
+en = "changed %{name}"
+zh-CN = "已更改 %{name}"
+zh-TW = "已變更 %{name}"
+
+["configure.done.renamed"]
+en = "renamed %{from} to %{to}"
+zh-CN = "已将 %{from} 重命名为 %{to}"
+zh-TW = "已將 %{from} 重新命名為 %{to}"
+
+["configure.done.branding"]
+en = "saved the branding"
+zh-CN = "已保存品牌设置"
+zh-TW = "已儲存品牌設定"
+
+["configure.done.meter"]
+en = "saved the throughput meter"
+zh-CN = "已保存吞吐量计量"
+zh-TW = "已儲存傳輸量計量"
+
+["configure.done.archive"]
+en = "saved the HEVC decoder"
+zh-CN = "已保存 HEVC 解码器"
+zh-TW = "已儲存 HEVC 解碼器"
+
+["configure.done.restart_hint"]
+en = "; r restarts %{name} onto it"
+zh-CN = "；按 r 让 %{name} 以它重启"
+zh-TW = "；按 r 讓 %{name} 以它重新啟動"
+
+# The form
+
+["configure.form.picker"]
+en = "chosen in the browser's picker, not here:"
+zh-CN = "在浏览器的目标选择器中选择，不在这里设置："
+zh-TW = "在瀏覽器的目標選擇器中選擇，不在這裡設定："
+
+["configure.form.discard"]
+en = "discard the changes to %{name}?"
+zh-CN = "放弃对 %{name} 的更改？"
+zh-TW = "捨棄對 %{name} 的變更？"
+
+["configure.form.choose_status"]
+en = "reuse a password another target already names, or type a new one"
+zh-CN = "重用另一个目标已引用的密码，或输入一个新密码"
+zh-TW = "重複使用另一個目標已參照的密碼，或輸入新密碼"
+
+["configure.form.typing_status"]
+en = "typed twice, since neither can be seen"
+zh-CN = "输入两次，因为两次都看不到"
+zh-TW = "輸入兩次，因為兩次都看不見"
+
+["configure.form.required"]
+en = "%{field} is required for a %{kind}"
+zh-CN = "%{kind} 必须填写%{field}"
+zh-TW = "%{kind} 必須填寫%{field}"
+
+["configure.form.relay_fixed"]
+en = "relay is set in the file; f edits it"
+zh-CN = "中继在文件中设置；按 f 编辑"
+zh-TW = "中繼在檔案中設定；按 f 編輯"
+
+# A row's value and hint
+
+["configure.value.not_set"]
+en = "not set"
+zh-CN = "未设置"
+zh-TW = "未設定"
+
+["configure.value.required"]
+en = "required"
+zh-CN = "必填"
+zh-TW = "必填"
+
+["configure.value.optional"]
+en = "optional"
+zh-CN = "可选"
+zh-TW = "選填"
+
+["configure.value.optional_with_password"]
+en = "optional, with a password"
+zh-CN = "可选，需配合密码"
+zh-TW = "選填，需搭配密碼"
+
+["configure.value.default"]
+en = "the default"
+zh-CN = "默认"
+zh-TW = "預設"
+
+["configure.value.space_switches"]
+en = "Space switches it"
+zh-CN = "按 Space 切换"
+zh-TW = "按 Space 切換"
+
+["configure.value.unofficial_switch"]
+en = "unofficial; Space switches it"
+zh-CN = "非官方；按 Space 切换"
+zh-TW = "非官方；按 Space 切換"
+
+["configure.value.enter_changes"]
+en = "Enter changes it"
+zh-CN = "按 Enter 更改"
+zh-TW = "按 Enter 變更"
+
+["configure.value.enter_sets"]
+en = "Enter sets it"
+zh-CN = "按 Enter 设置"
+zh-TW = "按 Enter 設定"
+
+["configure.value.required_enter_sets"]
+en = "required; Enter sets it"
+zh-CN = "必填；按 Enter 设置"
+zh-TW = "必填；按 Enter 設定"
+
+["configure.value.typed"]
+en = "typed; written on save"
+zh-CN = "已输入；保存时写入"
+zh-TW = "已輸入；儲存時寫入"
+
+["configure.value.also"]
+en = "also %{names}"
+zh-CN = "也用于 %{names}"
+zh-TW = "也用於 %{names}"
+
+["configure.value.needs_pipeline"]
+en = "needs the pipeline"
+zh-CN = "需要图形管道"
+zh-TW = "需要圖形管線"
+
+["configure.value.displays_range"]
+en = "← → 1 to %{max}"
+zh-CN = "← → 1 到 %{max}"
+zh-TW = "← → 1 到 %{max}"
+
+["configure.value.relay"]
+en = "QA, set in the file"
+zh-CN = "QA 用，在文件中设置"
+zh-TW = "QA 用，在檔案中設定"
+
+["configure.value.logo_hint"]
+en = "a path to an image, or a data: URL"
+zh-CN = "图片路径，或 data: URL"
+zh-TW = "圖片路徑，或 data: URL"
+
+["configure.value.in_instance_dir"]
+en = "in the instance directory"
+zh-CN = "在实例目录中"
+zh-TW = "在執行個體目錄中"
+
+["configure.value.week_of_minutes"]
+en = "a week of minutes"
+zh-CN = "一周的分钟数"
+zh-TW = "一週的分鐘數"
+
+["configure.value.in_data_dir"]
+en = "in the instance's data directory"
+zh-CN = "在实例的数据目录中"
+zh-TW = "在執行個體的資料目錄中"
+
+# Rows of the instance's own sections
+
+["configure.row.shown_as"]
+en = "shown as"
+zh-CN = "显示为"
+zh-TW = "顯示為"
+
+["configure.row.logo"]
+en = "logo"
+zh-CN = "徽标"
+zh-TW = "標誌"
+
+["configure.row.recording"]
+en = "recording"
+zh-CN = "记录"
+zh-TW = "記錄"
+
+["configure.row.database"]
+en = "database"
+zh-CN = "数据库"
+zh-TW = "資料庫"
+
+["configure.row.records_kept"]
+en = "records kept"
+zh-CN = "保留记录数"
+zh-TW = "保留記錄筆數"
+
+["configure.row.archive"]
+en = "archive"
+zh-CN = "归档文件"
+zh-TW = "封存檔"
+
+["configure.help.branding_text"]
+en = "the name the login page, the tab and the target picker show; empty is zDesk"
+zh-CN = "登录页、标签页和目标选择器显示的名称；留空为 zDesk"
+zh-TW = "登入頁、分頁和目標選擇器顯示的名稱；留空為 zDesk"
+
+["configure.help.branding_logo"]
+en = "the tab's icon: a path to an image file, or a data: URL"
+zh-CN = "标签页的图标：图片文件的路径，或 data: URL"
+zh-TW = "分頁的圖示：圖片檔案的路徑，或 data: URL"
+
+["configure.help.meter_enabled"]
+en = "records each browser socket's throughput in a SQLite file"
+zh-CN = "把每个浏览器套接字的吞吐量记录到 SQLite 文件中"
+zh-TW = "把每個瀏覽器通訊端的傳輸量記錄到 SQLite 檔案中"
+
+["configure.help.meter_database"]
+en = "the SQLite file; a relative path is the instance directory's"
+zh-CN = "SQLite 文件；相对路径以实例目录为准"
+zh-TW = "SQLite 檔案；相對路徑以執行個體目錄為準"
+
+["configure.help.meter_records"]
+en = "records kept per target and socket; the oldest go first"
+zh-CN = "每个目标和套接字保留的记录数；最旧的先删除"
+zh-TW = "每個目標和通訊端保留的記錄筆數；最舊的先刪除"
+
+["configure.help.archive"]
+en = "the page's software HEVC decoder, for High Performance Macs in Chrome or Safari"
+zh-CN = "页面的软件 HEVC 解码器，供 Chrome 或 Safari 中的高性能模式 Mac 使用"
+zh-TW = "頁面的軟體 HEVC 解碼器，供 Chrome 或 Safari 中的高效能模式 Mac 使用"
+
+# Checks as a value is typed
+
+["configure.check.name_required"]
+en = "the name is required"
+zh-CN = "名称为必填项"
+zh-TW = "名稱為必填"
+
+["configure.check.name_taken"]
+en = "another target is already called %{name}"
+zh-CN = "已有另一个目标叫 %{name}"
+zh-TW = "已有另一個目標叫 %{name}"
+
+["configure.check.host_required"]
+en = "the host is required"
+zh-CN = "主机为必填项"
+zh-TW = "主機為必填"
+
+["configure.check.host_spaces"]
+en = "a host has no spaces in it"
+zh-CN = "主机中不能有空格"
+zh-TW = "主機中不能有空格"
+
+["configure.check.port"]
+en = "a port is 1 to 65535"
+zh-CN = "端口为 1 到 65535"
+zh-TW = "連接埠為 1 到 65535"
+
+["configure.check.size"]
+en = "a width and a height both above zero"
+zh-CN = "宽度和高度都要大于零"
+zh-TW = "寬度和高度都要大於零"
+
+["configure.check.records"]
+en = "a number of records, as in 10080"
+zh-CN = "记录条数，例如 10080"
+zh-TW = "記錄筆數，例如 10080"
+
+["configure.check.records_min"]
+en = "at least one record"
+zh-CN = "至少一条记录"
+zh-TW = "至少一筆記錄"
+
+["configure.check.no_file"]
+en = "no file at %{path}"
+zh-CN = "%{path} 处没有文件"
+zh-TW = "%{path} 沒有檔案"
+
+# Passwords
+
+["configure.password.exists"]
+en = "[passwords] already has %{name}; choose it from the list, or another name"
+zh-CN = "[passwords] 中已有 %{name}；请从列表中选择它，或换一个名称"
+zh-TW = "[passwords] 中已有 %{name}；請從清單中選擇它，或換一個名稱"
+
+["configure.password.typed_elsewhere"]
+en = "%{name} is already typed for another row"
+zh-CN = "%{name} 已在另一行中输入"
+zh-TW = "%{name} 已在另一列中輸入"
+
+["configure.password.empty"]
+en = "the password is empty"
+zh-CN = "密码为空"
+zh-TW = "密碼是空的"
+
+["configure.password.mismatch"]
+en = "the two do not match"
+zh-CN = "两次输入不一致"
+zh-TW = "兩次輸入不一致"
+
+["configure.password.in_use"]
+en = "%{name} is used by %{users}; give them another password first"
+zh-CN = "%{name} 正被 %{users} 使用；请先给它们换一个密码"
+zh-TW = "%{name} 正由 %{users} 使用；請先為它們換一個密碼"
+
+["configure.password.keep"]
+en = "keep %{name}"
+zh-CN = "保留 %{name}"
+zh-TW = "保留 %{name}"
+
+["configure.password.change"]
+en = "change %{name}"
+zh-CN = "更改 %{name}"
+zh-TW = "變更 %{name}"
+
+["configure.password.change_all"]
+en = "change %{name}, for all %{count} targets"
+zh-CN = "更改 %{name}，所有 %{count} 个目标都会改"
+zh-TW = "變更 %{name}，全部 %{count} 個目標都會變更"
+
+["configure.password.new"]
+en = "a new one"
+zh-CN = "新密码"
+zh-TW = "新密碼"
+
+["configure.password.new_alone"]
+en = "a new one, for %{name} alone"
+zh-CN = "新密码，仅用于 %{name}"
+zh-TW = "新密碼，僅用於 %{name}"
+
+["configure.password.new_title"]
+en = "a new password"
+zh-CN = "新密码"
+zh-TW = "新密碼"
+
+["configure.password.named_by_none"]
+en = "named by no target"
+zh-CN = "没有目标引用"
+zh-TW = "沒有目標參照"
+
+["configure.password.used_by"]
+en = "used by %{users}"
+zh-CN = "由 %{users} 使用"
+zh-TW = "由 %{users} 使用"
+
+["configure.password.used_by_many"]
+en = "used by %{count} targets; changing it changes it for all of them"
+zh-CN = "由 %{count} 个目标使用；更改它会对所有这些目标生效"
+zh-TW = "由 %{count} 個目標使用；變更它會套用到所有這些目標"
+
+["configure.password.unused"]
+en = "%{name} is named by no target; D deletes it"
+zh-CN = "没有目标引用 %{name}；按 D 删除它"
+zh-TW = "沒有目標參照 %{name}；按 D 刪除它"
+
+["configure.password.panel_title"]
+en = "%{field} for %{target}"
+zh-CN = "%{target} 的%{field}"
+zh-TW = "%{target} 的%{field}"
+
+["configure.password.this_target"]
+en = "this target"
+zh-CN = "此目标"
+zh-TW = "此目標"
+
+["configure.password.new_name"]
+en = "new name"
+zh-CN = "新名称"
+zh-TW = "新名稱"
+
+["configure.password.renamed_with"]
+en = "every target naming it is renamed with it"
+zh-CN = "引用它的每个目标都会随之重命名"
+zh-TW = "參照它的每個目標都會隨之重新命名"
+
+["configure.password.kept_as"]
+en = "kept as"
+zh-CN = "保存为"
+zh-TW = "儲存為"
+
+["configure.password.password"]
+en = "password"
+zh-CN = "密码"
+zh-TW = "密碼"
+
+["configure.password.again"]
+en = "again"
+zh-CN = "再输一次"
+zh-TW = "再輸入一次"
+
+["configure.password.kept_encrypted"]
+en = "kept encrypted in [passwords] as %{name}, under the master password"
+zh-CN = "以 %{name} 为名加密保存在 [passwords] 中，"
+zh-TW = "以 %{name} 為名加密保存在 [passwords] 中，"
+
+["configure.password.written_with_target"]
+en = "in this machine's keychain; written when the target is saved"
+zh-CN = "加密用的主密码在本机钥匙串中；保存目标时写入"
+zh-TW = "加密用的主密碼在本機鑰匙圈中；儲存目標時寫入"
+
+["configure.password.written_next"]
+en = "in this machine's keychain; written when the next screen saves"
+zh-CN = "加密用的主密码在本机钥匙串中；下一个画面保存时写入"
+zh-TW = "加密用的主密碼在本機鑰匙圈中；下一個畫面儲存時寫入"
+
+["configure.passwords.name"]
+en = "name"
+zh-CN = "名称"
+zh-TW = "名稱"
+
+["configure.passwords.used_by"]
+en = "used by"
+zh-CN = "使用者"
+zh-TW = "使用者"
+
+["configure.passwords.vnc_user"]
+en = "%{target} (vnc password)"
+zh-CN = "%{target}（VNC 密码）"
+zh-TW = "%{target}（VNC 密碼）"
+
+["configure.passwords.placeholder"]
+en = "placeholder, empty"
+zh-CN = "占位，为空"
+zh-TW = "預留位置，空的"
+
+["configure.passwords.no_target"]
+en = "no target"
+zh-CN = "没有目标"
+zh-TW = "沒有目標"
+
+["configure.passwords.none_yet"]
+en = "none yet; a target's password ref row adds one"
+zh-CN = "还没有；在目标的“密码引用”行添加"
+zh-TW = "還沒有；在目標的「密碼參照」列新增"
+
+["configure.passwords.keychain"]
+en = "each kept encrypted under the master password in this machine's keychain"
+zh-CN = "每个都用本机钥匙串中的主密码加密保存"
+zh-TW = "每個都以本機鑰匙圈中的主密碼加密保存"
+
+# The list of kinds
+
+["configure.kinds.question"]
+en = "What is it?"
+zh-CN = "它是什么？"
+zh-TW = "它是什麼？"
+
+["configure.kinds.changing"]
+en = "the form keeps what it can; keys the new kind refuses go on save"
+zh-CN = "表单会尽量保留已填内容；新类型不接受的键在保存时删除"
+zh-TW = "表單會盡量保留已填內容；新類型不接受的鍵在儲存時移除"
+
+["configure.kinds.new"]
+en = "the kind decides what the form asks for; it can be changed later"
+zh-CN = "类型决定表单要填哪些内容；以后可以更改"
+zh-TW = "類型決定表單要填哪些內容；之後可以變更"
+
+["configure.kind.rdp"]
+en = "Windows Remote Desktop"
+zh-CN = "Windows 远程桌面"
+zh-TW = "Windows 遠端桌面"
+
+["configure.kind.ard"]
+en = "Mac Screen Sharing · Standard"
+zh-CN = "Mac 屏幕共享 · 标准"
+zh-TW = "Mac 螢幕共享 · 標準"
+
+["configure.kind.ard_high_performance"]
+en = "Mac Screen Sharing · High Perf."
+zh-CN = "Mac 屏幕共享 · 高性能"
+zh-TW = "Mac 螢幕共享 · 高效能"
+
+["configure.kind.vnc"]
+en = "VNC server"
+zh-CN = "VNC 服务器"
+zh-TW = "VNC 伺服器"
+
+["configure.kind.another_vnc"]
+en = "Another VNC server"
+zh-CN = "其他 VNC 服务器"
+zh-TW = "其他 VNC 伺服器"
+
+["configure.kind.high_performance"]
+en = "High Performance"
+zh-CN = "高性能"
+zh-TW = "高效能"
+
+["configure.kind.about.rdp"]
+en = "Windows' own Remote Desktop, over RDP with NLA. Takes an account, its password and, if it has one, a domain. Can lay out two displays."
+zh-CN = "Windows 自带的远程桌面，通过带 NLA 的 RDP 连接。需要一个账户及其密码，如有域还需要域。可以布置两个显示器。"
+zh-TW = "Windows 內建的遠端桌面，透過搭配 NLA 的 RDP 連線。需要一個帳戶及其密碼，若有網域也需要網域。可以配置兩個顯示器。"
+
+["configure.kind.about.ard"]
+en = "macOS Screen Sharing in Standard mode: the Mac's own displays, signed in with a macOS account. Full or Adaptive picture, chosen in the browser."
+zh-CN = "macOS 屏幕共享的标准模式：Mac 自己的显示器，用 macOS 账户登录。完整或自适应画面，在浏览器中选择。"
+zh-TW = "macOS 螢幕共享的標準模式：Mac 本身的顯示器，以 macOS 帳戶登入。完整或自適應畫面，在瀏覽器中選擇。"
+
+["configure.kind.about.ard_high_performance"]
+en = "macOS Screen Sharing in High Performance mode: a virtual display that follows the window or keeps a set size, with the Mac's HEVC or H.264 picture and its sound. Can lay out two displays."
+zh-CN = "macOS 屏幕共享的高性能模式：一个跟随窗口或保持固定大小的虚拟显示器，带有 Mac 的 HEVC 或 H.264 画面及其声音。可以布置两个显示器。"
+zh-TW = "macOS 螢幕共享的高效能模式：一個跟隨視窗或維持固定大小的虛擬顯示器，帶有 Mac 的 HEVC 或 H.264 畫面及其聲音。可以配置兩個顯示器。"
+
+["configure.kind.about.wlshare"]
+en = "wlshare, our wlroots VNC server, with its extensions: H.264 video or tiles, sound, camera, microphone and virtual displays."
+zh-CN = "wlshare，我们自己的 wlroots VNC 服务器，带有它的扩展：H.264 视频或图块、声音、摄像头、麦克风和虚拟显示器。"
+zh-TW = "wlshare，我們自己的 wlroots VNC 伺服器，附帶它的擴充功能：H.264 視訊或圖塊、聲音、攝影機、麥克風和虛擬顯示器。"
+
+["configure.kind.about.vnc"]
+en = "Any other VNC server, read through the RFB baseline: shown at its own size, without sound."
+zh-CN = "任何其他 VNC 服务器，按 RFB 基线读取：以其自身大小显示，没有声音。"
+zh-TW = "任何其他 VNC 伺服器，依 RFB 基準讀取：以其本身大小顯示，沒有聲音。"
+
+# A target's rows
+
+["configure.field.kind"]
+en = "kind"
+zh-CN = "类型"
+zh-TW = "類型"
+
+["configure.field.name"]
+en = "name"
+zh-CN = "名称"
+zh-TW = "名稱"
+
+["configure.field.host"]
+en = "host"
+zh-CN = "主机"
+zh-TW = "主機"
+
+["configure.field.port"]
+en = "port"
+zh-CN = "端口"
+zh-TW = "連接埠"
+
+["configure.field.username"]
+en = "username"
+zh-CN = "用户名"
+zh-TW = "使用者名稱"
+
+["configure.field.domain"]
+en = "domain"
+zh-CN = "域"
+zh-TW = "網域"
+
+["configure.field.password"]
+en = "password ref"
+zh-CN = "密码引用"
+zh-TW = "密碼參照"
+
+["configure.field.vnc_password"]
+en = "vnc password ref"
+zh-CN = "VNC 密码引用"
+zh-TW = "VNC 密碼參照"
+
+["configure.field.virtual_display"]
+en = "virtual display"
+zh-CN = "虚拟显示器"
+zh-TW = "虛擬顯示器"
+
+["configure.field.size"]
+en = "size"
+zh-CN = "大小"
+zh-TW = "大小"
+
+["configure.field.egfx"]
+en = "graphics pipeline"
+zh-CN = "图形管道"
+zh-TW = "圖形管線"
+
+["configure.field.virtual_displays"]
+en = "virtual displays"
+zh-CN = "虚拟显示器数量"
+zh-TW = "虛擬顯示器數量"
+
+["configure.field.relay"]
+en = "relay"
+zh-CN = "中继"
+zh-TW = "中繼"
+
+["configure.help.kind"]
+en = "what the target is; Enter changes it, and the rows follow"
+zh-CN = "目标的类型；按 Enter 更改，各行随之变化"
+zh-TW = "目標的類型；按 Enter 變更，各列隨之變化"
+
+["configure.help.name"]
+en = "shown in the browser's target picker; unique in this instance"
+zh-CN = "显示在浏览器的目标选择器中；在本实例中唯一"
+zh-TW = "顯示在瀏覽器的目標選擇器中；在本執行個體中唯一"
+
+["configure.help.host"]
+en = "the machine's address, as this computer reaches it"
+zh-CN = "这台电脑访问该机器所用的地址"
+zh-TW = "這台電腦連到該機器所用的位址"
+
+["configure.help.port"]
+en = "empty is the protocol's standard port"
+zh-CN = "留空即协议的标准端口"
+zh-TW = "留空即通訊協定的標準連接埠"
+
+["configure.help.username_rdp"]
+en = "the Windows account; NLA sends it with its password"
+zh-CN = "Windows 账户；NLA 会连同其密码一起发送"
+zh-TW = "Windows 帳戶；NLA 會連同其密碼一起傳送"
+
+["configure.help.username_mac"]
+en = "a macOS account on the Mac, not the Screen Sharing password"
+zh-CN = "Mac 上的 macOS 账户，不是屏幕共享密码"
+zh-TW = "Mac 上的 macOS 帳戶，不是螢幕共享密碼"
+
+["configure.help.username_vnc"]
+en = "the account RSA-AES checks; it needs a password with it"
+zh-CN = "由 RSA-AES 验证的账户；需要配合密码"
+zh-TW = "由 RSA-AES 驗證的帳戶；需要搭配密碼"
+
+["configure.help.domain"]
+en = "the account's domain, if it has one"
+zh-CN = "账户所在的域（如有）"
+zh-TW = "帳戶所屬的網域（若有）"
+
+["configure.help.password_mac"]
+en = "the macOS account's password"
+zh-CN = "macOS 账户的密码"
+zh-TW = "macOS 帳戶的密碼"
+
+["configure.help.password"]
+en = "the account's password, kept encrypted in [passwords]"
+zh-CN = "账户的密码，加密保存在 [passwords] 中"
+zh-TW = "帳戶的密碼，加密保存在 [passwords] 中"
+
+["configure.help.vnc_password"]
+en = "the VNC server's own password (VncAuth)"
+zh-CN = "VNC 服务器自己的密码（VncAuth）"
+zh-TW = "VNC 伺服器本身的密碼（VncAuth）"
+
+["configure.help.virtual_display"]
+en = "unofficial: Standard on one resizable virtual display; tested on macOS 26 only"
+zh-CN = "非官方：标准模式运行在一个可调整大小的虚拟显示器上；仅在 macOS 26 上测试过"
+zh-TW = "非官方：標準模式在一個可調整大小的虛擬顯示器上執行；僅在 macOS 26 上測試過"
+
+["configure.help.size"]
+en = "kept when a session does not follow the window; empty keeps 1440x900"
+zh-CN = "会话不跟随窗口时保持的大小；留空为 1440x900"
+zh-TW = "工作階段不跟隨視窗時維持的大小；留空為 1440x900"
+
+["configure.help.egfx"]
+en = "off draws with bitmaps at the opening size, without resizing"
+zh-CN = "关闭时以位图按初始大小绘制，不调整大小"
+zh-TW = "關閉時以點陣圖依初始大小繪製，不調整大小"
+
+["configure.help.virtual_displays"]
+en = "how many displays the remote lays out; two is beta"
+zh-CN = "远程端布置的显示器数量；两个为测试版"
+zh-TW = "遠端配置的顯示器數量；兩個為測試版"
+
+["configure.help.relay"]
+en = "QA: a zdesk-relay to reach the Mac through; set in the file (f)"
+zh-CN = "QA：经由 zdesk-relay 连到 Mac；在文件中设置（f）"
+zh-TW = "QA：經由 zdesk-relay 連到 Mac；在檔案中設定（f）"
+
+# What editing the file refuses (document.rs)
+
+["configure.document.cannot_read_file"]
+en = "cannot read the file: %{error}"
+zh-CN = "无法读取文件：%{error}"
+zh-TW = "無法讀取檔案：%{error}"
+
+["configure.document.cannot_read"]
+en = "cannot read %{path}"
+zh-CN = "无法读取 %{path}"
+zh-TW = "無法讀取 %{path}"
+
+["configure.document.nothing_to_save"]
+en = "nothing to save: the file already says this"
+zh-CN = "没有要保存的内容：文件已经是这样"
+zh-TW = "沒有要儲存的內容：檔案已經是這樣"
+
+["configure.document.targets_not_tables"]
+en = "the targets are not written as [[targets]] tables here; f edits the file"
+zh-CN = "这里的目标不是以 [[targets]] 表写的；按 f 编辑文件"
+zh-TW = "這裡的目標不是以 [[targets]] 表格寫成；按 f 編輯檔案"
+
+["configure.document.section_not_table"]
+en = "[%{name}] is not written as a table here; f edits the file"
+zh-CN = "这里的 [%{name}] 不是以表写的；按 f 编辑文件"
+zh-TW = "這裡的 [%{name}] 不是以表格寫成；按 f 編輯檔案"
+
+["configure.document.not_a_port"]
+en = "port %{port} is not a port"
+zh-CN = "%{port} 不是有效的端口"
+zh-TW = "%{port} 不是有效的連接埠"
+
+["configure.document.target_gone_reload"]
+en = "the target is no longer in the file; R reads it again"
+zh-CN = "目标已不在文件中；按 R 重新读取"
+zh-TW = "目標已不在檔案中；按 R 重新讀取"
+
+["configure.document.target_gone"]
+en = "the target is no longer in the file"
+zh-CN = "目标已不在文件中"
+zh-TW = "目標已不在檔案中"
+
+["configure.document.no_master"]
+en = "no master password to encrypt the password with"
+zh-CN = "没有用来加密密码的主密码"
+zh-TW = "沒有用來加密密碼的主密碼"
+
+["configure.document.not_records"]
+en = "%{records} is not a number of records"
+zh-CN = "%{records} 不是记录条数"
+zh-TW = "%{records} 不是記錄筆數"
+
+["configure.document.passwords_has"]
+en = "[passwords] already has %{name}"
+zh-CN = "[passwords] 中已有 %{name}"
+zh-TW = "[passwords] 中已有 %{name}"
+
+["configure.document.passwords_lacks"]
+en = "[passwords] no longer has %{name}"
+zh-CN = "[passwords] 中已没有 %{name}"
+zh-TW = "[passwords] 中已沒有 %{name}"
+
+["configure.document.still_named"]
+en = "a target still names %{name}"
+zh-CN = "仍有目标引用 %{name}"
+zh-TW = "仍有目標參照 %{name}"

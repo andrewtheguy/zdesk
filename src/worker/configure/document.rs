@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
+use rust_i18n::t;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
 
 use super::diff;
@@ -37,7 +38,11 @@ pub(super) enum Opened {
 pub(super) fn open(path: &Path) -> Opened {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) => return Opened::Invalid(format!("cannot read the file: {error}")),
+        Err(error) => {
+            return Opened::Invalid(
+                t!("configure.document.cannot_read_file", error = error).into_owned(),
+            );
+        }
     };
     if let Err(error) = crate::worker::check(&text) {
         return Opened::Invalid(format!("{error:#}"));
@@ -84,7 +89,8 @@ impl Document {
         let text = doc.to_string();
         anyhow::ensure!(
             text != self.text,
-            "nothing to save: the file already says this"
+            "{}",
+            t!("configure.document.nothing_to_save")
         );
         crate::worker::check(&text)?;
         Ok(Candidate {
@@ -100,7 +106,7 @@ impl Document {
     /// read and the replace is not locked out, and nothing here can lock it out.
     pub(super) fn write(&self, candidate: &Candidate) -> Result<(), WriteError> {
         let now = std::fs::read_to_string(&self.path)
-            .with_context(|| format!("cannot read {}", self.path.display()))
+            .with_context(|| t!("configure.document.cannot_read", path = self.path.display()))
             .map_err(WriteError::Failed)?;
         if now != self.text {
             return Err(WriteError::Changed);
@@ -306,7 +312,7 @@ fn targets_mut(doc: &mut DocumentMut) -> anyhow::Result<&mut ArrayOfTables> {
     doc.entry("targets")
         .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
         .as_array_of_tables_mut()
-        .context("the targets are not written as [[targets]] tables here; f edits the file")
+        .with_context(|| t!("configure.document.targets_not_tables"))
 }
 
 fn section_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> anyhow::Result<&'a mut Table> {
@@ -318,7 +324,7 @@ fn section_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> anyhow::Result<&'a m
     doc.entry(name)
         .or_insert(Item::Table(Table::new()))
         .as_table_mut()
-        .with_context(|| format!("[{name}] is not written as a table here; f edits the file"))
+        .with_context(|| t!("configure.document.section_not_table", name = name))
 }
 
 /// Set `key` to `value`, or remove it for `None`. A value already as wanted is
@@ -382,7 +388,7 @@ fn write_target(table: &mut Table, draft: &TargetDraft) -> anyhow::Result<()> {
         port => {
             let port: u16 = port
                 .parse()
-                .with_context(|| format!("port {port:?} is not a port"))?;
+                .with_context(|| t!("configure.document.not_a_port", port = format!("{port:?}")))?;
             unless_default(
                 table,
                 "port",
@@ -475,7 +481,7 @@ pub(super) fn save_target(
         Some(index) => write_target(
             targets
                 .get_mut(index)
-                .context("the target is no longer in the file; R reads it again")?,
+                .with_context(|| t!("configure.document.target_gone_reload"))?,
             draft,
         )?,
         None => {
@@ -486,7 +492,7 @@ pub(super) fn save_target(
     }
     let secrets = draft.secrets_to_write();
     if !secrets.is_empty() {
-        let master = master.context("no master password to encrypt the password with")?;
+        let master = master.with_context(|| t!("configure.document.no_master"))?;
         put_secrets(doc, document, &secrets, master)?;
     }
     Ok(())
@@ -514,7 +520,7 @@ pub(super) fn put_secrets(
     let passwords = section_mut(doc, "passwords")?;
     for (name, secret) in secrets {
         crate::vault::valid_name(name)?;
-        anyhow::ensure!(!secret.is_empty(), "the password is empty");
+        anyhow::ensure!(!secret.is_empty(), "{}", t!("configure.password.empty"));
         put(passwords, name, Some(Value::from(key.encrypt(secret)?)));
     }
     Ok(())
@@ -539,7 +545,11 @@ fn named(doc: &DocumentMut) -> Vec<String> {
 /// Remove target `index`, and the passwords it named that no other target names.
 pub(super) fn delete_target(doc: &mut DocumentMut, index: usize) -> anyhow::Result<Vec<String>> {
     let targets = targets_mut(doc)?;
-    anyhow::ensure!(index < targets.len(), "the target is no longer in the file");
+    anyhow::ensure!(
+        index < targets.len(),
+        "{}",
+        t!("configure.document.target_gone")
+    );
     let removed = targets.remove(index);
     if targets.is_empty() {
         doc.remove("targets");
@@ -574,11 +584,11 @@ pub(super) fn move_target(doc: &mut DocumentMut, index: usize, up: bool) -> anyh
     };
     let mut this = targets
         .get(index)
-        .context("the target is no longer in the file")?
+        .with_context(|| t!("configure.document.target_gone"))?
         .clone();
     let mut that = targets
         .get(other)
-        .context("the target is no longer in the file")?
+        .with_context(|| t!("configure.document.target_gone"))?
         .clone();
     let (here, there) = (this.position(), that.position());
     this.set_position(there);
@@ -608,11 +618,12 @@ pub(super) fn save_meter(
 ) -> anyhow::Result<()> {
     let records = match records.trim() {
         "" => None,
-        records => Some(
-            records
-                .parse::<i64>()
-                .with_context(|| format!("{records:?} is not a number of records"))?,
-        ),
+        records => Some(records.parse::<i64>().with_context(|| {
+            t!(
+                "configure.document.not_records",
+                records = format!("{records:?}")
+            )
+        })?),
     };
     if !enabled && database.trim().is_empty() && records.is_none() {
         doc.remove("meter");
@@ -638,10 +649,15 @@ pub(super) fn save_archive(doc: &mut DocumentMut, archive: &str) -> anyhow::Resu
 pub(super) fn rename_password(doc: &mut DocumentMut, from: &str, to: &str) -> anyhow::Result<()> {
     crate::vault::valid_name(to)?;
     let passwords = section_mut(doc, "passwords")?;
-    anyhow::ensure!(!passwords.contains_key(to), "[passwords] already has {to}");
+    anyhow::ensure!(
+        !passwords.contains_key(to),
+        "{}",
+        t!("configure.document.passwords_has", name = to)
+    );
     anyhow::ensure!(
         passwords.contains_key(from),
-        "[passwords] no longer has {from}"
+        "{}",
+        t!("configure.document.passwords_lacks", name = from)
     );
     // Rebuilt in order, so the renamed entry keeps its place, and with each
     // key as written, so the comments above them stay.
@@ -677,7 +693,8 @@ pub(super) fn rename_password(doc: &mut DocumentMut, from: &str, to: &str) -> an
 pub(super) fn delete_password(doc: &mut DocumentMut, name: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         !named(doc).iter().any(|named| named == name),
-        "a target still names {name}"
+        "{}",
+        t!("configure.document.still_named", name = name)
     );
     let passwords = section_mut(doc, "passwords")?;
     passwords.remove(name);

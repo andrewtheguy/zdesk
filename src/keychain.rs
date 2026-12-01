@@ -45,7 +45,14 @@ fn mock_value(value: Option<&OsStr>) -> anyhow::Result<bool> {
         None => Ok(false),
         Some(value) if value == "mock" => Ok(true),
         Some(value) => {
-            anyhow::bail!("{MOCK_ENV} is {value:?}; the only value it takes is \"mock\"")
+            anyhow::bail!(
+                "{}",
+                rust_i18n::t!(
+                    "tui.keychain.mock_value",
+                    variable = MOCK_ENV,
+                    value = format!("{value:?}")
+                )
+            )
         }
     }
 }
@@ -56,9 +63,11 @@ pub fn load() -> anyhow::Result<Option<MasterPassword>> {
     match entry()?.get_password() {
         Ok(password) => MasterPassword::new(password)
             .map(Some)
-            .context("the keychain's zDesk master password is empty"),
+            .with_context(|| rust_i18n::t!("tui.keychain.empty").into_owned()),
         Err(keyring_core::Error::NoEntry) => Ok(None),
-        Err(error) => Err(error).context("cannot read the keychain"),
+        Err(error) => {
+            Err(error).with_context(|| rust_i18n::t!("tui.keychain.cannot_read").into_owned())
+        }
     }
 }
 
@@ -66,12 +75,13 @@ pub fn load() -> anyhow::Result<Option<MasterPassword>> {
 pub fn save(master: &MasterPassword) -> anyhow::Result<()> {
     entry()?
         .set_password(master.as_str())
-        .context("cannot write the keychain")
+        .with_context(|| rust_i18n::t!("tui.keychain.cannot_write").into_owned())
 }
 
 fn entry() -> anyhow::Result<keyring_core::Entry> {
     init_store()?;
-    keyring_core::Entry::new(SERVICE, ACCOUNT).context("cannot name the keychain entry")
+    keyring_core::Entry::new(SERVICE, ACCOUNT)
+        .with_context(|| rust_i18n::t!("tui.keychain.cannot_name").into_owned())
 }
 
 /// Install the store, once it installs: a store that would not install — a
@@ -88,10 +98,13 @@ fn init_store() -> anyhow::Result<()> {
     if !*installed {
         if mocked()? {
             keyring_core::set_default_store(
-                keyring_core::mock::Store::new().context("no mock keychain")?,
+                keyring_core::mock::Store::new()
+                    .with_context(|| rust_i18n::t!("tui.keychain.no_mock").into_owned())?,
             );
         } else {
-            native_store().map_err(|error| anyhow::anyhow!("no keychain: {error}"))?;
+            native_store().map_err(|error| {
+                anyhow::anyhow!("{}", rust_i18n::t!("tui.keychain.none", error = error))
+            })?;
         }
         *installed = true;
     }
@@ -106,7 +119,7 @@ fn native_store() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let store = zbus_secret_service_keyring_store::Store::new();
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    return Err("this platform has no keychain this build speaks".to_owned());
+    return Err(rust_i18n::t!("tui.keychain.unsupported").into_owned());
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
         keyring_core::set_default_store(store.map_err(|error| error.to_string())?);

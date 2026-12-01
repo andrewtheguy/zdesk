@@ -44,6 +44,7 @@ tui = [
     "dep:crossterm",
     "dep:jiff",
     "dep:libc",
+    "dep:unicode-width",
     "dep:windows-sys",
     "dep:keyring-core",
     "dep:apple-native-keyring-store",
@@ -73,6 +74,8 @@ clap = { version = "4", features = ["derive", "env", "string"] }
 crossterm = { version = "0.29", features = ["event-stream"], optional = true }
 # The clock time the TUI's login PIN expires at, in the local time zone.
 jiff = { version = "0.2", optional = true }
+# The columns a TUI text takes: a Chinese character takes two.
+unicode-width = { version = "0.2", optional = true }
 anyhow = "1"
 thiserror = "2"
 log = "0.4"

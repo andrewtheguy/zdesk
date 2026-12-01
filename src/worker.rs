@@ -129,9 +129,9 @@ impl Instance {
     pub fn load(&self) -> anyhow::Result<ConfigFile> {
         let path = self.config_path();
         let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("failed to read config file {}", path.display()))?;
+            .with_context(|| said("tui.config.cannot_read", &path))?;
         ConfigFile::parse_with(&text, Audience::Worker)
-            .with_context(|| format!("in config file {}", path.display()))
+            .with_context(|| said("tui.config.in", &path))
     }
 
     /// Claim this instance for one gateway: an exclusive lock on
@@ -175,7 +175,7 @@ impl Instance {
             // names. Opened under the lock: a directory renamed or deleted since it
             // was resolved is no longer there to claim.
             let dir = std::fs::canonicalize(&self.dir)
-                .with_context(|| format!("cannot resolve {}", self.dir.display()))?;
+                .with_context(|| said("tui.cannot_resolve", &self.dir))?;
             let changes = changes(&dir)?;
             let path = dir.join("gateway.lock");
             let file = std::fs::OpenOptions::new()
@@ -183,12 +183,12 @@ impl Instance {
                 .write(true)
                 .truncate(false)
                 .open(&path)
-                .with_context(|| format!("cannot open {}", path.display()))?;
+                .with_context(|| said("tui.cannot_open_file", &path))?;
             match file.try_lock() {
                 Ok(()) => return Ok((changes, Claim { _file: file })),
                 Err(std::fs::TryLockError::WouldBlock) => {}
                 Err(std::fs::TryLockError::Error(error)) => {
-                    return Err(error).with_context(|| format!("cannot lock {}", path.display()));
+                    return Err(error).with_context(|| said("tui.cannot_lock", &path));
                 }
             }
             // Let go while waiting, so a change waits on a claim being asked for
@@ -196,8 +196,8 @@ impl Instance {
             drop(changes);
             anyhow::ensure!(
                 tokio::time::Instant::now() < deadline,
-                "{} is already served by another gateway",
-                self.dir.display()
+                "{}",
+                said("tui.instance.served", &self.dir)
             );
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
@@ -210,17 +210,24 @@ impl Instance {
 fn changes(dir: &Path) -> anyhow::Result<Changes> {
     let parent = dir
         .parent()
-        .with_context(|| format!("{} has no parent directory", dir.display()))?;
+        .with_context(|| said("tui.instance.no_parent", dir))?;
     let path = parent.join("instances.lock");
     let file = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
         .open(&path)
-        .with_context(|| format!("cannot open {}", path.display()))?;
+        .with_context(|| said("tui.cannot_open_file", &path))?;
     file.lock()
-        .with_context(|| format!("cannot lock {}", path.display()))?;
+        .with_context(|| said("tui.cannot_lock", &path))?;
     Ok(Changes { _file: file })
+}
+
+/// The text at `key` about the file at `path`, in the TUI's language: these are
+/// said on its status line. A worker, which sets no language, says them in
+/// English in its log.
+fn said(key: &str, path: &Path) -> String {
+    rust_i18n::t!(key, path = path.display()).into_owned()
 }
 
 /// The lock a rename or delete of an instance directory holds; see
