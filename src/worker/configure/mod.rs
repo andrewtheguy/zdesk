@@ -2027,7 +2027,10 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
             continue;
         }
         while columns(rest) > width {
-            let cut = clip(rest, width).len();
+            // At least one character, so the wrap moves on even when the first
+            // is wider than the line (`⸻`, U+2E3B, takes three columns).
+            let first = rest.chars().next().map_or(0, char::len_utf8);
+            let cut = clip(rest, width).len().max(first);
             // At a space, unless the line has none or the text at the cut runs
             // straight on from Chinese, which breaks anywhere.
             let wide_at_cut = rest[..cut]

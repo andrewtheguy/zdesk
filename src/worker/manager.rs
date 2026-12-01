@@ -827,12 +827,11 @@ fn about(name: &str, error: &anyhow::Error) -> String {
     .into_owned()
 }
 
-/// Speak the language the settings just read name, if they name one: an edit of
-/// tui.toml can change it as `L` does.
+/// Speak the language the settings just read name: an edit of tui.toml can
+/// change it as `L` does. Settings that name none are English, as the pages
+/// the control plane serves and the workers it starts from now on are.
 fn follow_language(supervisor: &Supervisor) {
-    if let Some(language) = supervisor.language() {
-        language.activate();
-    }
+    supervisor.language().unwrap_or_default().activate();
 }
 
 /// The master password this control plane opens its instances' configs with:
@@ -2500,16 +2499,29 @@ pub(super) fn columns(text: &str) -> usize {
 
 /// The longest start of `text` that fits in `room` columns. A wide character
 /// that would straddle the edge is left off whole.
+///
+/// What it returns takes at most `room` as [`columns`] measures it, which the
+/// callers subtract from what they have left. Adding up each character's width
+/// is not that measure: an emoji presentation sequence (`☺️`, U+263A U+FE0F)
+/// takes two columns where its characters add up to one, so the cut found that
+/// way backs off a character while the whole still takes too many.
 pub(super) fn clip(text: &str, room: usize) -> &str {
     let mut used = 0;
+    let mut end = text.len();
     for (at, character) in text.char_indices() {
         let wide = unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
         if used + wide > room {
-            return &text[..at];
+            end = at;
+            break;
         }
         used += wide;
     }
-    text
+    let mut cut = &text[..end];
+    while columns(cut) > room {
+        let last = cut.char_indices().next_back().map_or(0, |(at, _)| at);
+        cut = &cut[..last];
+    }
+    cut
 }
 
 /// `text` followed by the spaces that make it `room` columns wide, as
@@ -5809,6 +5821,33 @@ mod tests {
         assert_eq!(clip("執行個體", 5), "執行");
         assert_eq!(clip("執行個體", 8), "執行個體");
         assert_eq!(clip("ab執行", 3), "ab");
+        // An emoji presentation sequence takes two columns, though its
+        // characters add up to one: what is clipped never takes more than room.
+        let smile = "ab\u{263A}\u{FE0F}";
+        assert_eq!(columns(smile), 4);
+        assert_eq!(clip(smile, 4), smile);
+        for room in 0..4 {
+            assert!(columns(clip(smile, room)) <= room, "{room}");
+        }
+        // Drawn with one column left for it, the row and the box around it
+        // stay in their width rather than running out of columns to subtract.
+        let mut frame = Vec::new();
+        spans(
+            &mut frame,
+            0,
+            3,
+            &[(smile, None, false), ("c", None, false)],
+        )
+        .unwrap();
+        let mut frame = Vec::new();
+        panel(
+            &mut frame,
+            0,
+            7,
+            "t",
+            &[vec![(smile.to_owned(), None, false)]],
+        )
+        .unwrap();
         assert_eq!(pad("实例", 6), "实例  ");
         assert_eq!(pad("instance", 6), "instance");
 

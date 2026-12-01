@@ -845,6 +845,9 @@ fn chinese_wraps_by_the_columns_it_takes() {
     // A run of Chinese after English breaks inside the run, not at the space
     // before it, so the line is used.
     assert_eq!(wrap("on 一二三四五", 8), ["on 一二", "三四五"]);
+    // A character wider than the line is a line of its own, and the wrap
+    // moves on past it.
+    assert_eq!(wrap("a ⸻ b", 2), ["a", "⸻", "b"]);
 }
 
 /// A form's values line up under each other in every language: a Chinese label,
