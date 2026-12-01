@@ -4053,7 +4053,10 @@ is caught before the instance stops, so it keeps running as it was. The list say
 the parse reads is neither a row nor named as left to the file. The TUI's own settings are `tui.toml` in the instances directory, a file
 and so never an instance. `E` opens it the same way, first writing it from a
 commented template when it is missing, and applies it when the editor exits.
-It is parsed strictly, an unknown key refused, and holds one setting: `order`
+It is parsed strictly, an unknown key refused, and holds two settings. `language`
+is the TUI's, and the page's on every origin it serves (see
+[Languages](#languages)): with none named the TUI asks for one before its list,
+and `L` changes it, written back the way K and J write the order. `order`
 lists the instances it names first, the rest by name after them, in the TUI and on the landing page alike. A file that does not
 parse keeps the order the TUI already had and says why. K and J move the selected
 instance and write the whole list's order back, changing only `order`'s value
