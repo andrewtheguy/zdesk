@@ -600,11 +600,13 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                     Action::Rescan => {
                         let kept = instances.get(selected).map(|instance| instance.name.clone());
                         supervisor.rescan().await?;
-                        message = match supervisor.reload_settings().await {
+                        // The language first: the settings just read may change it.
+                        let reloaded = supervisor.reload_settings().await;
+                        follow_language(&supervisor);
+                        message = match reloaded {
                             Ok(()) => rust_i18n::t!("tui.rescanned").into_owned(),
                             Err(error) => format!("{error:#}"),
                         };
-                        follow_language(&supervisor);
                         selected = kept.and_then(|name| supervisor.position(&name)).unwrap_or(selected);
                     }
                     Action::MoveUp | Action::MoveDown => {
