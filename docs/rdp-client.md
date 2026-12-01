@@ -526,7 +526,7 @@ second even where each was a kilobyte or two, against the stock host's 35;
 the two differ in edition as well as policy, so which of them that is was not
 separated. wlshare's lossless tiles model this picture where the desktop is
 still, and send what moves as a median predictor's residuals instead
-([Lossless tiles](https://github.com/andrewtheguy/wlshare/blob/main/docs/architecture.md#the-tiles-encoding)).
+([The tiles encoding](https://github.com/andrewtheguy/wlshare/blob/main/docs/architecture.md#the-tiles-encoding)).
 
 Lossless takes no H.264 either. A session that offered it, with something
 moving on the host's screen, was drawn with planar and uncompressed rectangles

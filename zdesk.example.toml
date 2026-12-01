@@ -274,35 +274,40 @@ site_passwd_hash = ""
 # VP9 at 4:4:4 (alpha), greyed for a browser whose decoder refuses it, as
 # Safari's does, or its
 # progressive tiles; an "ard" Mac's Adaptive picture; or an "rdp" host's graphics
-# pipeline for the page to compose, which is no choice: with `egfx` on every
-# session passes it, and a browser that cannot compose it cannot start the
-# target. Each is described with its target below. An owning browser that comes
+# pipeline, which is no choice: with `egfx` on every session passes it, composed
+# by the page or, under H.264 full screen, played as video, and a browser that
+# can do neither cannot start the target. Each is described with its target below. An owning browser that comes
 # back unable to take the session's picture ends that session and lands on the
 # picker. A takeover ends it before the new browser chooses its own session.
 #
 # Camera and Microphone, EXPERIMENTAL, offer the remote this browser's devices, on
 # an "rdp" target over MS-RDPECAM and MS-RDPEAI and on a "wlshare" target over
-# wlshare's extensions: the tick is the offer, and the session's floating menu
-# turns the device on, per session. Described under Camera and microphone in
+# wlshare's extensions: the tick is the offer, and the only control. A session
+# started with it plugs the device as it connects; this browser opens its own
+# only once an application on the remote starts capturing from it, and the
+# floating menu's Info card says which has happened. Described under Camera and microphone in
 # the guide, https://zdesk.dev/guides/zdesk#camera-and-microphone.
 #
-# Graphics is how an "rdp" host draws its pipeline: High quality, the pipeline's
-# codecs without H.264, for a LAN, where a slow link
-# gets fewer frames and none of them coarser, by default; or Adaptive, ALPHA, H.264 the host fits to
-# the link the browser is on. Under Adaptive, H.264 full screen, the default, has
+# Graphics is how an "rdp" host draws its pipeline, one of three. High quality,
+# the default, is the pipeline's codecs without H.264, for a LAN, where a slow
+# link gets fewer frames and none of them coarser. H.264 full screen, BETA, has
 # the host draw the whole desktop in H.264 (AVC_THINCLIENT, MS-RDPEGFX 2.2.3.6),
 # which a Windows host answers in AVC444v2 and rate-controls all of: behind a
-# 1 Mbit/s page, 17.5 frames a second at 6.4 KB. H.264 region keeps H.264 to
-# what moves like video, a player or a scrolling page, and the rest as High quality draws it;
-# text stays sharp, but the rest, mostly RemoteFX Progressive, is not
-# rate-controlled, so the same page got 4.4 frames a second. An adaptive session
-# takes part in the host's network detection, answered at the page's pace, and
-# claims UDP, which it turns down when the host offers it, so it stays on TCP;
-# the host then draws coarser and at a usable frame rate on a slow link, at its
-# finest quality on a fast one. The browser decodes the H.264 with its own
-# decoder and paints it through the same compositor; the gateway decodes
-# nothing. A browser whose VideoDecoder cannot take the host's H.264 has
-# Adaptive greyed, and a session it reaches all the same is drawn High quality.
+# 1 Mbit/s page, 17.5 frames a second at 6.4 KB. The browser plays it with its
+# own VideoDecoder and composes nothing, so it needs no compositor, and a
+# browser that cannot compose starts the target this way. H.264 region, ALPHA,
+# keeps H.264 to what moves like video, a player or a scrolling page, and the
+# rest as High quality draws it; text stays sharp, but the rest, mostly
+# RemoteFX Progressive, is not rate-controlled, so the same page got 4.4 frames
+# a second. The page composes it beside a video decoder, so it needs both.
+# Under either H.264 choice the session takes part in the host's network
+# detection, answered at the page's pace, and claims UDP, which it turns down
+# when the host offers it, so it stays on TCP; the host then draws coarser and
+# at a usable frame rate on a slow link, at its finest quality on a fast one.
+# The gateway decodes nothing. A browser whose VideoDecoder cannot take the
+# host's H.264 has both H.264 choices greyed, and one that cannot compose has
+# High quality and H.264 region greyed; a choice remembered from before that is
+# greyed here is not sent.
 # Checked against two Windows 11 hosts without a GPU.
 [[targets]]
 name = "example"
@@ -358,16 +363,17 @@ password_ref = "example"
 # to drive continuously. `false` is the bitmap path: the host draws with bitmap
 # updates, decoded here and sent as tiles, and the desktop keeps its size — the
 # picker then offers neither the window nor the pipeline's rows. That is the
-# target for a browser that cannot compose the pipeline, and the escape hatch
+# target for a browser that can neither compose the pipeline nor play its
+# H.264 full screen, and the escape hatch
 # for a host whose pipeline the page's decoders cannot paint. RDP only, and
 # refused on VNC whatever the value.
 #
 # With the pipeline on, every session passes it to the browser, which composes
-# it; the gateway composes none, and a browser that cannot is not sent tiles in
+# it or, under H.264 full screen, plays it as video; the gateway composes none, and a browser that cannot is not sent tiles in
 # its place. What the host draws with is sent as it is: nothing of the picture is
 # coded here. A host that does not start the pipeline within 20 seconds
-# ends the session, and needs `egfx = false`. How the host draws it, high quality or
-# adaptive H.264, is chosen at the picker (Graphics, above). It takes the encoding
+# ends the session, and needs `egfx = false`. How the host draws it, High quality,
+# H.264 full screen or H.264 region, is chosen at the picker (Graphics, above). It takes the encoding
 # and the decoding off the gateway — a few percent of a core are left, whatever
 # the desktop is doing — and puts the decoding on the browser, where a desktop in
 # ordinary use is light and a full-screen video is about as much as one browser

@@ -97,8 +97,8 @@ seamlessly of the three, since what RFB lacks is added to it.
 
 - **Windows 10 and 11's Remote Desktop** (`rdp`). Follows the window at its
   density and carries Opus or FLAC sound, with the camera and microphone beside
-  it. Its picture is its graphics pipeline, passed through, high quality or, in
-  alpha, adaptive H.264.
+  it. Its picture is its graphics pipeline, passed through: high quality, H.264
+  full screen (beta) or H.264 region (alpha).
 - **A Mac's High Performance Screen Sharing** (`vnc`,
   `subtype = "ard-high-performance"`). Follows the window at its density, on
   one virtual display or two, and always carries AAC-ELD sound. Its picture is
@@ -141,7 +141,7 @@ What each server and browser does and does not do, in one place.
 | Camera and microphone | ⚠️ experimental | ❌ | ❌ | ⚠️ experimental | ❌ |
 | Unicode clipboard | ✅ | ✅ | ✅ | ✅ | ⚠️ with Extended Clipboard, else Latin-1 |
 | Picture paced to the browser link | ✅ | ❌ the Mac's own rate | ✅ | ✅ | ✅ |
-| Picture settles to lossless | ⚠️ only when the host's policy asks | ❌ | ✅ with Full quality | ⚠️ with *Tiles with motion* or *Lossless tiles* | ✅ |
+| Picture settles to lossless | ⚠️ only when the host's policy asks | ❌ | ✅ with Full quality | ⚠️ with *Settles to lossless* or *Fully lossless (experimental)* | ✅ |
 
 | | Chrome, Edge | Safari | Firefox |
 |---|---|---|---|
