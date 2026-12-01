@@ -141,13 +141,19 @@ master password, which the gateway reads from the file
 (`master_password_file = "master-password"`; a relative path is taken from the
 config's directory). `password master create` then asks for a new master
 password, writes it to that file, which takes the directory's owner-only
-permissions, and prints the `[master]` block to paste into the config;
-`password hash` and `password encrypt` read it from the file and print a value:
-the web login's password as an encrypted bcrypt hash, to paste as `site_passwd_hash = "…"`, and the
-target's encrypted, to paste as `example = "…"` under `[passwords]`:
+permissions, and prints the `[master]` block. Paste it into the config before
+going on, since the next two commands read it:
 
 ```sh
 zdesk password master create
+```
+
+`password hash` and `password encrypt` read the master password from the file
+and print a value: the web login's password as an encrypted bcrypt hash, to
+paste as `site_passwd_hash = "…"`, and the target's encrypted, to paste as
+`example = "…"` under `[passwords]`:
+
+```sh
 zdesk password hash      # the web login's password
 zdesk password encrypt   # the target's
 ```
@@ -185,6 +191,7 @@ mkdir -m 700 secrets
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets \
   ghcr.io/andrewtheguy/zdesk:latest password master create -c /opt/zdesk/etc/zdesk.toml
+# paste the [master] block it printed into zdesk.toml: the next two read it
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
   ghcr.io/andrewtheguy/zdesk:latest password hash

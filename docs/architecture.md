@@ -506,7 +506,8 @@ owner that comes back answering no, which lands on the picker
 ([Session lifecycle](#session-lifecycle)). No other browser's answers meet a
 running session: a takeover ends it first. Of the three stated answers, only the
 pipeline answer can leave a target unstartable on its own: an RDP target with
-the pipeline on, for a browser that cannot compose it. The page's own decoder
+the pipeline on, for a browser that cannot compose it and whose `VideoDecoder`
+does not take the host's H.264 for H.264 full screen. The page's own decoder
 checks, which the socket does not state, leave two more unstartable: a High
 Performance Mac for a browser with neither an HEVC path nor `VideoDecoder`, and
 a `wlshare` target for one with neither a decoder of wlshare's H.264 nor the
@@ -2055,7 +2056,8 @@ the pipeline.
   until its picture is given back. Drawing the rectangles from it onto the
   desktop's canvas instead made the GPU copy the whole picture for every run, at
   twice the GPU's time on an integrated one. A browser without WebGL 2 says it
-  cannot compose, and cannot start such a target. The module's
+  cannot compose, and starts such a target only under H.264 full screen, where
+  its `VideoDecoder` takes the host's H.264. The module's
   standard library has to be built for threads, which takes a nightly Cargo:
   `frontend/wasm/egfx/rust-toolchain.toml` pins one by its date, for that
   directory alone.
@@ -2560,8 +2562,8 @@ and `GET /api/targets` carries it:
   `passthroughs`; on `rdp`, `wlshare` and `ard-high-performance` the picture is
   always one of them, while a Standard Mac's Full quality, which names none, is
   tiles coded here. For the pipeline the picker says the stream is always
-  passed, as a note with nothing to choose, and where the browser cannot take it
-  Start is disabled and says why, before the host is dialled: "This browser
+  passed, as a note with nothing to choose, and where the browser can neither
+  compose it nor play it under H.264 full screen Start is disabled and says why, before the host is dialled: "This browser
   cannot compose the host's graphics pipeline, which this target always passes".
   A `connect` whose session would pass a stream the browser said it cannot take
   is refused (`ConnectError::Beyond`). H.264 full screen and H.264 region are
@@ -2980,7 +2982,7 @@ milliseconds of it, and each packet is one FLAC frame. It is a choice at the pic
 `rdp` or a `wlshare` target, and not a config key; there is no rate to set or
 walk in such a session. A browser
 whose decoder does not play FLAC greys it, with the reason, Safari's among
-them.
+them as of 27.2.
 
 | Target | What the gateway does | `audioFormat` |
 |---|---|---|
