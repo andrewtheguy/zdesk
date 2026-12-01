@@ -37,17 +37,26 @@ export function parseGatewayConfig(
   };
 }
 
+// How long the page waits for its config. The page is drawn only once its language
+// is known (main.tsx), so a request that hangs, behind a stalled proxy say, would
+// leave it blank; past this it is drawn with the fallback, as for a gateway that
+// cannot be reached.
+const CONFIG_WAIT_MS = 5000;
+
 let pending: Promise<GatewayConfig> | null = null;
 
 /**
  * The gateway's public config, fetched at most once.
  *
- * Never rejects. A gateway that cannot be reached is a page that is about to fail at
- * something more visible than its branding, so the fallback is the default branding and
- * nothing here handles an error. The language falls back to English with it.
+ * Never rejects. A gateway that cannot be reached, or does not answer within
+ * `CONFIG_WAIT_MS`, is a page that is about to fail at something more visible than
+ * its branding, so the fallback is the default branding and nothing here handles an
+ * error. The language falls back to English with it.
  */
 export function gatewayConfig(): Promise<GatewayConfig> {
-  pending ??= gatewayFetch("/api/config")
+  pending ??= gatewayFetch("/api/config", {
+    signal: AbortSignal.timeout(CONFIG_WAIT_MS),
+  })
     .then((res) => res.json() as Promise<Partial<GatewayConfig>>)
     .then(parseGatewayConfig)
     .catch(() => FALLBACK);
