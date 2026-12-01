@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "tui")]
 use crate::auth::GatewayAuth;
+use crate::language::Language;
 use crate::{
     auth::{self, AuthSessions, LoginThrottle},
     config::AppConfig,
@@ -513,6 +514,9 @@ struct ConfigResponse {
     /// Whether `GET /api/throughput` has a database to read, so the page offers the view only
     /// where there is something in it.
     throughput: bool,
+    /// The page's language, `[server].language`: asked before the page draws
+    /// anything, so its first screen is already in it.
+    language: Language,
 }
 
 /// Public, non-secret client config. Read on load so the login screen and the
@@ -522,6 +526,7 @@ async fn config_handler(State(state): State<AppState>) -> Json<ConfigResponse> {
         branding: state.config.branding.text.clone(),
         logo: state.config.branding.logo.is_some(),
         throughput: state.throughput.store.is_some(),
+        language: state.config.language,
     })
 }
 
@@ -1043,6 +1048,7 @@ mod tests {
             meter: None,
             hevc_wasm: None,
             base_path: String::new(),
+            language: Default::default(),
         }
     }
 
@@ -1132,18 +1138,19 @@ mod tests {
     }
 
     /// The exact `/api/config` body. Pinned because the login screen reads the
-    /// branding before authentication.
+    /// branding and the language before authentication.
     #[test]
     fn config_response_contains_only_public_branding() {
         let json = serde_json::to_string(&ConfigResponse {
             branding: "zDesk".to_owned(),
             logo: false,
             throughput: false,
+            language: Language::ZhTw,
         })
         .unwrap();
         assert_eq!(
             json,
-            r#"{"branding":"zDesk","logo":false,"throughput":false}"#
+            r#"{"branding":"zDesk","logo":false,"throughput":false,"language":"zh-TW"}"#
         );
     }
 

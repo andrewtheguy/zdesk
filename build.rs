@@ -9,6 +9,8 @@ const PREBUILT_FRONTEND: &str = "ZDESK_PREBUILT_FRONTEND";
 
 fn main() -> Result<()> {
     println!("cargo:rerun-if-env-changed={PREBUILT_FRONTEND}");
+    // The string tables rust-i18n embeds, which it does not track itself.
+    println!("cargo:rerun-if-changed=locales");
 
     let root = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").context("Cargo did not set CARGO_MANIFEST_DIR")?,

@@ -243,7 +243,12 @@ pub struct Claim {
 /// is bound is a promise this process might not keep, and the parent would race a
 /// connection against a listener that does not exist yet. It serves the instance
 /// `claim` holds, and holds it until it returns.
-pub async fn serve(instance: &Instance, claim: Claim, key: Option<Key>) -> anyhow::Result<()> {
+pub async fn serve(
+    instance: &Instance,
+    claim: Claim,
+    key: Option<Key>,
+    language: crate::language::Language,
+) -> anyhow::Result<()> {
     let mut file = instance.load()?;
     file.unlock(key.as_ref())
         .with_context(|| format!("in config file {}", instance.config_path().display()))?;
@@ -254,6 +259,7 @@ pub async fn serve(instance: &Instance, claim: Claim, key: Option<Key>) -> anyho
         transport::listen_addr(&endpoint),
         &instance.dir,
         &crate::config::data_dir(&instance.dir),
+        language,
     )?;
 
     // Before the handshake too, so a throughput database the gateway cannot use is a refused
@@ -401,6 +407,7 @@ pub fn check(text: &str) -> anyhow::Result<()> {
         transport::listen_addr(&transport::endpoint(Path::new(""))),
         Path::new(""),
         Path::new(""),
+        Default::default(),
     )
     .map(|_| ())
 }
@@ -483,6 +490,7 @@ mod tests {
                 transport::listen_addr(&transport::endpoint(Path::new("/i"))),
                 Path::new("/i"),
                 Path::new("/i"),
+                Default::default(),
             )
             .unwrap();
         assert_eq!(resolved.branding.text, "work laptop");

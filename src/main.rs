@@ -1,5 +1,5 @@
 use anyhow::Context;
-use clap::Parser;
+use clap::FromArgMatches as _;
 use log::info;
 #[cfg(unix)]
 use log::warn;
@@ -26,7 +26,11 @@ async fn main() -> anyhow::Result<()> {
     )
     .init();
 
-    let cli = Cli::parse();
+    // The help is in the language `--lang` asks for, so it is read before clap
+    // prints any.
+    let language = zdesk::cli::requested_language(std::env::args_os());
+    let cli = Cli::from_arg_matches(&zdesk::cli::command(language).get_matches())
+        .unwrap_or_else(|e| e.exit());
 
     match cli.command {
         Commands::Serve { config, listen } => {
@@ -81,8 +85,11 @@ async fn main() -> anyhow::Result<()> {
             .await?;
         }
         #[cfg(feature = "tui")]
-        Commands::ServeWorker { instance_dir } => {
-            serve_worker(&zdesk::worker::Instance::new(instance_dir)).await?;
+        Commands::ServeWorker {
+            instance_dir,
+            language,
+        } => {
+            serve_worker(&zdesk::worker::Instance::new(instance_dir), language).await?;
         }
         Commands::CheckConfig {
             config,
@@ -260,7 +267,10 @@ fn master_file_exists(file: &std::path::Path) -> anyhow::Result<bool> {
 /// [`zdesk::worker::parent_closed`]. The signal handler is for a run started by
 /// hand, and the server arm only completes by failing.
 #[cfg(feature = "tui")]
-async fn serve_worker(instance: &zdesk::worker::Instance) -> anyhow::Result<()> {
+async fn serve_worker(
+    instance: &zdesk::worker::Instance,
+    language: zdesk::language::Language,
+) -> anyhow::Result<()> {
     // The parent writes the key line the moment this process starts, so this wait
     // is short; it is read before anything else reads stdin.
     let key = tokio::task::spawn_blocking(zdesk::worker::read_key)
@@ -278,7 +288,7 @@ async fn serve_worker(instance: &zdesk::worker::Instance) -> anyhow::Result<()> 
         // that wins decides whether a refused config is reported at all: `[server]`
         // in the file, and one run in five exits 0 with nothing on stderr.
         biased;
-        result = zdesk::worker::serve(instance, claim, key) => result?,
+        result = zdesk::worker::serve(instance, claim, key, language) => result?,
         _ = zdesk::worker::parent_closed() => {
             info!("stdin closed: whatever started this gateway is gone; stopping");
         }

@@ -170,6 +170,7 @@ async fn main() {
         meter: None,
         hevc_wasm: None,
         base_path: String::new(),
+        language: Default::default(),
     };
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
