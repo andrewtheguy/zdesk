@@ -33,6 +33,8 @@ interface Unit {
   keyframe?: boolean;
   /** Which strip of the picture the unit is, and whether its frame's last. */
   strip?: { index: number; ends: boolean };
+  /** Which plane of a picture sent in planes the unit is, and whether its frame's last. */
+  plane?: { index: number; ends: boolean };
 }
 
 function batchFrame(units: Unit[]): ArrayBuffer {
@@ -48,7 +50,11 @@ function batchFrame(units: Unit[]): ArrayBuffer {
     const strip = unit.strip
       ? 0x02 | (unit.strip.index << 2) | (unit.strip.ends ? 0x10 : 0)
       : 0;
-    bytes.push(OP_VIDEO, (unit.keyframe === false ? 0 : 0x01) | strip);
+    // A plane the same, with 0x20 for its kind.
+    const plane = unit.plane
+      ? 0x20 | (unit.plane.index << 2) | (unit.plane.ends ? 0x10 : 0)
+      : 0;
+    bytes.push(OP_VIDEO, (unit.keyframe === false ? 0 : 0x01) | strip | plane);
     u16(unit.w);
     u16(unit.h);
     u32(unit.payload.length);
@@ -338,6 +344,93 @@ test("the browser's decoder's strips are placed by number, at their frame's last
   assert.deepEqual(cropped, [at(480)]);
   assert.deepEqual(chunkTypes, ["key", "delta", "delta", "delta", "delta"]);
   assert.equal(decoders, 1);
+});
+
+test("wlshare's planes are each decoded by a decoder of their own, and drawn at their frame's last", async () => {
+  const placed: [number, boolean][] = [];
+  const drawn: [number, number][] = [];
+  const views = { made: 0, closed: 0 };
+  const showing: boolean[] = [];
+  const p = createFramePainter({
+    context: () => context,
+    onVideoError: (error) => {
+      videoErrors.push(error);
+    },
+    onVideoNeedsKeyframe: (reason) => {
+      videoKeyframeAsks.push(reason);
+    },
+    onGraphicsShown: (shown) => {
+      showing.push(shown);
+    },
+    makePlanesView: () => {
+      views.made += 1;
+      return {
+        place(index, _frame, keyframe) {
+          placed.push([index, keyframe]);
+        },
+        draw(w, h) {
+          drawn.push([w, h]);
+          return true;
+        },
+        close() {
+          views.closed += 1;
+        },
+      };
+    },
+  });
+  p.setVideoFormat({ decode: "avc1.64000D" });
+  const plane = (index: number, ends: boolean, keyframe = false) => ({
+    w: 320,
+    h: 192,
+    payload: [index],
+    keyframe,
+    plane: { index, ends },
+  });
+  // A keyframe is all three, a decoder each, the frame drawn at V.
+  await p.draw(
+    batchFrame([
+      plane(0, false, true),
+      plane(1, false, true),
+      plane(2, true, true),
+    ]),
+  );
+  assert.equal(decoders, 3);
+  assert.deepEqual(configured, ["avc1.64000D", "avc1.64000D", "avc1.64000D"]);
+  assert.deepEqual(placed, [
+    [0, true],
+    [1, true],
+    [2, true],
+  ]);
+  assert.deepEqual(drawn, [[320, 192]]);
+  assert.deepEqual(showing, [true]);
+  assert.deepEqual(cropped, [], "nothing on the desktop's own canvas");
+  assert.ok(decoded.every((frame) => frame.closed));
+  // A frame of Y alone is drawn at Y, and one of Y and V at V, each plane to
+  // its own decoder.
+  await p.draw(batchFrame([plane(0, true)]));
+  await p.draw(batchFrame([plane(0, false), plane(2, true)]));
+  assert.deepEqual(placed.slice(3), [
+    [0, false],
+    [0, false],
+    [2, false],
+  ]);
+  assert.deepEqual(drawn.length, 3);
+  assert.equal(decoders, 3);
+  assert.deepEqual(chunkTypes, [
+    "key",
+    "key",
+    "key",
+    "delta",
+    "delta",
+    "delta",
+  ]);
+  assert.ok(decoded.every((frame) => frame.closed));
+  // A malformed batch restarts every plane's decoder, and the attachment's end
+  // closes them and the picture.
+  await p.draw(new Uint8Array([0x02, 0x00, 0x01]).buffer);
+  assert.equal(closes, 3);
+  p.clear();
+  assert.equal(views.closed, 1);
 });
 
 test("strips held of an attachment that ended are closed, and never drawn", async () => {

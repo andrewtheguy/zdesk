@@ -50,6 +50,7 @@ import {
   type DesktopVideo,
   type VideoFormat,
 } from "./videoDecoder.ts";
+import type { PlanesView } from "./wlsharePlanes.ts";
 
 // The browser SPA's batch draw loop: each batch's records — access units, runs
 // of an RDP host's graphics pipeline, a Mac's own rectangles, tiles and the
@@ -227,6 +228,11 @@ export function createFramePainter(options: {
    * (planesPicture.ts). A painter given none presents none.
    */
   makePlanesPicture?: () => PlanesPicture;
+  /**
+   * Where wlshare's video at 4:4:4 in three planes is put together, the same
+   * canvas (wlsharePlanes.ts). A painter given none shows none.
+   */
+  makePlanesView?: () => PlanesView;
   /**
    * Whether that canvas holds what the page should be showing: true once a
    * pipeline has drawn its first run or the software decoder a picture, false
@@ -449,7 +455,22 @@ export function createFramePainter(options: {
     planar.picture?.close();
     planar.picture = null;
     planar.broken = false;
+    planesView.picture?.close();
+    planesView.picture = null;
+    planesView.broken = false;
   };
+
+  // wlshare's video at 4:4:4 in three planes: the picture they are put together
+  // in, on the canvas over the desktop's, made by the first plane decoded, and
+  // `broken` as a software decoder's picture is. Y is decoded by the desktop's
+  // decoder, and U and V each by one of their own (`planeVideo`), built by their
+  // first unit with the format the stream was announced with.
+  const planesView: { picture: PlanesView | null; broken: boolean } = {
+    picture: null,
+    broken: false,
+  };
+  let chroma: DesktopVideo[] = [];
+  let announced: VideoFormat | null = null;
 
   // What is on screen about video, and whether a painted frame may take it down.
   //
@@ -490,6 +511,11 @@ export function createFramePainter(options: {
     releaseStrips();
     video?.close();
     video = null;
+    for (const decoder of chroma) {
+      decoder.close();
+    }
+    chroma = [];
+    announced = null;
     videoComplained = false;
     refused = null;
     // Retracted, and not merely forgotten. This is the attachment boundary: the
@@ -516,6 +542,31 @@ export function createFramePainter(options: {
     videoComplained = false;
     options.onVideoError(null);
     return video;
+  };
+
+  // The decoder of plane `index` of wlshare's video in three planes: Y's is the
+  // desktop's, and U's and V's are their own, each a stream of its own as wlshare
+  // codes it.
+  const planeVideo = (index: number): DesktopVideo => {
+    if (index === 0) {
+      return desktopVideo();
+    }
+    let decoder = chroma[index - 1];
+    if (!decoder) {
+      decoder = createDesktopVideo(
+        {
+          onError: complainAboutVideo,
+          onNeedsKeyframe: (reason) => options.onVideoNeedsKeyframe(reason),
+        },
+        undefined,
+        options.decoding,
+      );
+      if (announced) {
+        decoder.setFormat(announced);
+      }
+      chroma[index - 1] = decoder;
+    }
+    return decoder;
   };
 
   // The end of a pipeline this page can no longer follow. Its compositor holds what
@@ -605,6 +656,9 @@ export function createFramePainter(options: {
     }
     releaseStrips();
     video?.restart();
+    for (const decoder of chroma) {
+      decoder.restart();
+    }
     regions?.restart();
     if (tiles) {
       breakTileDecoder();
@@ -999,12 +1053,67 @@ export function createFramePainter(options: {
     if (record.kind !== "video") {
       return Promise.resolve(null);
     }
+    if (record.plane) {
+      return planeVideo(record.plane.index).decode(
+        { w: record.w, h: record.h },
+        record.data,
+        record.keyframe,
+      );
+    }
     return desktopVideo().decode(
       { w: record.w, h: record.h },
       record.data,
       record.keyframe,
       record.strip,
     );
+  };
+
+  // One plane's picture of wlshare's video in three planes, placed in the picture
+  // the planes are put together in, which is drawn where the unit ends its frame:
+  // a plane that is not its frame's last is placed and not drawn, as one that
+  // would show the desktop between two frames. The GPU refusing it is said, and
+  // ends the showing, as a software decoder's picture does.
+  const showPlane = (record: VideoMsg, image: DecodedPicture) => {
+    // Every plane is H.264, which the browser's own decoder takes.
+    try {
+      if (!isSoftwarePlanes(image)) {
+        presentPlane(record, image);
+      }
+    } finally {
+      image.close();
+    }
+  };
+
+  const presentPlane = (record: VideoMsg, frame: VideoFrame) => {
+    const plane = record.plane;
+    if (!plane || planesView.broken || !options.makePlanesView) {
+      return;
+    }
+    try {
+      planesView.picture ??= options.makePlanesView();
+      planesView.picture.place(plane.index, frame, record.keyframe);
+      if (!plane.ends || !planesView.picture.draw(record.w, record.h)) {
+        return;
+      }
+    } catch (error) {
+      hidePlanes();
+      planesView.picture?.close();
+      planesView.picture = null;
+      planesView.broken = true;
+      videoComplained = false;
+      options.onVideoError(
+        t("video.presentFailed", {
+          why: describe(error),
+          reconnect: reconnect(),
+        }),
+      );
+      return;
+    }
+    if (!planar.shown) {
+      planar.shown = true;
+      options.onGraphicsShown?.(true);
+    }
+    painted();
   };
 
   // One of a software decoder's pictures, placed in the picture on the canvas
@@ -1191,6 +1300,10 @@ export function createFramePainter(options: {
       // No picture: of a strip, the browser's decoder gone, whose strips held
       // are of a frame it will not finish.
       releaseStrips();
+      return;
+    }
+    if (record.plane) {
+      showPlane(record, image);
       return;
     }
     const { strip } = record;
@@ -1492,7 +1605,11 @@ export function createFramePainter(options: {
       announce(format);
       // A stream announced starts at a keyframe: strips held are the one before's.
       releaseStrips();
+      announced = format;
       desktopVideo().setFormat(format);
+      for (const decoder of chroma) {
+        decoder.setFormat(format);
+      }
     },
   };
 }

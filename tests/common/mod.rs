@@ -338,6 +338,9 @@ pub async fn connect_display_ws(addr: SocketAddr, cookie: &str, display: u32) ->
 #[allow(dead_code)]
 pub struct BatchUnit {
     pub keyframe: bool,
+    /// Which plane of a picture sent in planes the unit is, and whether it is the
+    /// last of its frame.
+    pub plane: Option<(u8, bool)>,
     pub w: u16,
     pub h: u16,
     pub payload: Vec<u8>,
@@ -447,15 +450,15 @@ pub fn batch_records(frame: &[u8]) -> Vec<BatchRecord> {
         match frame[at] {
             batch::OP_VIDEO => {
                 let flags = frame[at + 1];
-                assert_eq!(
-                    flags & !batch::VIDEO_KEYFRAME,
-                    0,
-                    "unknown record flags {flags:#x}"
-                );
+                // A plane: 0x20, its number in 0x0C, 0x10 on its frame's last.
+                let plane = (flags & 0x20 != 0).then_some(((flags & 0x0C) >> 2, flags & 0x10 != 0));
+                let known = if plane.is_some() { 0x3D } else { 0x01 };
+                assert_eq!(flags & !known, 0, "unknown record flags {flags:#x}");
                 let len = le32(6);
                 let start = at + batch::VIDEO_HEADER_LEN;
                 records.push(BatchRecord::Video(BatchUnit {
                     keyframe: flags & batch::VIDEO_KEYFRAME != 0,
+                    plane,
                     w: le(2),
                     h: le(4),
                     payload: frame[start..start + len].to_vec(),

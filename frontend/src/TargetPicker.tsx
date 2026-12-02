@@ -33,6 +33,7 @@ import {
   decodesWlshareH264,
   decodesWlshareVp9,
 } from "./videoCodecs.ts";
+import { presentsPlanesView } from "./wlsharePlanes.ts";
 
 // The post-login target picker: the state where the user is authenticated and
 // holds the session slot, but no connection has started yet (see
@@ -159,6 +160,7 @@ export default function TargetPicker({
     appleH264: decodesAppleH264(),
     wlshareH264: decodesWlshareH264(),
     wlshareVp9: decodesWlshareVp9(),
+    wlsharePlanes: decodesWlshareH264() && presentsPlanesView(),
     audio: decodesAudio(),
     lossless: decodesFlac(),
     runsHevc: runnableDecoders().hevc,

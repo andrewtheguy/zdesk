@@ -42,6 +42,7 @@ import { batchFrameContinued, binaryFrameKind } from "./protocol.ts";
 import { endDecodeWorker } from "./softwareDecoder.ts";
 import type { PageDecoding } from "./softwareSupport.ts";
 import type { VideoFormat } from "./videoDecoder.ts";
+import { createPlanesView } from "./wlsharePlanes.ts";
 
 /**
  * What shows between a composition's screens: the grey Apple's viewer backs
@@ -329,6 +330,7 @@ export function createPainterWorker(
               post({ type: "videoNeedsKeyframe", reason }),
             makePicture: () => createGraphicsPicture(command.graphics),
             makePlanesPicture: () => createPlanesPicture(command.graphics),
+            makePlanesView: () => createPlanesView(command.graphics),
             onGraphicsShown: (shown) =>
               post({ type: "graphicsShown", shown, epoch }),
             decoding: command.decoding,

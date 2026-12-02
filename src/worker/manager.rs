@@ -2411,6 +2411,7 @@ fn stream_name(passthrough: crate::config::Passthrough) -> String {
         Passthrough::AppleAdaptive => "tui.stream.apple_adaptive",
         Passthrough::WlshareVideo => "tui.stream.wlshare_video",
         Passthrough::WlshareVp9 => "tui.stream.wlshare_vp9",
+        Passthrough::WlsharePlanes => "tui.stream.wlshare_planes",
         Passthrough::WlshareTilesMotion => "tui.stream.wlshare_tiles_motion",
         Passthrough::WlshareTilesProgressive => "tui.stream.wlshare_tiles_progressive",
         Passthrough::WlshareTilesLossless => "tui.stream.wlshare_tiles_lossless",
@@ -4523,7 +4524,7 @@ mod tests {
             "what a session's starter chooses is the type's to offer, and the pipeline is passed unasked: {page}"
         );
         assert!(
-            page.contains(&spec("picker", "offers resize, sound, camera, microphone, wlshare's H.264 video passed through, wlshare's VP9 video passed through, wlshare's progressive tiles passed through, wlshare's tiles with motion passed through")),
+            page.contains(&spec("picker", "offers resize, sound, camera, microphone, wlshare's H.264 video passed through, wlshare's VP9 video passed through, wlshare's H.264 video at 4:4:4 passed through, wlshare's progressive tiles passed through, wlshare's tiles with motion passed through")),
             "a wlshare target's picture is one of its own, the video where none is named: {page}"
         );
 

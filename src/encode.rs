@@ -544,6 +544,10 @@ struct Shared {
     /// named ([`crate::vp9::Whole`]).
     #[cfg(feature = "wlshare")]
     whole_vp9: Mutex<crate::vp9::Whole>,
+    /// The same of wlshare's video where it is H.264 at 4:4:4 in three planes:
+    /// each plane's stream ([`crate::planes::Planes`]).
+    #[cfg(feature = "wlshare")]
+    whole_planes: Mutex<crate::planes::Planes>,
     /// The same for an RDP host's surface, whose picture is coded in whole
     /// macroblocks ([`VideoSink::pass_rdp`]).
     surface: Mutex<crate::h264::Whole>,
@@ -644,6 +648,8 @@ impl Shared {
             whole: Mutex::default(),
             #[cfg(feature = "wlshare")]
             whole_vp9: Mutex::default(),
+            #[cfg(feature = "wlshare")]
+            whole_planes: Mutex::default(),
             surface: Mutex::new(crate::h264::Whole::macroblocks()),
             units: AtomicU64::new(0),
             passed_bytes: AtomicU64::new(0),
@@ -939,6 +945,29 @@ impl VideoSink {
             .map(drop)
     }
 
+    /// Queue a `w`×`h` frame of wlshare's video stream where the session asked for
+    /// it as H.264 at 4:4:4 in three planes, as the next units, each plane's access
+    /// unit untouched and a unit of its own ([`crate::planes::Planes`]):
+    /// [`Self::pass`] in everything but that the frame is several units, which go
+    /// out together or not at all, behind one announcement of the decoder every
+    /// plane's is.
+    #[cfg(feature = "wlshare")]
+    pub async fn pass_planes(&self, w: u16, h: u16, frame: Vec<u8>) -> anyhow::Result<()> {
+        let crate::planes::Frame { passed, units } = self
+            .shared
+            .whole_planes
+            .lock()
+            .unwrap()
+            .pass(w, h, &frame)?;
+        let units = units
+            .into_iter()
+            .map(|(data, plane)| (data, Some(plane)))
+            .collect();
+        self.forward_frame(w, h, units, passed, None, Painted::default())
+            .await
+            .map(drop)
+    }
+
     /// Queue one access unit of a High Performance Mac's HEVC, `w`×`h`, as the next
     /// unit, untouched: an Annex B picture that `passed` describes, read from the
     /// stream's own parameter sets ([`crate::vnc_apple_media`]).
@@ -1027,6 +1056,22 @@ impl VideoSink {
         colour: Option<VideoColour>,
         painted: Painted,
     ) -> anyhow::Result<bool> {
+        self.forward_frame(w, h, vec![(frame, None)], passed, colour, painted)
+            .await
+    }
+
+    /// Queue a checked, passed frame as the units it is: one, or a plane's each
+    /// for a picture sent in planes, which `passed` describes together and which
+    /// are queued together or dropped together. See [`Self::forward`].
+    async fn forward_frame(
+        &self,
+        w: u16,
+        h: u16,
+        units: Vec<(Vec<u8>, Option<crate::protocol::Plane>)>,
+        passed: video::Passed,
+        colour: Option<VideoColour>,
+        painted: Painted,
+    ) -> anyhow::Result<bool> {
         self.shared.passing.store(true, Ordering::Relaxed);
         let restart = if passed.keyframe {
             self.shared.pass_restart.swap(false, Ordering::Relaxed)
@@ -1053,8 +1098,8 @@ impl VideoSink {
                 format.0
             })
         };
-        let bytes = frame.len();
-        let held = self.hold(bytes).await;
+        let bytes = units.iter().map(|(data, _)| data.len()).sum();
+        let mut held = Some(self.hold(bytes).await);
         // Before the push: the batch that carries the frame is written after it,
         // which is what tells [`Self::fence_hold`] the batches ahead from its own.
         self.shared.feedback.handed(tokio::time::Instant::now());
@@ -1077,16 +1122,31 @@ impl VideoSink {
             }))
             .await?;
         }
-        let unit = VideoUnit {
-            w,
-            h,
-            strip: passed.strip,
-            keyframe: passed.keyframe,
-            data: frame,
-            held,
-            painted,
-        };
-        self.push(Pending::Msg(ServerMsg::Video(unit))).await?;
+        // The frame's share of the budget, and what painting it is owed, ride on
+        // its last unit, which the page has once it has the whole frame.
+        let mut painted = Some(painted);
+        let last = units.len() - 1;
+        for (at, (data, plane)) in units.into_iter().enumerate() {
+            let (held, painted) = if at == last {
+                (
+                    held.take().unwrap_or_default(),
+                    painted.take().unwrap_or_default(),
+                )
+            } else {
+                Default::default()
+            };
+            let unit = VideoUnit {
+                w,
+                h,
+                strip: passed.strip,
+                plane,
+                keyframe: passed.keyframe,
+                data,
+                held,
+                painted,
+            };
+            self.push(Pending::Msg(ServerMsg::Video(unit))).await?;
+        }
         self.uncover_behind().await?;
         Ok(true)
     }

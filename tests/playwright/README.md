@@ -320,6 +320,20 @@ ZDESK_PLAYWRIGHT_WLSHARE_TARGET='sway' \
 bunx playwright test '/wlshare-vp9\.spec\.ts$'
 ```
 
+`wlshare-planes.spec.ts` is the same target started with H.264 4:4:4 (alpha):
+that the session says it passes wlshare's planes, that the stream is announced
+as wlshare's H.264, that every record is one plane's Annex B access unit, each
+frame `Y` first and its planes in order with its last marked and a keyframe all
+three, and that the paint worker configures three decoders, uploads a picture
+of every plane into a texture of its own and draws, raising no alert, again
+after a reload. It needs the same gateway, and a browser whose decoder takes
+wlshare's H.264 and that has WebGL 2, as Chromium does:
+
+```sh
+ZDESK_PLAYWRIGHT_WLSHARE_TARGET='sway' \
+bunx playwright test '/wlshare-planes\.spec\.ts$'
+```
+
 The Standard passthrough spec needs a live Mac in an `ard` target, named by
 `ZDESK_PLAYWRIGHT_STANDARD_TARGET`. Its resize case needs one whose
 desktop follows the window, an `ard` target with `virtual_display = true`, named

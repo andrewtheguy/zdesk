@@ -277,6 +277,11 @@ export const en = {
     "wlshare's video as VP9 at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video, and finer while the desktop moves than the tiles for fewer bytes, at about three times the tiles' share of the host's processor, coded in software. For a host with processor to spare; never lossless.",
   "choice.wlshareVp9.none":
     "This browser's video decoder does not take VP9 at 4:4:4, as Safari's does not.",
+  "choice.wlsharePlanes": "H.264 4:4:4 (alpha)",
+  "choice.wlsharePlanes.note":
+    "wlshare's video at 4:4:4 as three H.264 streams, one for each of the picture's planes: a colour sample for every pixel, coded by the host's hardware H.264 encoder where it has one and libx264 otherwise, fitted to this browser's link as the video is. Crisper text than the video, and where only black and white change, only the luma's stream is sent. Decoded by three of this browser's video decoders and put together with WebGL 2; never lossless.",
+  "choice.wlsharePlanes.none":
+    "This browser cannot show wlshare's video in three planes: that needs a video decoder for its H.264, and WebGL 2.",
   "choice.wlshareProgressive": "Tiles (alpha)",
   "choice.wlshareProgressive.note":
     "wlshare's tiles as a Windows host draws without H.264: every tile coarse first and refined once still, what moves sent as the change from what this page holds, a slower link getting coarser first passes, then fewer frames. Crisper text than the video, for more of the host's processor, coded in software. For a link that is not always wide. Decoded by this page, with no video decoder; never lossless.",
@@ -290,7 +295,7 @@ export const en = {
     "wlshare's tiles, every tile exact, still or moving, with no video: what is still in RDP's planar codec, as a Windows host draws under its Lossless policy, and what moves coded by a median predictor, a slower link getting fewer frames. Many times the video's bytes: a wired connection is recommended, and it is not recommended on a phone or tablet. Decoded by this page, with no video decoder.",
   "choice.kind.adaptive": "Adaptive",
   "choice.kind.adaptive.note":
-    "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, in H.264 or in VP9 at 4:4:4, or its tiles. Never lossless.",
+    "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, in H.264, in VP9 at 4:4:4 or in H.264 at 4:4:4, or its tiles. Never lossless.",
   "choice.kind.lossless": "Lossless (requires high bandwidth)",
   "choice.kind.lossless.note":
     "Exact once the desktop is still, or throughout, for many times the adaptive pictures' bytes. Wi-Fi or better is recommended for the picture that settles to lossless, and a wired connection for the fully lossless one; not recommended on a phone or tablet.",
