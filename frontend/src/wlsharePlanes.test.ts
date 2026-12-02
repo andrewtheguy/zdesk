@@ -4,7 +4,7 @@
 // Run with `bun test src/wlsharePlanes.test.ts` from frontend/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placedAfter } from "./wlsharePlanes.ts";
+import { FORGOTTEN, placedAfter } from "./wlsharePlanes.ts";
 
 test("a picture is every plane uploaded since its keyframe", () => {
   // A keyframe: Y starts the planes again, U and V join them.
@@ -19,4 +19,16 @@ test("a picture is every plane uploaded since its keyframe", () => {
   // A plane with none before it is no picture yet.
   assert.equal(placedAfter(0, 0, false), 0b001);
   assert.equal(placedAfter(0b001, 2, false), 0b101);
+});
+
+test("a plane not decoded holds the picture until a keyframe of all three", () => {
+  // Planes that decode after it are no picture, however many come.
+  let placed = placedAfter(FORGOTTEN, 0, false);
+  placed = placedAfter(placed, 1, false);
+  placed = placedAfter(placed, 2, false);
+  assert.equal(placed & 0b111, 0);
+  // A keyframe's Y starts them again, and its U and V finish the picture.
+  placed = placedAfter(placed, 0, true);
+  placed = placedAfter(placed, 1, true);
+  assert.equal(placedAfter(placed, 2, true), 0b111);
 });

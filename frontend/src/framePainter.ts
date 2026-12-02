@@ -1284,6 +1284,17 @@ export function createFramePainter(options: {
     }
   };
 
+  // A unit its decoder gave no picture for. Of a strip, the browser's decoder
+  // gone, whose strips held are of a frame it will not finish; of a plane, one
+  // the other planes drawn with its last picture would not match, until a
+  // keyframe of all three.
+  const noPicture = (record: VideoMsg) => {
+    releaseStrips();
+    if (record.plane) {
+      planesView.picture?.forget();
+    }
+  };
+
   // One unit's picture, shown or held: null where its decoder gave none.
   const show = (
     record: VideoMsg,
@@ -1297,9 +1308,7 @@ export function createFramePainter(options: {
       return;
     }
     if (!image) {
-      // No picture: of a strip, the browser's decoder gone, whose strips held
-      // are of a frame it will not finish.
-      releaseStrips();
+      noPicture(record);
       return;
     }
     if (record.plane) {

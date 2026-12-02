@@ -22,6 +22,10 @@ import type { EgfxVideo } from "./egfxVideo.ts";
 import { createFramePainter, type FramePainter } from "./framePainter.ts";
 import { placedAfter } from "./planesPicture.ts";
 import { asksToReconnect } from "./reconnect.ts";
+import {
+  FORGOTTEN,
+  placedAfter as planesPlacedAfter,
+} from "./wlsharePlanes.ts";
 
 const OP_VIDEO = 0x03;
 
@@ -372,6 +376,7 @@ test("wlshare's planes are each decoded by a decoder of their own, and drawn at 
           drawn.push([w, h]);
           return true;
         },
+        forget() {},
         close() {
           views.closed += 1;
         },
@@ -431,6 +436,68 @@ test("wlshare's planes are each decoded by a decoder of their own, and drawn at 
   assert.equal(closes, 3);
   p.clear();
   assert.equal(views.closed, 1);
+});
+
+test("wlshare's planes are not drawn after one fails to decode, until a keyframe of all three", async () => {
+  poison = 0x66;
+  let placed = 0;
+  const drawn: number[] = [];
+  const p = createFramePainter({
+    context: () => context,
+    onVideoError: (error) => {
+      videoErrors.push(error);
+    },
+    onVideoNeedsKeyframe: (reason) => {
+      videoKeyframeAsks.push(reason);
+    },
+    makePlanesView: () => ({
+      place(index, _frame, keyframe) {
+        placed = planesPlacedAfter(placed, index, keyframe);
+      },
+      draw() {
+        if (placed !== 0b111) {
+          return false;
+        }
+        drawn.push(placed);
+        return true;
+      },
+      forget() {
+        placed = FORGOTTEN;
+      },
+      close() {},
+    }),
+  });
+  p.setVideoFormat({ decode: "avc1.64000D" });
+  const plane = (index: number, ends: boolean, keyframe = false, last = 0) => ({
+    w: 320,
+    h: 192,
+    payload: [index, last],
+    keyframe,
+    plane: { index, ends },
+  });
+  const keyframe = () =>
+    batchFrame([
+      plane(0, false, true),
+      plane(1, false, true),
+      plane(2, true, true),
+    ]);
+  await p.draw(keyframe());
+  assert.equal(drawn.length, 1);
+  // U's decoder gives up on a frame whose Y and V decode: the new Y and V are
+  // not drawn over the old U, and the complaint stands.
+  await p.draw(
+    batchFrame([plane(0, false), plane(1, false, false, 0x66), plane(2, true)]),
+  );
+  assert.equal(drawn.length, 1);
+  assert.notEqual(videoErrors.at(-1), null);
+  // Nor is a frame of Y alone after it.
+  await p.draw(batchFrame([plane(0, true)]));
+  assert.equal(drawn.length, 1);
+  assert.notEqual(videoErrors.at(-1), null);
+  // A keyframe of all three is drawn, and takes the complaint down.
+  await p.draw(keyframe());
+  assert.equal(drawn.length, 2);
+  assert.equal(videoErrors.at(-1), null);
 });
 
 test("strips held of an attachment that ended are closed, and never drawn", async () => {

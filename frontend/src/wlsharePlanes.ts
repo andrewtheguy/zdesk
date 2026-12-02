@@ -17,7 +17,9 @@
 // applied to it: what a plane's sample is depends on the decoder's YCbCr
 // conversion alone. A frame is the planes that changed, Y's always, and the
 // picture is the three textures as each was last uploaded; it is drawn once every
-// plane has been uploaded since the keyframe it starts from, and not before.
+// plane has been uploaded since the keyframe it starts from, and not before. A
+// plane its decoder gave no picture for leaves its texture behind the others, so
+// nothing is drawn after it until a keyframe's three planes are uploaded.
 import { openPictureCanvas } from "./glPicture.ts";
 
 export interface PlanesView {
@@ -33,6 +35,11 @@ export interface PlanesView {
    * browser has taken the GPU away.
    */
   draw(w: number, h: number): boolean;
+  /**
+   * A plane of the frame was not decoded: draw nothing until every plane of a
+   * keyframe has been uploaded.
+   */
+  forget(): void;
   /**
    * Give the GPU its memory back, and leave the canvas black: what it shows next
    * is another session's.
@@ -66,15 +73,25 @@ export function presentsPlanesView(): boolean {
 const EVERY = 0b111;
 
 /**
+ * Beside the planes' bits, that a plane was not decoded: none placed counts
+ * until a keyframe's Y starts them again.
+ */
+export const FORGOTTEN = 0b1000;
+
+/**
  * The planes uploaded since the keyframe once plane `index` is, a bit each, from
- * those uploaded before: a keyframe's plane starts them again.
+ * those uploaded before: a keyframe's plane starts them again, and nothing else
+ * does once they are `FORGOTTEN`.
  */
 export function placedAfter(
   placed: number,
   index: number,
   keyframe: boolean,
 ): number {
-  return (keyframe && index === 0 ? 0 : placed) | (1 << index);
+  if (keyframe && index === 0) {
+    return 1;
+  }
+  return placed & FORGOTTEN ? placed : placed | (1 << index);
 }
 
 // The plane's sample, 16 to 235, from its converted pixel: BT.601's luma of it,
@@ -178,6 +195,9 @@ export function createPlanesView(canvas: OffscreenCanvas): PlanesView {
       // the browser shows to the next.
       surface.draw();
       return true;
+    },
+    forget() {
+      placed = FORGOTTEN;
     },
     close() {
       for (const texture of textures) {

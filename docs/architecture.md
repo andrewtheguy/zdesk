@@ -1286,7 +1286,9 @@ frame is read (`VideoSink::pass_planes`, `planes::Planes`):
   pixel, as BT.601's luma, which a plane's chroma a level or two off grey, as
   a hardware encoder's decodes, has no part in, and works out the pixel by
   wlshare's matrix. The picture is drawn at its frame's last plane, once all
-  three have come since the keyframe. The page never touches a sample in
+  three have come since the keyframe; a plane its decoder gave no picture
+  for holds the picture where it is until a keyframe's three have come, as
+  the other planes drawn over its last picture would not match it. The page never touches a sample in
   memory: no picture is copied out of a decoder.
 
 #### wlshare's tiles with motion, passed through
