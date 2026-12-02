@@ -3171,8 +3171,8 @@ struct Listing {
     /// its video ([`with_wlshare_video`]), or its tiles for a plan that asks for them
     /// ([`with_wlshare_tiles`]).
     wlshare: Vec<i32>,
-    /// The video is asked for as VP9 at 4:4:4, which is how its frames are read.
-    vp9: bool,
+    /// The codec the video is asked for in, which is how its frames are read.
+    codec: crate::config::WlshareCodec,
 }
 
 impl Listing {
@@ -3180,12 +3180,12 @@ impl Listing {
     fn new(plain: Vec<i32>, plan: RenderPlan) -> Self {
         let wlshare = match plan.wlshare_tiles {
             Some(tiles) => with_wlshare_tiles(&plain, tiles),
-            None => with_wlshare_video(&plain, plan.wlshare_vp9),
+            None => with_wlshare_video(&plain, plan.wlshare_codec),
         };
         Self {
             plain,
             wlshare,
-            vp9: plan.wlshare_vp9,
+            codec: plan.wlshare_codec,
         }
     }
 
@@ -3237,12 +3237,19 @@ fn with_wlshare_tiles(encodings: &[i32], tiles: crate::config::WlshareTiles) -> 
 
 /// `encodings` with wlshare's video encoding ahead of them, where a list read as a
 /// preference puts what it would rather have — wlshare takes it wherever it is —
-/// and beside it `WLS9` where the stream is to be VP9 at 4:4:4 and nothing where
-/// it is to be H.264: how either is coded is wlshare's.
+/// and beside it `WLS9` where the stream is to be VP9 at 4:4:4, `WLS4` where it is
+/// to be H.264 at 4:4:4 in three planes, and nothing where it is to be H.264: how
+/// each is coded is wlshare's.
 #[cfg(feature = "wlshare")]
-fn with_wlshare_video(encodings: &[i32], vp9: bool) -> Vec<i32> {
+fn with_wlshare_video(encodings: &[i32], codec: crate::config::WlshareCodec) -> Vec<i32> {
+    use crate::config::WlshareCodec;
     use wlshare_proto::video::Codec;
-    let mut listed = if vp9 { Codec::Vp9 } else { Codec::H264 }.encodings();
+    let mut listed = match codec {
+        WlshareCodec::H264 => Codec::H264,
+        WlshareCodec::Vp9 => Codec::Vp9,
+        WlshareCodec::Planes => Codec::H264Planes,
+    }
+    .encodings();
     listed.extend_from_slice(encodings);
     listed
 }
@@ -6726,10 +6733,11 @@ async fn read_rect<R: AsyncRead + Unpin>(
             }
             // The codec is the one the list asked for, which nothing in the
             // rectangle says again.
-            if shared.passthrough.as_ref().is_some_and(|l| l.vp9) {
-                sink.pass_vp9(w, h, frame).await?;
-            } else {
-                sink.pass(w, h, frame).await?;
+            use crate::config::WlshareCodec;
+            match shared.passthrough.as_ref().map(|l| l.codec) {
+                Some(WlshareCodec::Vp9) => sink.pass_vp9(w, h, frame).await?,
+                Some(WlshareCodec::Planes) => sink.pass_planes(w, h, frame).await?,
+                Some(WlshareCodec::H264) | None => sink.pass(w, h, frame).await?,
             }
             return Ok(Rect::from_size(x, y, w, h).map_or(RectEffect::NOTHING, RectEffect::pixels));
         }
@@ -10327,19 +10335,27 @@ mod tests {
     }
 
     /// wlshare's video is asked for by its encoding alone, at the head of the list,
-    /// and as VP9 at 4:4:4 with `WLS9` beside it: how either is coded is wlshare's.
+    /// as VP9 at 4:4:4 with `WLS9` beside it, and as H.264 at 4:4:4 in three planes
+    /// with `WLS4`: how each is coded is wlshare's.
     #[cfg(feature = "wlshare")]
     #[test]
     fn the_video_asked_of_wlshare_is_its_encoding_and_its_codec() {
+        use crate::config::WlshareCodec;
+        let rest = [ENCODING_ZRLE, ENCODING_DENSITY];
         assert_eq!(ENCODING_VIDEO, i32::from_be_bytes(*b"WLSV"));
         assert_eq!(
-            with_wlshare_video(&[ENCODING_ZRLE, ENCODING_DENSITY], false),
+            with_wlshare_video(&rest, WlshareCodec::H264),
             [ENCODING_VIDEO, ENCODING_ZRLE, ENCODING_DENSITY]
         );
         assert_eq!(wlshare_proto::ENCODING_VP9, i32::from_be_bytes(*b"WLS9"));
         assert_eq!(
-            with_wlshare_video(&[ENCODING_ZRLE, ENCODING_DENSITY], true),
+            with_wlshare_video(&rest, WlshareCodec::Vp9),
             [ENCODING_VIDEO, 0x574c_5339, ENCODING_ZRLE, ENCODING_DENSITY]
+        );
+        assert_eq!(wlshare_proto::ENCODING_PLANES, i32::from_be_bytes(*b"WLS4"));
+        assert_eq!(
+            with_wlshare_video(&rest, WlshareCodec::Planes),
+            [ENCODING_VIDEO, 0x574c_5334, ENCODING_ZRLE, ENCODING_DENSITY]
         );
     }
 
@@ -10367,7 +10383,7 @@ mod tests {
             rdp_small_cache: false,
             wlshare: true,
             wlshare_tiles: Some(WlshareTiles::Motion),
-            wlshare_vp9: false,
+            wlshare_codec: crate::config::WlshareCodec::H264,
         };
         let lists = Listing::new(rest.clone(), tiles);
         assert_eq!(
@@ -12086,7 +12102,7 @@ mod tests {
             rdp_small_cache: false,
             wlshare: true,
             wlshare_tiles: None,
-            wlshare_vp9: false,
+            wlshare_codec: crate::config::WlshareCodec::H264,
         };
         Arc::new(Listing::new(
             wlshare_encoding_list(None, false, false),
@@ -12127,7 +12143,7 @@ mod tests {
             rdp_small_cache: false,
             wlshare: true,
             wlshare_tiles: Some(crate::config::WlshareTiles::Motion),
-            wlshare_vp9: false,
+            wlshare_codec: crate::config::WlshareCodec::H264,
         };
         Arc::new(Listing::new(
             wlshare_encoding_list(None, false, false),
@@ -16136,7 +16152,7 @@ mod tests {
             rdp_small_cache: false,
             wlshare: false,
             wlshare_tiles: None,
-            wlshare_vp9: false,
+            wlshare_codec: crate::config::WlshareCodec::H264,
         };
         let feedback = Arc::new(crate::feedback::LinkFeedback::new());
         let sink = VideoSink::new("vnc", frame_tx, feedback, Oversize::Hold);
@@ -16230,7 +16246,7 @@ mod tests {
             rdp_small_cache: false,
             wlshare: true,
             wlshare_tiles: None,
-            wlshare_vp9: true,
+            wlshare_codec: crate::config::WlshareCodec::Vp9,
         };
         let rest = wlshare_encoding_list(None, false, false);
         let lists = Arc::new(Listing::new(rest.clone(), plan));
@@ -16284,6 +16300,93 @@ mod tests {
             .await
             .unwrap_err();
         assert!(format!("{err:#}").contains("not a VP9 frame"), "{err:#}");
+    }
+
+    /// A session that asked for wlshare's video as H.264 at 4:4:4 in three planes
+    /// lists `WLS4` beside it and reads each frame as its planes: announced once by
+    /// the decoder every plane's is, each plane's access unit passed untouched as a
+    /// unit of its own, the last of the frame marked. A frame that is no frame of
+    /// three planes, a bare access unit among them, ends the stream.
+    #[cfg(feature = "wlshare")]
+    #[tokio::test]
+    async fn a_session_that_asked_for_planes_is_passed_each_plane() {
+        use crate::planes::sample::frame;
+        use crate::protocol::Plane;
+        let plan = crate::config::RenderPlan {
+            apple_media: false,
+            apple_h264: false,
+            hevc_instead: false,
+            apple_standard: None,
+            apple_combined: false,
+            rdp_graphics: false,
+            rdp_h264: false,
+            rdp_video: false,
+            rdp_small_cache: false,
+            wlshare: true,
+            wlshare_tiles: None,
+            wlshare_codec: crate::config::WlshareCodec::Planes,
+        };
+        let rest = wlshare_encoding_list(None, false, false);
+        let lists = Arc::new(Listing::new(rest.clone(), plan));
+        assert_eq!(
+            lists.listed((320, 192))[..2],
+            [ENCODING_VIDEO, wlshare_proto::ENCODING_PLANES]
+        );
+        assert_eq!(lists.listed((7680, 4320)), rest, "past the ceiling");
+
+        let (uplink, _sent) = test_uplink();
+        let (sink, mut rx) = sized_sink((320, 192)).await;
+        let mut shared = test_shared(
+            uplink,
+            shared_desktop((320, 192), None, None),
+            test_shadow((320, 192)),
+        );
+        shared.passthrough = Some(Arc::clone(&lists));
+        let mut wire = wlshare_video_update(320, 192, &frame([KEYFRAME; 3]), b"f1");
+        wire.extend_from_slice(&wlshare_video_update(
+            320,
+            192,
+            &frame([FRAME, &[], FRAME]),
+            b"f2",
+        ));
+        let task = open_read_loop(wire, shared, sink);
+        let Some(ServerMsg::VideoFormat { decode, strips, .. }) = rx.recv().await else {
+            panic!("the stream was not announced");
+        };
+        assert_eq!((decode.as_str(), strips), ("avc1.64000D", 1));
+        let mut units = Vec::new();
+        for _ in 0..5 {
+            let Some(ServerMsg::Video(unit)) = rx.recv().await else {
+                panic!("a plane was not passed");
+            };
+            units.push((unit.data.clone(), unit.plane, unit.keyframe, unit.strip));
+        }
+        let plane = |index, ends| Some(Plane { index, ends });
+        assert_eq!(
+            units,
+            [
+                (KEYFRAME.to_vec(), plane(0, false), true, None),
+                (KEYFRAME.to_vec(), plane(1, false), true, None),
+                (KEYFRAME.to_vec(), plane(2, true), true, None),
+                (FRAME.to_vec(), plane(0, false), false, None),
+                (FRAME.to_vec(), plane(2, true), false, None),
+            ]
+        );
+        task.abort();
+
+        let (uplink, _sent) = test_uplink();
+        let (sink, _rx) = sized_sink((320, 192)).await;
+        let mut shared = test_shared(
+            uplink,
+            shared_desktop((320, 192), None, None),
+            test_shadow((320, 192)),
+        );
+        shared.passthrough = Some(lists);
+        let wire = wlshare_video_update(320, 192, KEYFRAME, b"f1");
+        let err = read_loop(std::io::Cursor::new(wire), shared, false, None, sink)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("three planes"), "{err:#}");
     }
 
     /// A held fence that asks for BlockAfter is honoured by holding the reading too:

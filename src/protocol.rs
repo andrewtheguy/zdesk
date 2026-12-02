@@ -402,10 +402,11 @@ pub enum ClientMsg {
 /// 0x08 COPY      u16 sx | u16 sy | u16 x | u16 y | u16 w | u16 h
 /// ```
 ///
-/// A `VIDEO` record's flags are `0x01` for a keyframe and, for a picture sent in strips, `0x02`
-/// with the strip's number in `0x0C` and `0x10` on the last of its frame
-/// ([`batch::VIDEO_STRIP`]); a receiver rejects any other bit, as it does for the frame's own
-/// flags byte. The encoder knows which frames are
+/// A `VIDEO` record's flags are `0x01` for a keyframe and, for a picture sent in parts, `0x02`
+/// for a strip ([`batch::VIDEO_STRIP`]) or `0x20` for a plane ([`batch::VIDEO_PLANE`]), with
+/// the part's number in `0x0C` and `0x10` on the last of its frame; a receiver rejects any
+/// other bit, both kinds at once and a part's bits on a unit that is no part, as it does
+/// for the frame's own flags byte. The encoder knows which frames are
 /// keyframes, so telling the client costs one byte and saves it parsing a bitstream.
 ///
 /// A `GRAPHICS` record is a run of an RDP host's graphics pipeline commands, as the host sent
@@ -510,13 +511,17 @@ pub mod batch {
     /// A `VIDEO` record's flag: a decoder that has seen nothing before this can start here.
     pub const VIDEO_KEYFRAME: u8 = 0x01;
     /// The unit is one strip of the picture ([`super::Strip`]), which
-    /// [`VIDEO_STRIP_INDEX`] numbers.
+    /// [`VIDEO_PART_INDEX`] numbers.
     pub const VIDEO_STRIP: u8 = 0x02;
-    /// The bits of the flags that hold a strip's number, and where they start.
-    pub const VIDEO_STRIP_INDEX: u8 = 0x0C;
-    pub const VIDEO_STRIP_SHIFT: u8 = 2;
-    /// The strip is the last of its frame.
-    pub const VIDEO_STRIP_ENDS: u8 = 0x10;
+    /// The unit is one plane's access unit of a picture sent in planes
+    /// ([`super::Plane`]), which [`VIDEO_PART_INDEX`] numbers.
+    pub const VIDEO_PLANE: u8 = 0x20;
+    /// The bits of the flags that hold a strip's or a plane's number, and where
+    /// they start.
+    pub const VIDEO_PART_INDEX: u8 = 0x0C;
+    pub const VIDEO_PART_SHIFT: u8 = 2;
+    /// The strip or the plane is the last of its frame.
+    pub const VIDEO_PART_ENDS: u8 = 0x10;
 }
 
 /// The layout of a server -> client **audio** frame: one outbound audio chunk.
@@ -819,6 +824,25 @@ impl Strip {
     pub const COUNT: u8 = 4;
 }
 
+/// One plane's access unit of a picture wlshare sends at 4:4:4 in three planes
+/// (`WLS4`): `Y`, `U` and `V`, each an H.264 stream at 4:2:0 of its own, a grey
+/// picture whose luma is the plane. A frame is the planes that changed, `Y`'s
+/// always first, each a unit of its own, and each plane's units go to a decoder
+/// of its own; the picture is the three planes as each last decoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plane {
+    /// 0 for `Y`, 1 for `U`, 2 for `V`.
+    pub index: u8,
+    /// The last plane of its frame: the picture, with this plane in it, is one
+    /// to show.
+    pub ends: bool,
+}
+
+impl Plane {
+    /// How many planes a picture sent in planes is in.
+    pub const COUNT: u8 = 3;
+}
+
 /// The colour a stream's pictures are in, where the gateway knows it better than
 /// the stream says ([`ServerMsg::VideoFormat`]), in WebCodecs' `VideoColorSpaceInit`
 /// terms: a page tells its decoder, and puts a picture the decoder labels otherwise
@@ -864,7 +888,8 @@ impl VideoColour {
 /// - Every access unit matters and their order matters: each is a link in a chain, where
 ///   losing any link decodes wrongly until the next keyframe.
 /// - `strip` is on the wire, in the record's flags, for a unit that is one strip of the `w`×`h`
-///   picture: see [`Strip`].
+///   picture: see [`Strip`]. So is `plane`, for one plane's access unit of a picture sent in
+///   planes: see [`Plane`]. A unit is never both.
 #[derive(Debug, Clone)]
 pub struct VideoUnit {
     pub w: u16,
@@ -872,6 +897,8 @@ pub struct VideoUnit {
     /// Where the unit is one strip of the `w`×`h` picture and not the whole of
     /// it, which strip.
     pub strip: Option<Strip>,
+    /// Where the unit is one plane of the `w`×`h` picture, which plane.
+    pub plane: Option<Plane>,
     /// Whether a decoder that has seen nothing before this can start here.
     ///
     /// On the wire, as [`batch::VIDEO_KEYFRAME`] in the record's flags byte, parsed from the
@@ -896,21 +923,24 @@ impl VideoUnit {
     /// Append this unit as a `VIDEO` record.
     pub fn write_record(&self, out: &mut Vec<u8>) {
         out.push(batch::OP_VIDEO);
-        let strip = self.strip.map_or(0, |strip| {
-            batch::VIDEO_STRIP
-                | ((strip.index << batch::VIDEO_STRIP_SHIFT) & batch::VIDEO_STRIP_INDEX)
-                | if strip.ends {
-                    batch::VIDEO_STRIP_ENDS
-                } else {
-                    0
-                }
-        });
+        debug_assert!(self.strip.is_none() || self.plane.is_none());
+        let part = |kind: u8, index: u8, ends: bool| {
+            kind | ((index << batch::VIDEO_PART_SHIFT) & batch::VIDEO_PART_INDEX)
+                | if ends { batch::VIDEO_PART_ENDS } else { 0 }
+        };
+        let strip = self
+            .strip
+            .map_or(0, |strip| part(batch::VIDEO_STRIP, strip.index, strip.ends));
+        let plane = self
+            .plane
+            .map_or(0, |plane| part(batch::VIDEO_PLANE, plane.index, plane.ends));
         out.push(
             if self.keyframe {
                 batch::VIDEO_KEYFRAME
             } else {
                 0
-            } | strip,
+            } | strip
+                | plane,
         );
         out.extend_from_slice(&self.w.to_le_bytes());
         out.extend_from_slice(&self.h.to_le_bytes());
@@ -3089,6 +3119,7 @@ mod tests {
             w: 1,
             h: 1,
             strip: None,
+            plane: None,
             keyframe: true,
             data: vec![1],
             held: Held::default(),
@@ -3104,6 +3135,7 @@ mod tests {
             w: 0x0102,
             h: 0x0304,
             strip: None,
+            plane: None,
             keyframe: true,
             data: vec![0xAA, 0xBB],
             held: Held::default(),
@@ -3169,6 +3201,37 @@ mod tests {
                 false
             ),
             0x1A
+        );
+        // A plane's too, with its own kind's bit.
+        let plane = |plane, keyframe| {
+            let mut out = Vec::new();
+            VideoUnit {
+                plane: Some(plane),
+                keyframe,
+                ..unit.clone()
+            }
+            .write_record(&mut out);
+            out[1]
+        };
+        assert_eq!(
+            plane(
+                Plane {
+                    index: 0,
+                    ends: false
+                },
+                true
+            ),
+            0x21
+        );
+        assert_eq!(
+            plane(
+                Plane {
+                    index: 2,
+                    ends: true
+                },
+                false
+            ),
+            0x38
         );
     }
 

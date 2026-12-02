@@ -210,6 +210,9 @@ struct View {
     displays: Option<(u64, Vec<(u64, String)>)>,
     /// The last `videoFormat` announcement: the decoder configuration string.
     decode: Option<String>,
+    /// Every access unit's plane, in order, where the picture is sent in planes:
+    /// its number, whether it ends its frame, and whether it is a keyframe.
+    planes: Vec<(u8, bool, bool)>,
     /// Whether the gateway said its tiles are the picture (`tilesStart`).
     tiles: bool,
     /// Every region stream a `regionFormat` announced, by id, with its decoder string.
@@ -230,6 +233,7 @@ impl View {
             sizes: Vec::new(),
             displays: None,
             decode: None,
+            planes: Vec::new(),
             tiles: false,
             regions: Vec::new(),
             marks: Vec::new(),
@@ -348,6 +352,13 @@ impl View {
                         size.h
                     );
                     self.painted |= unit.keyframe;
+                    if let Some((index, ends)) = unit.plane {
+                        assert!(
+                            unit.payload.starts_with(&[0, 0, 0, 1]),
+                            "plane {index}'s unit is no Annex B access unit"
+                        );
+                        self.planes.push((index, ends, unit.keyframe));
+                    }
                 }
                 common::BatchRecord::Tile(tile) => {
                     let coverage = self.coverage.as_mut().expect("a resize made the coverage");
@@ -793,6 +804,53 @@ async fn a_session_started_with_vp9_is_sent_wlshares_video_as_vp9() {
     assert!(
         !logs.contains("asked for video, H.264"),
         "wlshare was asked for its H.264 as well:\n{logs}"
+    );
+}
+
+/// A session started with wlshare's planes is sent its video as H.264 at 4:4:4 in
+/// three planes: wlshare is asked for the video in that codec, the stream is
+/// announced as H.264, and its first frame is a keyframe of all three planes, a
+/// unit each, `Y`, `U` and `V` in order, the last ending the frame.
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn a_session_started_with_planes_is_sent_wlshares_video_in_three_planes() {
+    common::init_logging();
+    let (container, vnc_port) = start_wlshare().await;
+
+    let addr = spawn_app(vnc_port).await;
+    let cookie = common::login(addr).await;
+    let token = common::claim_session(addr, &cookie).await;
+    let mut ws = common::connect_ws(addr, &token, &cookie).await;
+    let mut view = View::new();
+    ws.send(Message::text(format!(
+        r#"{{"type":"connect","target":"{TARGET}","display":{{"w":1280,"h":800,"scale":100}},"choices":{{"size":"target","passthrough":"wlshare-planes"}}}}"#
+    )))
+    .await
+    .unwrap();
+    view.until(&mut ws, "a keyframe of wlshare's three planes", |v| {
+        v.decode.is_some() && v.planes.iter().filter(|(_, _, key)| *key).count() >= 3
+    })
+    .await;
+
+    let decode = view.decode.as_deref().expect("waited for");
+    assert!(
+        decode.starts_with("avc1.64"),
+        "the stream was announced as {decode}"
+    );
+    assert_eq!(
+        view.planes[..3],
+        [(0, false, true), (1, false, true), (2, true, true)],
+        "the first frame is not a keyframe of the three planes"
+    );
+    assert!(!view.tiles, "a session on the planes was sent tiles");
+    let logs = container.logs();
+    assert!(
+        logs.contains("asked for video, H.264 at 4:4:4 in three planes"),
+        "wlshare was not asked for its video in three planes:\n{logs}"
+    );
+    assert!(
+        !logs.contains("asked for video, H.264 by"),
+        "wlshare was asked for its 4:2:0 H.264 as well:\n{logs}"
     );
 }
 

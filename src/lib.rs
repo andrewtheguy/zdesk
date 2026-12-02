@@ -28,6 +28,8 @@ pub mod language;
 pub mod mic;
 pub mod opus_stream;
 pub mod pcm48;
+#[cfg(feature = "wlshare")]
+pub mod planes;
 pub mod protocol;
 pub mod rdp;
 pub mod rdp_camera;

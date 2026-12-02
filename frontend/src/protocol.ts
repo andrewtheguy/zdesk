@@ -250,7 +250,8 @@ export type ControlMsg =
       audio: boolean;
       // The remote's own stream this session passes untouched — "rdp-graphics",
       // "apple-media", "apple-h264", "apple-adaptive", "wlshare-video",
-      // "wlshare-vp9", "wlshare-tiles-motion", "wlshare-tiles-progressive" or
+      // "wlshare-vp9", "wlshare-planes", "wlshare-tiles-motion",
+      // "wlshare-tiles-progressive" or
       // "wlshare-tiles-lossless" — or null for a desktop the gateway encodes.
       passthrough: string | null;
       // Whether this session offers the remote the browser's camera, as it was
@@ -462,7 +463,8 @@ export type ControlMsg =
 // `keyframe` comes from the record's flags byte, decided by the source path.
 // `strip` is there when the unit is one strip of the w×h picture and not the whole
 // of it: a High Performance Mac's passed HEVC, for the page's own decoder to put
-// together.
+// together. `plane` is there when the unit is one plane's access unit of a picture
+// wlshare sends at 4:4:4 in three planes, for that plane's own decoder.
 // `videoFormat` says how to configure the decoder and always arrives first. See
 // `VideoUnit` in src/protocol.rs for the whole contract.
 export interface VideoMsg {
@@ -471,7 +473,20 @@ export interface VideoMsg {
   h: number;
   keyframe: boolean;
   strip?: VideoStrip;
+  plane?: VideoPlane;
   data: Uint8Array;
+}
+
+// One plane's access unit of a picture wlshare sends at 4:4:4 in three planes: Y,
+// U and V, each an H.264 stream at 4:2:0 of its own, a grey picture whose luma is
+// the plane. A frame is the planes that changed, Y's first and always there, each a
+// unit of its own, and the picture is the three planes as each last decoded. See
+// `Plane` in src/protocol.rs.
+export interface VideoPlane {
+  /** 0 for Y, 1 for U, 2 for V. */
+  index: number;
+  /** The last plane of its frame: the picture, with this plane in it, is one to show. */
+  ends: boolean;
 }
 
 // One strip of a picture sent in four: the picture's whole width and a quarter of
@@ -641,16 +656,20 @@ const CACHE_LEN = 7;
 export const CACHE_SLOTS = 4096;
 export const CACHE_TILE = 64;
 // A VIDEO record's flags: a decoder that has seen nothing before it can start here;
-// the unit is one strip of the picture, its number in two bits, and whether it is the
-// last of its frame. Any other bit means a gateway newer than this client, and
-// the record is dropped rather than guessed at — the same strictness the batch's own
-// flags byte gets — as is a strip's number or frame bit on a unit that is no strip.
+// the unit is one strip of the picture or one of its planes, its number in two bits,
+// and whether it is the last of its frame. Any other bit means a gateway newer than
+// this client, and the record is dropped rather than guessed at — the same
+// strictness the batch's own flags byte gets — as is a unit that says it is both a
+// strip and a plane, a plane past V, and a part's number or frame bit on a unit that
+// is no part.
 const VIDEO_KEYFRAME = 0x01;
 const VIDEO_STRIP = 0x02;
-const VIDEO_STRIP_INDEX = 0x0c;
-const VIDEO_STRIP_SHIFT = 2;
-const VIDEO_STRIP_ENDS = 0x10;
-const VIDEO_STRIP_FLAGS = VIDEO_STRIP | VIDEO_STRIP_INDEX | VIDEO_STRIP_ENDS;
+const VIDEO_PLANE = 0x20;
+const VIDEO_PART_INDEX = 0x0c;
+const VIDEO_PART_SHIFT = 2;
+const VIDEO_PART_ENDS = 0x10;
+const VIDEO_PART_FLAGS = VIDEO_PART_INDEX | VIDEO_PART_ENDS;
+const PLANES = 3;
 
 // Parse a binary batch frame into its records. Layout (little-endian,
 // matching `batch` in `src/protocol.rs`):
@@ -921,9 +940,18 @@ function decodeVideo(
   }
   const flags = view.getUint8(at + 1);
   const strip = (flags & VIDEO_STRIP) !== 0;
+  const plane = (flags & VIDEO_PLANE) !== 0;
+  const part = {
+    index: (flags & VIDEO_PART_INDEX) >> VIDEO_PART_SHIFT,
+    ends: (flags & VIDEO_PART_ENDS) !== 0,
+  };
   if (
-    (flags & ~(VIDEO_KEYFRAME | VIDEO_STRIP_FLAGS)) !== 0 ||
-    (!strip && (flags & VIDEO_STRIP_FLAGS) !== 0)
+    (flags &
+      ~(VIDEO_KEYFRAME | VIDEO_STRIP | VIDEO_PLANE | VIDEO_PART_FLAGS)) !==
+      0 ||
+    (strip && plane) ||
+    (plane && part.index >= PLANES) ||
+    (!strip && !plane && (flags & VIDEO_PART_FLAGS) !== 0)
   ) {
     return null;
   }
@@ -938,12 +966,8 @@ function decodeVideo(
       w: view.getUint16(at + 2, true),
       h: view.getUint16(at + 4, true),
       keyframe: (flags & VIDEO_KEYFRAME) !== 0,
-      ...(strip && {
-        strip: {
-          index: (flags & VIDEO_STRIP_INDEX) >> VIDEO_STRIP_SHIFT,
-          ends: (flags & VIDEO_STRIP_ENDS) !== 0,
-        },
-      }),
+      ...(strip && { strip: part }),
+      ...(plane && { plane: part }),
       data: new Uint8Array(buf, start, len),
     },
     next: start + len,

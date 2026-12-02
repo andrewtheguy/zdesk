@@ -187,6 +187,7 @@ export interface StartChoices {
     | "apple-h264"
     | "apple-adaptive"
     | "wlshare-vp9"
+    | "wlshare-planes"
     | null;
   pipeline?: "high-quality" | "adaptive-desktop" | "adaptive-region";
   standardView?: "one" | "combined";
@@ -313,7 +314,7 @@ async function chooseView(item: Locator, choices: StartChoices): Promise<void> {
 
 // A Mac's picture: which of its streams is passed, where one is asked for, or
 // the gateway's tiles of a Standard Mac's Full quality; or wlshare's video as
-// VP9, under the Adaptive kind its picker opens on.
+// VP9 or in three planes, under the Adaptive kind its picker opens on.
 async function choosePicture(
   item: Locator,
   choices: StartChoices,
@@ -324,6 +325,7 @@ async function choosePicture(
       "apple-h264": /^H\.264, passed through/,
       "apple-adaptive": /^Apple's Adaptive \(beta\), passed through/,
       "wlshare-vp9": /^VP9 4:4:4 \(alpha\)/,
+      "wlshare-planes": /^H\.264 4:4:4 \(alpha\)/,
     };
     const name =
       choices.passthrough === null

@@ -115,7 +115,9 @@ seamlessly of the three, since what RFB lacks is added to it.
   at its density, carries Opus or FLAC sound and the browser's camera and
   microphone, and codes its own H.264 of the whole desktop for the gateway to
   pass through, paced to the browser's link, or that video as VP9 at 4:4:4
-  (alpha), which keeps the colour of text for more of the host's processor
+  (alpha), which keeps the colour of text for more of the host's processor, or
+  as H.264 at 4:4:4 in three planes (alpha), which keeps it on the host's
+  hardware H.264 encoder where it has one and libx264 otherwise
   — or, on Wi-Fi or better, its own
   lossless tiles with a video stream for each region that moves, H.264 from
   hardware or libx264, which settle to lossless; or, on a wired connection, its
