@@ -4689,7 +4689,7 @@ dependencies = [
 
 [[package]]
 name = "zdesk"
-version = "0.0.535"
+version = "0.0.536"
 dependencies = [
  "aes",
  "aes-gcm",
