@@ -870,7 +870,7 @@ pub struct AvcView {
 
 impl AvcView {
     /// The bytes its rectangles take ahead of the unit's.
-    fn prefix_len(&self) -> usize {
+    pub(crate) fn prefix_len(&self) -> usize {
         2 + 8 * self.rects.len()
     }
 }

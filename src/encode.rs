@@ -1120,7 +1120,17 @@ impl VideoSink {
                 format.0
             })
         };
-        let bytes = units.iter().map(|unit| unit.data.len()).sum();
+        // A view's rectangles go with its unit, so they are queued bytes too.
+        let bytes = units
+            .iter()
+            .map(|unit| {
+                unit.data.len()
+                    + unit
+                        .avc
+                        .as_ref()
+                        .map_or(0, crate::protocol::AvcView::prefix_len)
+            })
+            .sum();
         let mut held = Some(self.hold(bytes).await);
         // Before the push: the batch that carries the frame is written after it,
         // which is what tells [`Self::fence_hold`] the batches ahead from its own.
