@@ -781,14 +781,15 @@ async fn a_session_started_at_444_is_sent_wlshares_video_in_three_planes() {
 }
 
 /// A browser that decodes HEVC at 4:4:4 asks for it too, and is still sent three
-/// planes of H.264 by a wlshare with no encoding agent on a Mac.
+/// planes of H.264 by a wlshare with no encoding agent on a Mac, which says so as
+/// it is asked.
 #[tokio::test]
 #[ignore = "requires Docker or Podman"]
 async fn a_browser_that_decodes_hevc_is_sent_three_planes_where_wlshare_codes_none() {
     let logs = started_at_444(true).await;
     assert!(
-        logs.contains("asked for video, the picture at 4:4:4, in HEVC where"),
-        "wlshare was not asked for its video in HEVC:\n{logs}"
+        logs.contains("asked for video, the picture at 4:4:4, in three planes of H.264"),
+        "wlshare did not say it codes its video in three planes:\n{logs}"
     );
 }
 
