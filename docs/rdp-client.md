@@ -629,8 +629,15 @@ region nearly every region stated QP 18 at quality 100. The same three policies
 on `windows-ent-sandbox`, whose only adapter is Hyper-V's, the same day, brought
 no event 170 and luma views alone: 687 by region and 696 full screen under the
 animation, none lost. With no hardware encoder the host fell back to software,
-as the policy says. So the chroma views come from the hardware encoder; whether
-it sends them without the AVC 444 policy has not been tried.
+as the policy says. So the chroma views come from the hardware encoder.
+
+The AVC 444 policy is not needed for them. With the hardware encoding policy
+alone on the same hardware host, the same day, full screen sessions logged event
+170 and lost 41 of 98 units over the still desktop and 280 of 580 under the
+animation, every lost unit a chroma view. By region the host drew no H.264 at
+all, still or animated, only ClearCodec and Progressive, and logged no event 170
+and an initial profile of 2: as on the sandbox, it is the AVC 444 policy that
+moves a region session to H.264.
 
 The encoder log does not see them. On the hardware host it wrote 3,620 lines,
 every one `IsLuma:1`, while chroma views were sent, so it is no record of the
@@ -650,7 +657,7 @@ zDesk does not take chroma views as a picture in either H.264 session:
   ([The whole desktop, handed on as video](#the-whole-desktop-handed-on-as-video)).
   The display showing that surface starts again at a keyframe, and the
   keyframe asked for resets the host's graphics. Against the hardware host
-  above, that was 40 to 46% of the units.
+  above, that was 40 to 48% of the units.
 - **H.264 region** composes them by the specification (`avc.rs`), which has been
   tested only against pictures built from its tables, not yet against a host's
   chroma views. After a stream's first
@@ -862,8 +869,8 @@ carries a chroma view, also said once. A chroma view is a picture of the same
 stream as the luma views, each coded against the others (MS-RDPEGFX 2.2.4.5),
 so the luma views without it are a stream with pictures missing. A host
 encoding in software sends none under `AVC_THINCLIENT`, even under its AVC 444
-policy; one encoding in hardware under that policy sent them as 40 to 46% of
-its units, so a session against it keeps losing its place
+policy; one encoding in hardware sent them as 40 to 48% of its units, with or
+without that policy, so a session against it keeps losing its place
 ([4:4:4 and the host's policy](#444-and-the-hosts-policy)). Each
 frame is acknowledged as one handed on is, when the caller says it has shown it
 (`Input::frame_composed`), with `PASSED_AHEAD` as above.

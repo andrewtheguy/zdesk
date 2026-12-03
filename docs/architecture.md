@@ -1901,8 +1901,10 @@ the pipeline.
   hardware encoding policy is set, sends no chroma view, not even under its
   policy *Prioritize H.264/AVC 444 graphics mode*, which by region puts the whole
   desktop in AVC444v2 luma views as well, so text drawn through it is 4:2:0. One
-  encoding on its GPU under both policies sends chroma views, alone and beside
-  luma views; their composition has not been checked against such a host
+  encoding on its GPU sends chroma views over the whole desktop under its
+  hardware encoding policy alone, and by region, alone and beside luma views,
+  once the AVC 444 policy puts the region in H.264 too; their composition has
+  not been checked against such a host
   ([RDP client](rdp-client.md#444-and-the-hosts-policy)).
 - **H.264 full screen, passed as video.** A session started with it is not
   composed: the RDP client reads the pipeline for its H.264
