@@ -1,3 +1,4 @@
+import type { Avc444View } from "./avc444View.ts";
 import {
   createRelaySink,
   createRelaySource,
@@ -23,6 +24,7 @@ import { createEgfxVideo, drawnAsCoded, type EgfxVideo } from "./egfxVideo.ts";
 import { t } from "./i18n/index.ts";
 import type { PlanesPicture } from "./planesPicture.ts";
 import {
+  type AvcView,
   type BatchRecord,
   CACHE_SLOTS,
   CACHE_TILE,
@@ -233,6 +235,11 @@ export function createFramePainter(options: {
    * canvas (wlsharePlanes.ts). A painter given none shows none.
    */
   makePlanesView?: () => PlanesView;
+  /**
+   * Where an RDP host's AVC444v2 views are put back together, the same canvas
+   * (avc444View.ts). A painter given none shows the luma views alone, at 4:2:0.
+   */
+  makeAvc444View?: () => Avc444View;
   /**
    * Whether that canvas holds what the page should be showing: true once a
    * pipeline has drawn its first run or the software decoder a picture, false
@@ -458,6 +465,12 @@ export function createFramePainter(options: {
     planesView.picture?.close();
     planesView.picture = null;
     planesView.broken = false;
+    avc444.picture?.close();
+    avc444.picture = null;
+    avc444.held?.close();
+    avc444.held = null;
+    avc444.on = false;
+    avc444.broken = false;
   };
 
   // wlshare's video at 4:4:4 in three planes: the picture they are put together
@@ -469,6 +482,21 @@ export function createFramePainter(options: {
     picture: null,
     broken: false,
   };
+
+  // An RDP host's H.264 full screen at 4:4:4: its luma and chroma views, each a
+  // picture of the desktop's one stream, put back together on the canvas over
+  // the desktop's from a stream's first chroma view on (`on`), made then. Until
+  // then a luma view is painted as any picture is, and the latest is `held`, a
+  // copy of the decoder's picture, as the one the first chroma view is put
+  // together with. Where they cannot be put together (`broken`), the luma views
+  // are painted alone, at 4:2:0, which they are as pictures of their own once
+  // the decoder has had every unit.
+  const avc444: {
+    picture: Avc444View | null;
+    held: VideoFrame | null;
+    on: boolean;
+    broken: boolean;
+  } = { picture: null, held: null, on: false, broken: false };
   let chroma: DesktopVideo[] = [];
   let announced: VideoFormat | null = null;
 
@@ -1295,26 +1323,111 @@ export function createFramePainter(options: {
     }
   };
 
-  // One unit's picture, shown or held: null where its decoder gave none.
-  const show = (
+  // The views put back together from a stream's first chroma view: the picture
+  // made, and the luma view held for it placed first, as the picture there.
+  const startAvc444 = async (picture: Avc444View) => {
+    avc444.on = true;
+    avc444.picture = picture;
+    const held = avc444.held;
+    avc444.held = null;
+    if (!held) {
+      return;
+    }
+    try {
+      await picture.place(held, {
+        chroma: false,
+        rects: [[0, 0, held.displayWidth, held.displayHeight]],
+      });
+    } finally {
+      held.close();
+    }
+  };
+
+  // One view placed in `picture`, the one the views are put back together in,
+  // and the picture drawn where `last`: throws where the browser will not. One
+  // the attachment ended or replaced while it waited is left there.
+  const combineAvc444 = async (
+    picture: Avc444View,
     record: VideoMsg,
-    image: DecodedPicture | null,
-    born: number,
+    image: VideoFrame,
+    view: AvcView,
+    last: boolean,
   ) => {
-    if (generation !== born) {
-      // `clear()` ran while this decode was in flight: the previous desktop must
-      // not show through on the next attachment's canvas.
-      image?.close();
+    if (!avc444.on) {
+      await startAvc444(picture);
+    }
+    if (avc444.picture !== picture) {
       return;
     }
-    if (!image) {
-      noPicture(record);
+    await picture.place(image, view);
+    if (
+      avc444.picture !== picture ||
+      !last ||
+      !picture.draw(record.w, record.h)
+    ) {
       return;
     }
-    if (record.plane) {
-      showPlane(record, image);
+    if (!planar.shown) {
+      planar.shown = true;
+      options.onGraphicsShown?.(true);
+    }
+    painted();
+  };
+
+  // The views of `picture`, or of none where it could not be made, could not
+  // be put back together: said once in the console, and the luma views are painted alone from then on. A picture the
+  // attachment ended or replaced meanwhile was given back by what ended it.
+  const breakAvc444 = (picture: Avc444View | null, error: unknown) => {
+    if (picture && avc444.picture !== picture) {
       return;
     }
+    picture?.close();
+    avc444.picture = null;
+    avc444.broken = true;
+    console.warn(
+      `zdesk: the host's 4:4:4 picture is shown at 4:2:0, as its views could not be put back together: ${describe(error)}`,
+    );
+    // The desktop's own canvas is the picture again, from the next luma view.
+    hidePlanes();
+  };
+
+  // One view of an RDP host's AVC444v2 picture, put back together with the
+  // others where its stream has sent a chroma view, and drawn where `last`, the
+  // batch's last unit, ends the host's frame: true where it was taken here, and
+  // false where the views are not put together, for a luma view to be painted
+  // as any picture. Where they cannot be, that is said once in the console, and
+  // the luma views are painted from then on.
+  const showAvc444 = async (
+    record: VideoMsg,
+    image: VideoFrame,
+    view: AvcView,
+    last: boolean,
+  ): Promise<boolean> => {
+    const make = avc444.broken ? undefined : options.makeAvc444View;
+    if (!avc444.on && !view.chroma) {
+      avc444.held?.close();
+      avc444.held = make ? image.clone() : null;
+      return false;
+    }
+    if (!make) {
+      // A chroma view, which is no picture to show alone; or a luma view, once
+      // the views were put together, which is.
+      return view.chroma;
+    }
+    // Made by the first chroma view, and the same through every wait: a
+    // `clear()` meanwhile gives it back, and what follows is no longer its.
+    let picture = avc444.picture;
+    try {
+      picture ??= make();
+      await combineAvc444(picture, record, image, view, last);
+    } catch (error) {
+      breakAvc444(picture, error);
+    }
+    return true;
+  };
+
+  // A unit's picture, of the whole desktop or a strip of it, painted or held.
+  const showPicture = (record: VideoMsg, image: DecodedPicture) => {
     const { strip } = record;
     if (strip && !isSoftwarePlanes(image)) {
       // The browser's decoder's picture of a strip is held for its frame.
@@ -1341,6 +1454,39 @@ export function createFramePainter(options: {
     }
   };
 
+  // One unit's picture, shown or held: null where its decoder gave none. `last`
+  // says it is its batch's last record.
+  const show = async (
+    record: VideoMsg,
+    image: DecodedPicture | null,
+    born: number,
+    last: boolean,
+  ) => {
+    if (generation !== born) {
+      // `clear()` ran while this decode was in flight: the previous desktop must
+      // not show through on the next attachment's canvas.
+      image?.close();
+      return;
+    }
+    if (!image) {
+      noPicture(record);
+      return;
+    }
+    if (record.plane) {
+      showPlane(record, image);
+      return;
+    }
+    if (
+      record.avc &&
+      !isSoftwarePlanes(image) &&
+      (await showAvc444(record, image, record.avc, last))
+    ) {
+      image.close();
+      return;
+    }
+    showPicture(record, image);
+  };
+
   // One record drawn in its turn, out of the decode or the image its batch
   // started for it.
   const drawRecord = async (
@@ -1349,6 +1495,7 @@ export function createFramePainter(options: {
     image: Promise<ImageBitmap> | null,
     born: number,
     lossless: LosslessOf,
+    last: boolean,
   ) => {
     switch (record.kind) {
       case "graphics":
@@ -1374,7 +1521,7 @@ export function createFramePainter(options: {
         showRegion(record, await decoding, born);
         return;
       case "video":
-        show(record, await decoding, born);
+        await show(record, await decoding, born, last);
         return;
     }
   };
@@ -1395,7 +1542,14 @@ export function createFramePainter(options: {
       const images = records.map(tileImage);
       const lossless = losslessOf(records);
       for (let i = 0; i < records.length; i += 1) {
-        await drawRecord(records[i], decodes[i], images[i], born, lossless);
+        await drawRecord(
+          records[i],
+          decodes[i],
+          images[i],
+          born,
+          lossless,
+          i === records.length - 1,
+        );
       }
     },
     clear() {

@@ -2859,6 +2859,7 @@ mod tests {
                     h: 64,
                     strip: None,
                     plane: None,
+                    avc: None,
                     keyframe: seed == 1,
                     data: vec![seed; 10_000],
                     held: Held::take(&budget, 10_000, 100_000).await,

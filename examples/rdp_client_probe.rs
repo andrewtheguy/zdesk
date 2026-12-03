@@ -133,7 +133,7 @@ use zdesk::rdp_client::proto::gfx::{BitmapCache, H264};
 use zdesk::rdp_client::proto::{rdpeai, rdpecam, rdpsnd};
 use zdesk::rdp_client::{
     AudioSink, Camera, CameraSink, Compositor, Connect, Event, Fed, Fidelity, Framebuffer, Input,
-    MicrophoneSink, Session,
+    MicrophoneSink, Session, StreamedUnit,
 };
 use zdesk::rdp_clipboard::{self, CF_UNICODETEXT};
 use zdesk_rdp_graphics::avc::{Scanned, scan};
@@ -1561,7 +1561,7 @@ async fn stream_whole_desktop() {
                 frame,
             } => {
                 frames += 1;
-                for (surface, unit) in &drawn {
+                for StreamedUnit { surface, unit, .. } in &drawn {
                     assert!(
                         mapped.contains(surface),
                         "a unit of surface {surface}, which is not mapped"

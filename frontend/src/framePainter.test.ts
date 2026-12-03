@@ -39,6 +39,23 @@ interface Unit {
   strip?: { index: number; ends: boolean };
   /** Which plane of a picture sent in planes the unit is, and whether its frame's last. */
   plane?: { index: number; ends: boolean };
+  /** Which view of an RDP host's AVC444v2 picture the unit is, and its rectangles. */
+  avc?: { chroma: boolean; rects: [number, number, number, number][] };
+}
+
+// A unit's flags: a strip's 0x02, its number in 0x0C and 0x10 on a frame's last;
+// a plane the same, with 0x20 for its kind; an AVC444v2 view's 0x80, and 0x40 for
+// a chroma view.
+function unitFlags(unit: Unit): number {
+  const part = (kind: number, part?: { index: number; ends: boolean }) =>
+    part ? kind | (part.index << 2) | (part.ends ? 0x10 : 0) : 0;
+  const avc = unit.avc ? 0x80 | (unit.avc.chroma ? 0x40 : 0) : 0;
+  return (
+    (unit.keyframe === false ? 0 : 0x01) |
+    part(0x02, unit.strip) |
+    part(0x20, unit.plane) |
+    avc
+  );
 }
 
 function batchFrame(units: Unit[]): ArrayBuffer {
@@ -50,18 +67,19 @@ function batchFrame(units: Unit[]): ArrayBuffer {
   u16(units.length);
   u32(1); // attachment-local batch sequence
   for (const unit of units) {
-    // A strip in the flags: 0x02, its number in 0x0C, and 0x10 on a frame's last.
-    const strip = unit.strip
-      ? 0x02 | (unit.strip.index << 2) | (unit.strip.ends ? 0x10 : 0)
-      : 0;
-    // A plane the same, with 0x20 for its kind.
-    const plane = unit.plane
-      ? 0x20 | (unit.plane.index << 2) | (unit.plane.ends ? 0x10 : 0)
-      : 0;
-    bytes.push(OP_VIDEO, (unit.keyframe === false ? 0 : 0x01) | strip | plane);
+    bytes.push(OP_VIDEO, unitFlags(unit));
     u16(unit.w);
     u16(unit.h);
-    u32(unit.payload.length);
+    // An AVC444v2 view's rectangles go ahead of the unit, a u16 count and four
+    // u16 each.
+    const rects = unit.avc?.rects;
+    u32((rects ? 2 + 8 * rects.length : 0) + unit.payload.length);
+    if (rects) {
+      u16(rects.length);
+      for (const rect of rects) {
+        rect.forEach(u16);
+      }
+    }
     bytes.push(...unit.payload);
   }
   return new Uint8Array(bytes).buffer;
@@ -176,17 +194,26 @@ class FakeVideoDecoder {
       return;
     }
     chunkTypes.push(chunk.type);
-    const frame: FakeFrame = { closed: false };
-    decoded.push(frame);
-    this.output({
-      // What marks a software decoder's picture from a `VideoFrame`.
-      ...(planar
-        ? { planes: [], strip: strip?.index, keyframe: chunk.type === "key" }
-        : {}),
-      close() {
-        frame.closed = true;
-      },
-    });
+    // A picture, and copies of it, each to be closed, told apart by the last
+    // byte of the unit it is of.
+    const picture = (): unknown => {
+      const frame: FakeFrame = { closed: false };
+      decoded.push(frame);
+      return {
+        unit: last,
+        displayWidth: 64,
+        displayHeight: 64,
+        // What marks a software decoder's picture from a `VideoFrame`.
+        ...(planar
+          ? { planes: [], strip: strip?.index, keyframe: chunk.type === "key" }
+          : {}),
+        clone: picture,
+        close() {
+          frame.closed = true;
+        },
+      };
+    };
+    this.output(picture());
   }
 
   close() {
@@ -498,6 +525,179 @@ test("wlshare's planes are not drawn after one fails to decode, until a keyframe
   await p.draw(keyframe());
   assert.equal(drawn.length, 2);
   assert.equal(videoErrors.at(-1), null);
+});
+
+// A painter whose AVC444v2 views go to a fake picture, which records what was
+// placed in it and drawn, and refuses where `refuses` says. A place waits on
+// `waits`, where given, and then throws if its picture was closed meanwhile, as
+// a closed canvas does.
+function avc444Painter(refuses = false, waits?: () => Promise<void>) {
+  const placed: [number | undefined, boolean, number[][]][] = [];
+  const drawn: [number, number][] = [];
+  const views = { made: 0, closed: 0 };
+  const showing: boolean[] = [];
+  const p = createFramePainter({
+    context: () => context,
+    onVideoError: (error) => {
+      videoErrors.push(error);
+    },
+    onVideoNeedsKeyframe: (reason) => {
+      videoKeyframeAsks.push(reason);
+    },
+    onGraphicsShown: (shown) => {
+      showing.push(shown);
+    },
+    makeAvc444View: () => {
+      views.made += 1;
+      let closed = false;
+      return {
+        async place(frame, view) {
+          if (refuses) {
+            throw new Error("no WebGL 2");
+          }
+          await waits?.();
+          if (closed) {
+            throw new Error("closed");
+          }
+          const { unit } = frame as unknown as { unit?: number };
+          placed.push([unit, view.chroma, view.rects]);
+        },
+        draw(w, h) {
+          drawn.push([w, h]);
+          return true;
+        },
+        close() {
+          closed = true;
+          views.closed += 1;
+        },
+      };
+    },
+  });
+  p.setVideoFormat({ decode: "avc1.640028" });
+  return { p, placed, drawn, views, showing };
+}
+
+const view = (
+  unit: number,
+  chroma: boolean,
+  rects: [number, number, number, number][] = [[0, 0, 64, 64]],
+  keyframe = false,
+) => ({
+  w: 64,
+  h: 64,
+  payload: [unit],
+  keyframe,
+  avc: { chroma, rects },
+});
+
+test("an RDP host's luma views are painted as pictures until its first chroma view, and then put back together", async () => {
+  const { p, placed, drawn, views, showing } = avc444Painter();
+  // A host that sends luma views alone is shown as any stream is.
+  await p.draw(batchFrame([view(1, false, [[0, 0, 64, 64]], true)]));
+  await p.draw(batchFrame([view(2, false, [[0, 0, 16, 16]])]));
+  assert.deepEqual(cropped.length, 2);
+  assert.equal(views.made, 0);
+  // The first chroma view puts the picture together from the luma view before
+  // it, held whole, and draws at the batch's last unit.
+  await p.draw(
+    batchFrame([
+      view(3, false, [[0, 0, 16, 16]]),
+      view(4, true, [[0, 0, 32, 16]]),
+    ]),
+  );
+  assert.equal(cropped.length, 3, "the luma view ahead of it is painted");
+  assert.equal(views.made, 1);
+  assert.deepEqual(placed, [
+    [3, false, [[0, 0, 64, 64]]],
+    [4, true, [[0, 0, 32, 16]]],
+  ]);
+  assert.deepEqual(drawn, [[64, 64]]);
+  assert.deepEqual(showing, [true]);
+  // From then on every view is placed, and the desktop's own canvas has none.
+  await p.draw(batchFrame([view(5, false, [[16, 0, 32, 16]])]));
+  await p.draw(batchFrame([view(6, true, [[16, 0, 32, 16]])]));
+  assert.equal(cropped.length, 3);
+  assert.deepEqual(placed.slice(2), [
+    [5, false, [[16, 0, 32, 16]]],
+    [6, true, [[16, 0, 32, 16]]],
+  ]);
+  assert.equal(drawn.length, 3);
+  assert.equal(views.made, 1);
+  assert.ok(
+    decoded.every((frame) => frame.closed),
+    "every picture and every copy held is closed",
+  );
+  p.clear();
+  assert.equal(views.closed, 1);
+});
+
+test("an RDP host's views that cannot be put back together are shown at 4:2:0, the chroma views dropped", async () => {
+  const { p, placed, drawn, views } = avc444Painter(true);
+  const warned: unknown[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => warned.push(args);
+  try {
+    await p.draw(batchFrame([view(1, false, [[0, 0, 64, 64]], true)]));
+    await p.draw(batchFrame([view(2, true)]));
+    await p.draw(batchFrame([view(3, false), view(4, true)]));
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(views.made, 1);
+  assert.deepEqual(placed, []);
+  assert.deepEqual(drawn, []);
+  assert.equal(warned.length, 1, "said once");
+  assert.equal(
+    cropped.length,
+    2,
+    "the luma views, and nothing of the chroma views",
+  );
+  assert.deepEqual(
+    videoErrors.filter((error) => error !== null),
+    [],
+  );
+  assert.ok(decoded.every((frame) => frame.closed));
+});
+
+test("views put back together for an attachment that ended leave the next one's picture alone", async () => {
+  let release = () => {};
+  let gate: Promise<void> | null = null;
+  const { p, placed, drawn, views } = avc444Painter(
+    false,
+    () => gate ?? Promise.resolve(),
+  );
+  const warned: unknown[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => warned.push(args);
+  try {
+    await p.draw(batchFrame([view(1, false, [[0, 0, 64, 64]], true)]));
+    // The first chroma view's picture is placed while the attachment ends.
+    gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const drawing = p.draw(batchFrame([view(2, true)]));
+    for (let turn = 0; turn < 100 && views.made === 0; turn += 1) {
+      await Promise.resolve();
+    }
+    assert.equal(views.made, 1, "made, and placing, when the attachment ends");
+    p.clear();
+    gate = null;
+    release();
+    await drawing;
+    assert.equal(views.closed, 1, "given back once, by the clear");
+    assert.deepEqual(warned, [], "nothing broken by it");
+    // The next attachment's views are put back together in a picture of its own.
+    p.setVideoFormat({ decode: "avc1.640028" });
+    await p.draw(batchFrame([view(3, false, [[0, 0, 64, 64]], true)]));
+    await p.draw(batchFrame([view(4, true)]));
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(views.made, 2);
+  assert.deepEqual(placed.at(-1), [4, true, [[0, 0, 64, 64]]]);
+  assert.deepEqual(drawn, [[64, 64]]);
+  assert.equal(views.closed, 1);
+  assert.deepEqual(warned, []);
 });
 
 test("strips held of an attachment that ended are closed, and never drawn", async () => {

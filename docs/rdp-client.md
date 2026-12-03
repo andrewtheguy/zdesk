@@ -551,18 +551,27 @@ configured by default, and Microsoft gives the default chroma as 4:2:0, with
 this policy and the image quality policy at High as the way to 4:4:4
 ([Azure Virtual Desktop](https://learn.microsoft.com/en-us/azure/virtual-desktop/graphics-chroma-value-increase-4-4-4)).
 
+A third policy in the same place decides whether the host encodes H.264 on its
+GPU at all: *Configure H.264/AVC hardware encoding for Remote Desktop
+Connections*, registry value `AVCHardwareEncodePreferred`
+(`TS_SERVER_AVC_HW_ENCODE_PREFERRED`). Its explanation: "When you enable
+hardware encoding, if an error occurs, we will attempt to use software encoding.
+If you disable or do not configure this policy, we will always use software
+encoding." So a host left at its defaults encodes in software, GPU or not.
+
 The client is not what holds 4:4:4 back. From version 10 the capability sets it
 advertises leave a host both YUV444 layouts, and *H.264 full screen* adds
 `AVC_THINCLIENT`, which says the client prefers YUV444 (MS-RDPEGFX 2.2.3.6). A
-host answers that with AVC444v2 in name only: every unit carries a luma view
-alone (LC 1, 2.2.4.6), which is a 4:2:0 picture. The desktop's text goes through
-it, sharpened only by the lower quantizer of what has gone still ([The pipeline,
-passed on](#the-pipeline-passed-on)). *High quality*, and *H.264 region* under a
-host's default policy, keep text sharp because the host draws it there with
-ClearCodec and RemoteFX Progressive.
+host encoding in software answers that with AVC444v2 in name only: every unit
+carries a luma view alone (LC 1, 2.2.4.6), which is a 4:2:0 picture. The
+desktop's text goes through it, sharpened only by the lower quantizer of what
+has gone still ([The pipeline, passed on](#the-pipeline-passed-on)). *High
+quality*, and *H.264 region* under a host's default policy, keep text sharp
+because the host draws it there with ClearCodec and RemoteFX Progressive.
 
-The policy does not change that. Tested against `windows-ent-sandbox` (Windows 11
-Enterprise 26200, no GPU) on 2026-11-10 with `examples/rdp_link_probe.rs`, each
+On a host encoding in software the AVC 444 policy does not change that. Tested
+against `windows-ent-sandbox` (Windows 11 Enterprise 26200, no GPU) on
+2026-11-10 with `examples/rdp_link_probe.rs`, each
 setting after a restart of the Remote Desktop service, over 20 s of a desktop
 left still and 20 s of a full-screen animation, the policies removed again
 afterwards:
@@ -575,8 +584,8 @@ afterwards:
 
 No setting brought a chroma view. By region the policy moved the whole desktop,
 the still opening desktop included, from ClearCodec and Progressive to the same
-luma views as full screen. Whether a host with a GPU sends chroma views under it
-has not been tried.
+luma views as full screen. The hardware encoding policy was not set, so the host
+encoded in software throughout.
 
 Three further tries against the same host on 2026-11-11, with both policies
 enabled, brought none either:
@@ -599,26 +608,129 @@ the Terminal Services policy key, and with `Enable264Log` at 1 and `RecordPath`
 naming a directory NetworkService can write, it writes a line for each encode
 with `IsLuma`, the average QP and the bits. Every line said `IsLuma:1`, 141 for
 an H.264 region session and 64 for FreeRDP's, both with the same key's
-`EnableAlwaysChroma` at 1. So the luma views alone are the host's choice, not an
-answer to what zDesk advertises.
+`EnableAlwaysChroma` at 1. So the luma views alone are the software encoder's
+choice, not an answer to what zDesk advertises.
+
+A host encoding in hardware does send chroma views. Tested on 2026-12-03 against
+a Windows 11 Pro 26300 desktop with Intel UHD Graphics 630, with the hardware
+encoding, AVC 444 and image quality High policies all set, after a restart of
+the Remote Desktop service, the policies removed again afterwards. The host
+logged event 170, "AVC hardware encoder enabled: 1, encoder name is Intel®
+Quick Sync Video H.264 Encoder MFT", and drew chroma views in every session,
+over a still desktop and under a full-screen animation, about 25 s each:
+
+| Session | Still desktop | Animation |
+|---|---|---|
+| H.264 region | 351 luma views alone, 297 chroma views alone, 14 both | 594, 364 and 44 |
+| H.264 full screen | 343 luma views, 294 lost | 552 and 366 |
+
+No command failed to read, so full screen's lost units are its chroma views. By
+region nearly every region stated QP 18 at quality 100. The same three policies
+on `windows-ent-sandbox`, whose only adapter is Hyper-V's, the same day, brought
+no event 170 and luma views alone: 687 by region and 696 full screen under the
+animation, none lost. With no hardware encoder the host fell back to software,
+as the policy says. So the chroma views come from the hardware encoder.
+
+The AVC 444 policy is not needed for them. With the hardware encoding policy
+alone on the same hardware host, the same day, full screen sessions logged event
+170 and lost 41 of 98 units over the still desktop and 280 of 580 under the
+animation, every lost unit a chroma view. By region the host drew no H.264 at
+all, still or animated, only ClearCodec and Progressive, and logged no event 170
+and an initial profile of 2: as on the sandbox, it is the AVC 444 policy that
+moves a region session to H.264.
+
+The luma views do not stand alone. A full screen session against the same host
+under the hardware encoding policy alone, under the animation, had each view's
+bitstream written out in the decoder's order (`tmp/avc444-refs`): 360 luma views
+and 172 chroma views. Every slice of both views had `nal_ref_idc` 1, so each is a
+reference picture, and the first chroma view was an IDR of its own, with its own
+SPS, four units after the luma view's. Decoded with FFmpeg, the whole stream
+decoded without an error; the luma views alone decoded without an error too, but
+wrongly, at a PSNR of 5 dB against the same pictures decoded in the whole stream,
+with large areas black or smeared. So a host that sends chroma views cannot be
+shown at 4:2:0 by leaving them out: the stream is the two views together, and a
+decoder given a chroma view's IDR and the units after it starts there.
+
+The encoder log does not see them. On the hardware host it wrote 3,620 lines,
+every one `IsLuma:1`, while chroma views were sent, so it is no record of the
+hardware encoder's chroma views.
 
 The host's `Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational` log
 does not tell 4:4:4 apart either. Its event 162 logged "Initial profile: 2048"
 for every full screen session, policy or not, and 2 for sessions by region
-without it. Guides read 2048 as AVC444 in use, but no chroma view came with it,
-so it shows the AVC444v2 framing, not full chroma.
+without it. Guides read 2048 as AVC444 in use, but it came both with chroma views
+from the hardware host and without them from the sandbox, so it shows the
+AVC444v2 framing, not full chroma. Event 170 is what says the hardware encoder
+is in use.
 
-zDesk does not take chroma views as a picture in either H.264 session, should a
-host send them:
+Both H.264 sessions show the chroma views:
 
-- **H.264 full screen** drops each one as a lost unit
+- **H.264 full screen** passes each view on as a unit of the surface's stream,
+  marked with its rectangles, and the page puts them back together on the GPU
   ([The whole desktop, handed on as video](#the-whole-desktop-handed-on-as-video)).
-  The display showing that surface starts again at a keyframe, and the
-  keyframe asked for resets the host's graphics.
-- **H.264 region** composes them by the specification (`avc.rs`), which has been
-  tested only against pictures built from its tables. After a stream's first
-  chroma view, none of its luma views is shown from the GPU, so every picture is
-  copied out of the decoder ([The pipeline, passed on](#the-pipeline-passed-on)).
+  Against the hardware host under its hardware encoding policy alone, a still
+  pattern of one-pixel red and blue columns and green and magenta rows, shown in
+  headless Chromium (`tmp/avc444-colour`), kept 0.98 of the colour difference
+  between neighbouring columns and 1.00 between rows, with no keyframe asked for
+  after the opening's. Before, it dropped each chroma view as a lost unit and
+  kept none, each column's colour averaged with its neighbour's, and the
+  display started again at a keyframe for 40 to 48% of the units.
+- **H.264 region** composes them by the specification (`avc.rs`). Against the
+  hardware host under all three policies, the same pattern kept 0.99 of both.
+  After a stream's first chroma view, none of its luma views is shown from the
+  GPU, so every picture is copied out of the decoder
+  ([The pipeline, passed on](#the-pipeline-passed-on)).
+
+Where the two views are put back together, the picture is still not exact at
+every pixel. The top-left of each 2x2 is carried by neither view: it comes back
+from the luma view's average of the four only where it differs from that
+average by the cutoff of 30 or more (MS-RDPEGFX 3.3.8.3.3), so a 2x2 across an
+edge between colours whose chroma differs by less keeps the average there: a
+tint on every other pixel along the edge, where it falls inside a 2x2. Red and
+blue pixels on grey are such an edge. The specification has it, so the compositor
+and the page show it alike.
+
+In H.264 full screen a 4:4:4 picture can also be shown at half chroma for a
+moment. The page shows the picture at the end of each batch it is sent, and the
+gateway ends a batch where a host's frame ends, but it also cuts one at 256 KiB
+(`MAX_BATCH_BYTES` in `src/wire.rs`), without marking it continued. The host
+sends a frame's luma and chroma views together: in 22 to 26 of the 115 to 219
+batches of each 1280×800 capture. The largest of those batches was 43 KB, but a
+3840×2400 keyframe runs to some 390 KB. So there a luma view can be shown alone,
+at half chroma, until the batch with its chroma view lands a few milliseconds
+later. A host does the same of its own accord when it sends the two views in
+frames of their own, so this is left as it is. Holding a cut batch for the rest
+of its frame would touch more than it is worth: the batching is shared with a
+Mac's units, which do not mark a frame's end the same way, and the page shows
+each batch it held as it draws it.
+
+#### Setting a host up for 4:4:4
+
+A host needs a GPU with an H.264 encoder that Windows uses for Remote Desktop,
+and its policy to use it. A virtual machine without one, such as a Hyper-V
+guest, cannot: the policy falls back to software and sends no chroma view.
+
+1. In the Local Group Policy Editor (`gpedit.msc`), under *Computer
+   Configuration > Administrative Templates > Windows Components > Remote
+   Desktop Services > Remote Desktop Session Host > Remote Session
+   Environment*, enable *Configure H.264/AVC hardware encoding for Remote
+   Desktop Connections*. Its registry value is `AVCHardwareEncodePreferred`, a
+   DWORD of 1, under
+   `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services`. This is
+   all *H.264 full screen* needs.
+2. For *H.264 region* as well, enable *Prioritize H.264/AVC 444 graphics mode
+   for Remote Desktop Connections* in the same place (`AVC444ModePreferred`, 1).
+   Without it a session by region draws no H.264 at all. With it, every session
+   by region draws the whole desktop in H.264, the still desktop included.
+3. Restart the Remote Desktop service (`Restart-Service TermService -Force`,
+   which ends the sessions connected), or the host.
+4. Check the host's `Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational`
+   log after a session starts: event 170 names the hardware encoder in use, as
+   "AVC hardware encoder enabled: 1, encoder name is …". Event 162's initial
+   profile of 2048 does not show 4:4:4 on its own.
+
+The image quality policy (`ImageQuality`) is not needed for chroma views. Both
+policies are machine-wide and change every Remote Desktop client of the host.
 
 *High quality* takes no H.264, so the AVC 444 policy does not touch it.
 
@@ -807,25 +919,32 @@ one.
 With `H264::WholeDesktop` the pipeline is not handed on. A Windows host asked
 for the whole desktop in H.264 draws nothing else: one surface for each monitor
 of the layout, mapped where the monitor is, each surface one H.264 stream of its
-whole picture, every command a WireToSurface1 in AVC444v2 carrying its luma
-view alone. Measured against a Windows 11 host, at 1280×800 on one monitor and
+whole picture, every command a WireToSurface1 in AVC444v2, carrying its luma
+view alone from a host encoding in software. Measured against a Windows 11 host, at 1280×800 on one monitor and
 on two, over a desktop in use and over a full-screen video, the commands were
 CapsConfirm, ResetGraphics, CreateSurface, MapSurfaceToOutput, StartFrame,
 WireToSurface1 and EndFrame, and nothing else. So `Graphics::streaming` reads
 each message here, out of its bulk compression, and hands on what a video
 stream needs (`Event::Video`): each frame's access units, each with its surface,
-the luma view's bitstream as the host coded it, at the frame's end; where each
+each view's bitstream as the host coded it, at the frame's end; where each
 surface is mapped, and when one is deleted (`Event::Surface`). The picture is
 coded in whole macroblocks and not cropped: a 1280×900 surface is a 1280×912
 picture, whose last rows the page clips (`h264::Whole::macroblocks`). Anything
 drawn with another codec or command is not shown, said once in the log. A
 command whose H.264 does not read is `Event::UnitLost`, the surface's stream
 having lost its place, and not the end of the session; so is a command that
-carries a chroma view, also said once. A chroma view is a picture of the same
-stream as the luma views, each coded against the others (MS-RDPEGFX 2.2.4.5),
-so the luma views without it are a stream with pictures missing. No host
-measured here has sent one under `AVC_THINCLIENT`, even under the host's AVC 444
-policy ([4:4:4 and the host's policy](#444-and-the-hosts-policy)). Each
+carries a chroma view in AVC444's first layout, also said once, which no host
+has been seen to send. A chroma view is a picture of the same stream as the luma
+views, each coded against the others (MS-RDPEGFX 2.2.4.5), so the luma views
+without it are a stream with pictures missing. An AVC444v2 command's views are
+each a unit, the luma view's first, each with which view it is and the
+rectangles its metablock shows (`View`), for the caller to put back together. A
+host encoding in software sends none under `AVC_THINCLIENT`, even under its
+AVC 444 policy; one encoding in hardware sent them as 40 to 48% of its units,
+with or without that policy
+([4:4:4 and the host's policy](#444-and-the-hosts-policy)). A stream starts
+again only at a luma view's IDR: the first chroma view of a stream is an IDR of
+its own, which a page with no luma view to put it together with cannot start at. Each
 frame is acknowledged as one handed on is, when the caller says it has shown it
 (`Input::frame_composed`), with `PASSED_AHEAD` as above.
 
@@ -833,7 +952,11 @@ A unit's metablock still names the rectangles of the picture to show. What is
 outside them is what the picture already held: over 788 units of a full-screen
 video and 196 of a desktop in use, a picture painted only through each unit's
 mask matched the whole decoded picture in every sample of all three planes,
-decoded with FFmpeg. So the caller shows each picture whole.
+decoded with FFmpeg. So the caller shows each picture whole. That held of luma
+views alone, from a host encoding in software. Where chroma views come, the
+rectangles are what say where the picture is a luma view alone, at half chroma,
+and where it is put back together with a chroma view (MS-RDPEGFX 3.3.8.3.3),
+which is why they go on with each view.
 
 A stream starts at an IDR picture, and the host sends one only where it creates
 a surface: none in 40 s of a desktop in use. Asking for one is

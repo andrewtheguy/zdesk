@@ -36,7 +36,7 @@ use crate::encode::{Oversize, RdpPassed, VideoSink};
 use crate::engine::{self, clamp_u16};
 use crate::keymap;
 use crate::protocol::{
-    ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
+    AvcView, ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
     DisplayLabel, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, Painted,
     ServerMsg, UNSCALED, WheelUnit,
 };
@@ -1338,11 +1338,15 @@ impl Tab {
 
     /// One unit of its column's stream, where the session passes the whole
     /// desktop's H.264 as video: whether it waits for a keyframe.
-    async fn pass(&mut self, w: u16, h: u16, unit: Vec<u8>) -> bool {
+    async fn pass(&mut self, w: u16, h: u16, unit: Vec<u8>, avc: Option<AvcView>) -> bool {
         if self.failed {
             return false;
         }
-        match self.sink.pass_rdp(w, h, unit, Painted::default()).await {
+        match self
+            .sink
+            .pass_rdp(w, h, unit, avc, Painted::default())
+            .await
+        {
             Ok(passed) => waits(passed, "its tab"),
             Err(e) => {
                 self.note(Err(e));
@@ -1365,6 +1369,18 @@ const KEYFRAME_AGAIN: Duration = Duration::from_secs(2);
 /// again and again can end the session with
 /// `ERRINFO_CLOSE_STACK_ON_DRIVER_FAILURE`.
 const KEYFRAME_UNANSWERED: Duration = Duration::from_secs(10);
+
+/// An AVC444v2 view as the page is told it ([`AvcView`]).
+fn avc_view(view: client::View) -> AvcView {
+    AvcView {
+        chroma: view.chroma,
+        rects: view
+            .rects
+            .iter()
+            .map(|rect| [rect.left, rect.top, rect.right, rect.bottom])
+            .collect(),
+    }
+}
 
 /// The surface whose stream a column is, of a pipeline passed as video: the one
 /// mapped at the column's top left. A Windows host draws each monitor of a layout
@@ -2022,18 +2038,19 @@ async fn active_loop(
                         });
                         let shown = surface_at(&surfaces, view.column_origin(view.active));
                         let tabbed = tab.as_ref().and_then(|tab| surface_at(&surfaces, view.column_origin(tab.column())));
-                        let last = units.iter().rposition(|(surface, _)| Some(*surface) == shown);
+                        let last = units.iter().rposition(|unit| Some(unit.surface) == shown);
                         let mut wanted = false;
-                        for (at, (surface, unit)) in units.into_iter().enumerate() {
+                        for (at, client::StreamedUnit { surface, unit, view: avc }) in units.into_iter().enumerate() {
                             let Some(rect) = surfaces.get(&surface) else { continue };
                             let (w, h) = (narrow(rect.width), narrow(rect.height));
+                            let avc = avc.map(avc_view);
                             if Some(surface) == shown {
                                 let painted = if Some(at) == last { ack.take().unwrap_or_default() } else { Painted::default() };
-                                wanted |= waits(sink.pass_rdp(w, h, unit, painted).await?, "the session's page");
+                                wanted |= waits(sink.pass_rdp(w, h, unit, avc, painted).await?, "the session's page");
                             } else if Some(surface) == tabbed
                                 && let Some(tab) = tab.as_mut()
                             {
-                                wanted |= tab.pass(w, h, unit).await;
+                                wanted |= tab.pass(w, h, unit, avc).await;
                             }
                         }
                         drop(ack);

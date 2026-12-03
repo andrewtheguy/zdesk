@@ -74,7 +74,7 @@ use std::time::{Duration, Instant};
 
 use zdesk::rdp_client::proto::gfx::{self, BitmapCache, H264, Message};
 use zdesk::rdp_client::proto::wire::{Malformed, Reader};
-use zdesk::rdp_client::{Compositor, Connect, Event, Session};
+use zdesk::rdp_client::{Compositor, Connect, Event, Session, StreamedUnit};
 
 const TARGET_ENV: &str = "ZDESK_UAT_TARGET";
 const H264_ENV: &str = "ZDESK_UAT_H264";
@@ -285,8 +285,17 @@ impl Avc {
             _ => "invalid",
         };
         *self.views.entry(views).or_default() += 1;
-        let first = usize::try_from(said & 0x3FFF_FFFF).unwrap_or(usize::MAX);
-        self.add(r.bytes(first)?)
+        // The quantizers counted are the luma view's. `cbAvc420EncodedBitstream1`
+        // sizes it only when both views are present; a lone view is the rest of
+        // the PDU, and a lone chroma view's count is zero (MS-RDPEGFX 2.2.4.5).
+        match said >> 30 {
+            0 => {
+                let first = usize::try_from(said & 0x3FFF_FFFF).unwrap_or(usize::MAX);
+                self.add(r.bytes(first)?)
+            }
+            1 => self.add(r.rest()),
+            _ => Ok(()),
+        }
     }
 
     fn line(&self) -> String {
@@ -438,19 +447,25 @@ impl Tally {
         }
     }
 
-    /// A frame of the whole desktop, handed on as each surface's luma view
-    /// ([`Event::Video`]). Returns the bytes of its units.
-    fn add_video(&mut self, units: &[(u16, Vec<u8>)]) -> usize {
-        let bytes: usize = units.iter().map(|(_, unit)| unit.len()).sum();
+    /// A frame of the whole desktop, handed on as each surface's units
+    /// ([`Event::Video`]), counted by view. Returns the bytes of its units.
+    fn add_video(&mut self, units: &[StreamedUnit]) -> usize {
+        let bytes: usize = units.iter().map(|unit| unit.unit.len()).sum();
         self.frames += 1;
         self.bytes += bytes as u64;
         self.video += bytes as u64;
-        *self.avc.views.entry("luma").or_default() += units.len() as u64;
+        for unit in units {
+            let view = match &unit.view {
+                Some(view) if view.chroma => "chroma",
+                _ => "luma",
+            };
+            *self.avc.views.entry(view).or_default() += 1;
+        }
         bytes
     }
 
-    /// A unit the session could not hand on ([`Event::UnitLost`]): a chroma view,
-    /// or a command whose H.264 does not read.
+    /// A unit the session could not hand on ([`Event::UnitLost`]): an AVC444
+    /// chroma view of the first layout, or a command whose H.264 does not read.
     fn lose(&mut self) {
         *self.avc.views.entry("lost").or_default() += 1;
     }

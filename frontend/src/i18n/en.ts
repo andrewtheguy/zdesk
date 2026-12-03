@@ -344,7 +344,7 @@ export const en = {
     "The pipeline's codecs without H.264, composed by this page. Adaptive by frame rate: a slower link gets fewer frames, none of them coarser. Exact where the host's policy is Lossless, and otherwise mostly at full quality at once, the rest sharpened within a moment of going still.",
   "choice.pipeline.desktop": "H.264 full screen (beta)",
   "choice.pipeline.desktop.note":
-    "The whole desktop in H.264, which the host fits to the link, played by this browser's own video decoder with nothing composed in the page: the least memory and processor of the three. Recommended on a phone or tablet.",
+    "The whole desktop in H.264, which the host fits to the link, played by this browser's own video decoder, with no graphics pipeline composed in the page: the least memory and processor of the three. Full chroma (4:4:4) from a host that encodes H.264 on its GPU, whose two pictures this page puts back together with WebGL 2. Recommended on a phone or tablet.",
   "choice.pipeline.region": "H.264 region (alpha)",
   "choice.pipeline.region.note":
     "H.264 where the desktop moves like video and the pipeline's other codecs elsewhere, both fitted to the link: the H.264 by its rate, the rest coarser first while the link is behind. Composed by this page beside a video decoder, the most memory of the three: not recommended on a phone or tablet.",

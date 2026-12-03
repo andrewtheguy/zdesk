@@ -32,6 +32,7 @@
 // also the cure and not only the escape — closing the decoders settles every access
 // unit the stuck draw is holding, so the chain it abandoned unwedges behind it.
 
+import { createAvc444View } from "./avc444View.ts";
 import { stopEgfx } from "./egfxCompositor.ts";
 import { createGraphicsPicture, type PicturePart } from "./egfxPicture.ts";
 import { createFramePainter, type FramePainter } from "./framePainter.ts";
@@ -331,6 +332,7 @@ export function createPainterWorker(
             makePicture: () => createGraphicsPicture(command.graphics),
             makePlanesPicture: () => createPlanesPicture(command.graphics),
             makePlanesView: () => createPlanesView(command.graphics),
+            makeAvc444View: () => createAvc444View(command.graphics),
             onGraphicsShown: (shown) =>
               post({ type: "graphicsShown", shown, epoch }),
             decoding: command.decoding,
