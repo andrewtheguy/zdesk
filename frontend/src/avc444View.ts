@@ -33,7 +33,8 @@ export interface Avc444View {
    * Copy `frame`'s samples and draw them into the picture as `view`, inside its
    * rectangles. The frame stays the caller's to close. Throws where the decoder
    * gives samples in a layout not read here, where the GPU will not take them,
-   * and once the browser has taken the GPU away.
+   * and once the browser has taken the GPU away. A picture closed while the
+   * samples were copied places nothing.
    */
   place(frame: VideoFrame, view: AvcView): Promise<void>;
   /**
@@ -284,6 +285,9 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
   // The picture's size, and what the canvas was last made for.
   let extent = { w: 0, h: 0 };
   let size = "";
+  // Given back: the context is the next picture's, which a copy that lands
+  // after must leave alone.
+  let closed = false;
 
   // A texture of `unit`, `w` by `h`, allocated with nothing in it.
   const allocate = (
@@ -476,6 +480,9 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
         room = new Uint8Array(bytes);
       }
       const layout = await frame.copyTo(room);
+      if (closed) {
+        return;
+      }
       surface.usable();
       const { width: w, height: h } = visible;
       if (placed.place(w, h, view.chroma)) {
@@ -509,6 +516,7 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
       return true;
     },
     close() {
+      closed = true;
       gl.deleteFramebuffer(kept);
       for (const texture of textures) {
         gl.deleteTexture(texture);
