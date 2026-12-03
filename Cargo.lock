@@ -4551,8 +4551,8 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wlshare-proto"
-version = "16.0.0"
-source = "git+https://github.com/andrewtheguy/wlshare?tag=proto-v16#978d7f879c21cceacb2c0633f40ed9f107a5ed06"
+version = "17.0.0"
+source = "git+https://github.com/andrewtheguy/wlshare?tag=proto-v17#a34f19fa47d0fe8caca9b34ad546bae677bf0f32"
 dependencies = [
  "thiserror",
 ]
@@ -4689,7 +4689,7 @@ dependencies = [
 
 [[package]]
 name = "zdesk"
-version = "0.0.537"
+version = "0.0.538"
 dependencies = [
  "aes",
  "aes-gcm",

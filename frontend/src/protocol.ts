@@ -250,7 +250,7 @@ export type ControlMsg =
       audio: boolean;
       // The remote's own stream this session passes untouched — "rdp-graphics",
       // "apple-media", "apple-h264", "apple-adaptive", "wlshare-video",
-      // "wlshare-vp9", "wlshare-planes", "wlshare-tiles-motion",
+      // "wlshare-444", "wlshare-tiles-motion",
       // "wlshare-tiles-progressive" or
       // "wlshare-tiles-lossless" — or null for a desktop the gateway encodes.
       passthrough: string | null;

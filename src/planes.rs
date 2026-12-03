@@ -1,6 +1,6 @@
-//! wlshare's video as H.264 at 4:4:4 in three planes, as this gateway meets it on
+//! wlshare's video at 4:4:4, H.264 in three planes, as this gateway meets it on
 //! a `wlshare` target where the session asked for it
-//! ([`crate::config::Passthrough::WlsharePlanes`]): each of the picture's planes,
+//! ([`crate::config::Passthrough::Wlshare444`]): each of the picture's planes,
 //! `Y`, `U` and `V`, an H.264 stream at 4:2:0 of its own, a grey picture whose
 //! luma is the plane. A frame is the planes that changed behind their lengths,
 //! which `wlshare_proto::video::split_planes` takes apart; each plane is held to
