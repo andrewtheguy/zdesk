@@ -117,8 +117,8 @@ out vec4 color;
 
 const int CUTOFF = 30;
 
-int level(float sample) {
-  return int(round(sample * 255.0));
+int level(float value) {
+  return int(round(value * 255.0));
 }
 
 bool inside(highp sampler2D plane, ivec2 at) {
