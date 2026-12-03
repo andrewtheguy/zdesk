@@ -286,9 +286,21 @@ whose bitmap updates are sent as tiles by the gateway.
   bitmap cache, 16 MiB rather than 100; any other page keeps the large one
   ([The graphics pipeline](rdp-client.md#the-graphics-pipeline-ms-rdpegfx)).
   A `wlshare` target's Lossless pictures are not meant for such a page, nor
-  for a phone or a tablet: nothing in them accommodates one, not its decoder's
-  speed, its memory, its screen or its link, and a change to them weighs none
-  of those.
+  for a phone or a tablet, though they may happen to work on one. A change to
+  them does not weigh such a page's or device's decoder speed, its memory,
+  its screen or its link.
+- Of a `wlshare` target's pictures, *Video*, wlshare's H.264 at 4:2:0, is
+  the base: the one meant to work on every browser, on a desktop, a phone or
+  a tablet, Safari on an iPhone or an iPad among them, and the one whose
+  working there comes first. A browser whose `VideoDecoder` takes no H.264
+  is an edge case not accommodated: nothing is added or kept for one. Every
+  other picture, the Lossless ones included, is not the base. The other
+  Adaptive ones, *VP9 4:4:4*, *H.264 4:4:4* and *Tiles*, are not promised on
+  a phone or a tablet, Safari on iOS among them: one may work there, but a
+  change to it is not held back for one, and one that fails there is greyed
+  with the reason or left as it is, not fixed at the base's expense. The
+  Lossless ones are not meant for a phone or a tablet, though they may
+  happen to work on one.
 - On every page, what a session's picture alone loaded goes when the session
   leaves the page: at the gateway's `picker`, a takeover, or a logout. A
   WebAssembly memory grows and never
