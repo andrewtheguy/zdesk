@@ -33,16 +33,15 @@
 //   the Adaptive picture is greyed under it.
 // - A `wlshare` target's picture is one of five, all wlshare's own and passed
 //   through, which their labels leave unsaid, chosen in two kinds: adaptive, its
-//   H.264 of the whole desktop, that video as VP9 at 4:4:4 or as H.264 at 4:4:4
-//   in three planes, or its progressive tiles, all paced to the link;
+//   H.264 of the whole desktop, that video at 4:4:4, or its progressive tiles,
+//   all paced to the link;
 //   or lossless, its tiles with motion, which settle to lossless, for Wi-Fi or
 //   better, or its lossless tiles, exact throughout, for a wired connection,
 //   neither for a phone or tablet: see
 //   `pictureOptions` and `PICTURE_KINDS`. The video until another is chosen, each
 //   greyed in a browser that cannot decode it: the video and the tiles' H.264
-//   where there is no `VideoDecoder`, the VP9 where that decoder refuses it,
-//   as Safari's does, the three planes where there is no such decoder or no
-//   WebGL 2 to put them together on, the progressive and lossless tiles where the
+//   where there is no `VideoDecoder`, the video at 4:4:4, three planes of
+//   H.264, where there is no such decoder or no WebGL 2 to put them together on, the progressive and lossless tiles where the
 //   page cannot compose an RDP host's pipeline.
 // - Sound is ticked or not where the target offers it, and a ticked one is Opus
 //   or lossless: see `soundRow`. Ticking takes Opus. A browser with no audio
@@ -79,8 +78,7 @@ export type Passthrough =
   | "apple-h264"
   | "apple-adaptive"
   | "wlshare-video"
-  | "wlshare-vp9"
-  | "wlshare-planes"
+  | "wlshare-444"
   | "wlshare-tiles-motion"
   | "wlshare-tiles-progressive"
   | "wlshare-tiles-lossless";
@@ -116,7 +114,7 @@ export interface TargetInfo {
   /**
    * The streams this target can pass, in the picker's order: none, an RDP host's
    * graphics pipeline, a High Performance Mac's HEVC and its H.264, a Standard
-   * Mac's Adaptive picture, or wlshare's video, its VP9, its three planes and its
+   * Mac's Adaptive picture, or wlshare's video, that video at 4:4:4 and its
    * three tiles.
    */
   passthroughs: Passthrough[];
@@ -179,8 +177,8 @@ export interface Choices {
   audio: Sound;
   /**
    * The stream of the target's to pass, where which is a choice: a Mac's HEVC,
-   * its H.264 or its Adaptive picture, or wlshare's video, its VP9, its three
-   * planes or one of its tiles.
+   * its H.264 or its Adaptive picture, or wlshare's video, that video at 4:4:4
+   * or one of its tiles.
    * Null where none is passed: a target whose picture the gateway codes, a
    * Standard Mac's whose tiles were chosen over its Adaptive picture, or one that
    * passes a stream in every session, which is not named.
@@ -224,16 +222,11 @@ export interface Abilities {
    */
   wlshareH264: boolean;
   /**
-   * Whether its `VideoDecoder` takes wlshare's video as VP9 at 4:4:4, profile 1,
-   * which Safari's does not (videoCodecs.ts).
-   */
-  wlshareVp9: boolean;
-  /**
-   * Whether it can show wlshare's video at 4:4:4 in three planes: its
+   * Whether it can show wlshare's video at 4:4:4, three planes of H.264: its
    * `VideoDecoder` takes wlshare's H.264, and a WebGL 2 canvas off the page puts
    * the planes together (wlsharePlanes.ts).
    */
-  wlsharePlanes: boolean;
+  wlshare444: boolean;
   /** Whether this browser has an audio decoder, which every sound needs. */
   audio: boolean;
   /**
@@ -412,8 +405,8 @@ function noHevc(target: TargetInfo): string {
  * The ways a Mac's or a wlshare desktop's picture can reach this browser, in the
  * order the picker shows them: a High Performance Mac's HEVC passed through, and
  * its H.264; a Standard Mac's Adaptive picture passed through, and the gateway's
- * tiles of its Full quality; wlshare's video, that video as VP9 at 4:4:4 and as
- * H.264 at 4:4:4 in three planes, its progressive tiles, its tiles with motion and its lossless tiles, all passed
+ * tiles of its Full quality; wlshare's video, that video at 4:4:4, its
+ * progressive tiles, its tiles with motion and its lossless tiles, all passed
  * through and labelled without saying so.
  *
  * - The HEVC is greyed in a browser whose own decoder does not take it, unless
@@ -426,8 +419,7 @@ function noHevc(target: TargetInfo): string {
  *   (standardPicture.ts), nor the gateway's tiles, images every page decodes.
  * - wlshare's video and its tiles with motion, whose regions are H.264, are
  *   greyed in a browser with no `VideoDecoder`, as the Mac's H.264 is; its
- *   VP9 in one whose decoder refuses profile 1, as Safari's does, with no page
- *   decoder to stand in; its three planes in one with no `VideoDecoder` for
+ *   video at 4:4:4, three planes of H.264, in one with no `VideoDecoder` for
  *   its H.264 or no WebGL 2 to put them together on; its
  *   progressive and lossless tiles in one that cannot compose an RDP host's
  *   pipeline, whose module decodes them.
@@ -466,21 +458,13 @@ function pictureOptions(
         : t("choice.wlshareVideo.none"),
       disabled: !abilities.wlshareH264,
     },
-    "wlshare-vp9": {
-      value: "wlshare-vp9",
-      label: t("choice.wlshareVp9"),
-      note: abilities.wlshareVp9
-        ? t("choice.wlshareVp9.note")
-        : t("choice.wlshareVp9.none"),
-      disabled: !abilities.wlshareVp9,
-    },
-    "wlshare-planes": {
-      value: "wlshare-planes",
-      label: t("choice.wlsharePlanes"),
-      note: abilities.wlsharePlanes
-        ? t("choice.wlsharePlanes.note")
-        : t("choice.wlsharePlanes.none"),
-      disabled: !abilities.wlsharePlanes,
+    "wlshare-444": {
+      value: "wlshare-444",
+      label: t("choice.wlshare444"),
+      note: abilities.wlshare444
+        ? t("choice.wlshare444.note")
+        : t("choice.wlshare444.none"),
+      disabled: !abilities.wlshare444,
     },
     "wlshare-tiles-progressive": {
       value: "wlshare-tiles-progressive",
@@ -527,12 +511,7 @@ const PICTURE_KINDS: {
   {
     label: "choice.kind.adaptive",
     note: "choice.kind.adaptive.note",
-    pictures: [
-      "wlshare-video",
-      "wlshare-vp9",
-      "wlshare-planes",
-      "wlshare-tiles-progressive",
-    ],
+    pictures: ["wlshare-video", "wlshare-444", "wlshare-tiles-progressive"],
   },
   {
     label: "choice.kind.lossless",

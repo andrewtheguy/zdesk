@@ -221,12 +221,10 @@ pub enum WlshareCodec {
     /// that names no other.
     #[default]
     H264,
-    /// VP9 at 4:4:4 ([`Passthrough::WlshareVp9`]), listed with `WLS9` beside
-    /// the video.
-    Vp9,
-    /// H.264 at 4:4:4 in three planes ([`Passthrough::WlsharePlanes`]), listed
-    /// with `WLS4` beside the video.
-    Planes,
+    /// The picture at 4:4:4 ([`Passthrough::Wlshare444`]), listed with `WLS4`
+    /// beside the video, which names no codec: wlshare codes it as H.264 in
+    /// three planes.
+    Yuv444,
 }
 
 impl WlshareCodec {
@@ -234,8 +232,7 @@ impl WlshareCodec {
     pub fn passthrough(self) -> Passthrough {
         match self {
             Self::H264 => Passthrough::WlshareVideo,
-            Self::Vp9 => Passthrough::WlshareVp9,
-            Self::Planes => Passthrough::WlsharePlanes,
+            Self::Yuv444 => Passthrough::Wlshare444,
         }
     }
 
@@ -243,8 +240,7 @@ impl WlshareCodec {
     pub fn of(passthrough: Passthrough) -> Option<Self> {
         match passthrough {
             Passthrough::WlshareVideo => Some(Self::H264),
-            Passthrough::WlshareVp9 => Some(Self::Vp9),
-            Passthrough::WlsharePlanes => Some(Self::Planes),
+            Passthrough::Wlshare444 => Some(Self::Yuv444),
             _ => None,
         }
     }
@@ -287,7 +283,7 @@ pub struct RenderPlan {
     /// with [`Self::wlshare`].
     pub wlshare_tiles: Option<WlshareTiles>,
     /// The codec wlshare's video is asked for in, chosen at the picker, and
-    /// passed as it comes: H.264, VP9 at 4:4:4 or H.264 at 4:4:4 in three planes.
+    /// passed as it comes: H.264 at 4:2:0, or the picture at 4:4:4.
     /// Of no weight but with [`Self::wlshare`], and H.264 wherever
     /// [`Self::wlshare_tiles`] is set.
     pub wlshare_codec: WlshareCodec,
@@ -405,25 +401,19 @@ pub enum Passthrough {
     /// H.264 is: none is asked whether it decodes it, and the picker greys it where
     /// the page's own decoder refuses it.
     WlshareVideo,
-    /// wlshare's video as VP9 at 4:4:4 (alpha), profile 1: a colour sample for
-    /// every pixel, so text keeps the colour the H.264's 4:2:0 halves, walked on
-    /// the browser's link and refined once the desktop stops as that video is,
-    /// coded by libvpx on the host's processor, for about three times its
-    /// progressive tiles' processor time, or on wlshare's encoding agent where
-    /// the host delegates its encoding to one. Offered by a `wlshare` target beside
-    /// its video and its tiles, and chosen at the picker. Passed to any browser,
-    /// as its H.264 is: the picker greys it where the page's own decoder refuses
-    /// it, which Safari's does.
-    WlshareVp9,
-    /// wlshare's video as H.264 at 4:4:4 in three planes (alpha): each of the
+    /// wlshare's video at 4:4:4 (alpha), a colour sample for every pixel, so
+    /// text keeps the colour the video's 4:2:0 halves. The choice names no
+    /// codec, and wlshare codes it as H.264 in three planes: each of the
     /// picture's planes, `Y`, `U` and `V`, an H.264 stream at 4:2:0 of its own,
-    /// so text keeps the colour the video's 4:2:0 halves, by the host's hardware
-    /// H.264 encoder where it has one and libx264 otherwise, walked and refined
-    /// as that video is. A frame with no colour change in it is `Y`'s alone.
-    /// Offered and chosen as its VP9 is, and passed to any browser: the page
+    /// by the host's hardware H.264 encoder where it has one and libx264
+    /// otherwise, or on wlshare's encoding agent where the host delegates to
+    /// one, walked and refined as that video is. A frame with no colour change
+    /// in it is `Y`'s alone. Offered by a `wlshare` target beside its video and
+    /// its tiles, and chosen at the picker. Passed to any browser: the page
     /// decodes each plane with a `VideoDecoder` of its own and puts the three
     /// together in WebGL, and the picker greys it where it cannot.
-    WlsharePlanes,
+    #[serde(rename = "wlshare-444")]
+    Wlshare444,
     /// wlshare's tiles with motion: the desktop as lossless WebP where it is still and an
     /// H.264 stream of its own, 4:2:0, for each region that moves, passed as they come
     /// for the page to decode and sent lossless again once it stops. Offered by a
@@ -481,8 +471,7 @@ impl Passthrough {
             Self::AppleH264 => "apple-h264",
             Self::AppleAdaptive => "apple-adaptive",
             Self::WlshareVideo => "wlshare-video",
-            Self::WlshareVp9 => "wlshare-vp9",
-            Self::WlsharePlanes => "wlshare-planes",
+            Self::Wlshare444 => "wlshare-444",
             Self::WlshareTilesMotion => "wlshare-tiles-motion",
             Self::WlshareTilesProgressive => "wlshare-tiles-progressive",
             Self::WlshareTilesLossless => "wlshare-tiles-lossless",
@@ -492,7 +481,7 @@ impl Passthrough {
     /// Whether a session passes it only where it was chosen at the picker. A High
     /// Performance Mac's HEVC and its H.264 are a choice of one from two, either
     /// passed in every session, a Standard Mac's Adaptive picture is a choice
-    /// against the tiles coded here, and wlshare's VP9, its planes and its three tiles against its video; an RDP
+    /// against the tiles coded here, and wlshare's video at 4:4:4 and its three tiles against its video; an RDP
     /// host's pipeline is the only one, as the gateway composes none, and wlshare's
     /// video is the picture of every session that chose no other.
     pub fn chosen(self) -> bool {
@@ -501,8 +490,7 @@ impl Passthrough {
             Self::AppleMedia
             | Self::AppleH264
             | Self::AppleAdaptive
-            | Self::WlshareVp9
-            | Self::WlsharePlanes
+            | Self::Wlshare444
             | Self::WlshareTilesMotion
             | Self::WlshareTilesProgressive
             | Self::WlshareTilesLossless => true,
@@ -520,8 +508,7 @@ impl Passthrough {
             Self::AppleMedia
             | Self::AppleH264
             | Self::WlshareVideo
-            | Self::WlshareVp9
-            | Self::WlsharePlanes
+            | Self::Wlshare444
             | Self::WlshareTilesMotion
             | Self::WlshareTilesProgressive
             | Self::WlshareTilesLossless => true,
@@ -536,8 +523,7 @@ impl Passthrough {
             Self::AppleH264 => "the Mac's H.264",
             Self::AppleAdaptive => "the Mac's Adaptive picture",
             Self::WlshareVideo => "wlshare's H.264 video",
-            Self::WlshareVp9 => "wlshare's VP9 video",
-            Self::WlsharePlanes => "wlshare's H.264 video at 4:4:4",
+            Self::Wlshare444 => "wlshare's video at 4:4:4",
             Self::WlshareTilesMotion => "wlshare's tiles with motion",
             Self::WlshareTilesProgressive => "wlshare's progressive tiles",
             Self::WlshareTilesLossless => "wlshare's lossless tiles",
@@ -924,12 +910,11 @@ impl Decoders {
         match passthrough {
             Passthrough::AppleMedia => self.apple_media,
             // H.264, a Mac's or wlshare's, the whole desktop, its planes or its
-            // moving regions, and wlshare's VP9: the gateway is not told, and the
-            // page greys each where its decoder refuses it.
+            // moving regions: the gateway is not told, and the page greys each
+            // where its decoder refuses it.
             Passthrough::AppleH264
             | Passthrough::WlshareVideo
-            | Passthrough::WlshareVp9
-            | Passthrough::WlsharePlanes
+            | Passthrough::Wlshare444
             | Passthrough::WlshareTilesMotion => true,
             // The page decodes it in WebAssembly, which every page that starts has.
             Passthrough::AppleAdaptive => true,
@@ -999,8 +984,7 @@ impl RenderPlan {
         if self.wlshare {
             return match self.wlshare_codec {
                 WlshareCodec::H264 => "H.264 video",
-                WlshareCodec::Vp9 => "VP9 video at 4:4:4",
-                WlshareCodec::Planes => "H.264 video at 4:4:4 in three planes",
+                WlshareCodec::Yuv444 => "video at 4:4:4",
             }
             .to_owned();
         }
@@ -1387,8 +1371,8 @@ impl TargetConfig {
                 microphone: false,
             },
             // Its picture is wlshare's own, passed: its H.264 video, the picture of a
-            // session that names none, or that video as VP9 at 4:4:4 or as H.264
-            // at 4:4:4 in three planes, its progressive tiles, its tiles with motion or its lossless tiles, chosen
+            // session that names none, or that video at 4:4:4, its progressive
+            // tiles, its tiles with motion or its lossless tiles, chosen
             // at the picker, in that order. Its camera and microphone extensions take
             // the browser's.
             (Protocol::Vnc, Some(Subtype::Wlshare)) => Offers {
@@ -1396,8 +1380,7 @@ impl TargetConfig {
                 audio: true,
                 passthrough: &[
                     Passthrough::WlshareVideo,
-                    Passthrough::WlshareVp9,
-                    Passthrough::WlsharePlanes,
+                    Passthrough::Wlshare444,
                     Passthrough::WlshareTilesProgressive,
                     Passthrough::WlshareTilesMotion,
                     Passthrough::WlshareTilesLossless,
@@ -1569,9 +1552,8 @@ impl TargetConfig {
                 .describe()
             };
             return format!(
-                "{plan}, or {}, or {}, or {}, or {}, or {}",
-                other(Passthrough::WlshareVp9),
-                other(Passthrough::WlsharePlanes),
+                "{plan}, or {}, or {}, or {}, or {}",
+                other(Passthrough::Wlshare444),
                 other(Passthrough::WlshareTilesProgressive),
                 other(Passthrough::WlshareTilesMotion),
                 other(Passthrough::WlshareTilesLossless)
@@ -4178,7 +4160,7 @@ mod tests {
             .remove(0);
         assert_eq!(
             wlshare.render_summary(),
-            "H.264 video, or VP9 video at 4:4:4, or H.264 video at 4:4:4 in three planes, or progressive tiles, or tiles with motion, or lossless tiles"
+            "H.264 video, or video at 4:4:4, or progressive tiles, or tiles with motion, or lossless tiles"
         );
         assert_eq!(
             wlshare
@@ -5925,8 +5907,7 @@ vnc_password_ref = \"x\"",
             target.offers().passthrough,
             &[
                 Passthrough::WlshareVideo,
-                Passthrough::WlshareVp9,
-                Passthrough::WlsharePlanes,
+                Passthrough::Wlshare444,
                 Passthrough::WlshareTilesProgressive,
                 Passthrough::WlshareTilesMotion,
                 Passthrough::WlshareTilesLossless
@@ -6021,34 +6002,21 @@ vnc_password_ref = \"x\"",
                 "{choices:?}"
             );
         }
-        // Its VP9 and its planes are its video in another codec, chosen as its
-        // tiles are, and served to a browser whatever it said: the page greys each
-        // by its decoder.
-        for (passthrough, codec, describe) in [
-            (
-                Passthrough::WlshareVp9,
-                WlshareCodec::Vp9,
-                "VP9 video at 4:4:4",
-            ),
-            (
-                Passthrough::WlsharePlanes,
-                WlshareCodec::Planes,
-                "H.264 video at 4:4:4 in three planes",
-            ),
-        ] {
-            let other = Choices {
-                passthrough: Some(passthrough),
-                ..Choices::default()
-            };
-            target.accepts(other).expect("the codec is offered");
-            let plan = target.render_plan(other, Decoders::ALL);
-            assert!(plan.wlshare && plan.wlshare_tiles.is_none());
-            assert_eq!(plan.wlshare_codec, codec);
-            assert_eq!(plan.describe(), describe);
-            assert_eq!(plan.passthrough(), Some(passthrough));
-            assert!(plan.resumes());
-            assert_eq!(target.beyond(other, moduleless), None);
-        }
+        // Its video at 4:4:4 is its video in another codec, chosen as its tiles
+        // are, and served to a browser whatever it said: the page greys it by
+        // its decoder.
+        let other = Choices {
+            passthrough: Some(Passthrough::Wlshare444),
+            ..Choices::default()
+        };
+        target.accepts(other).expect("the codec is offered");
+        let plan = target.render_plan(other, Decoders::ALL);
+        assert!(plan.wlshare && plan.wlshare_tiles.is_none());
+        assert_eq!(plan.wlshare_codec, WlshareCodec::Yuv444);
+        assert_eq!(plan.describe(), "video at 4:4:4");
+        assert_eq!(plan.passthrough(), Some(Passthrough::Wlshare444));
+        assert!(plan.resumes());
+        assert_eq!(target.beyond(other, moduleless), None);
     }
 
     /// wlshare's pictures are wlshare's alone: a plain `vnc` target, which reads the
@@ -6064,8 +6032,7 @@ vnc_password_ref = \"x\"",
         for target in [&plain, &rdp] {
             for passthrough in [
                 Passthrough::WlshareVideo,
-                Passthrough::WlshareVp9,
-                Passthrough::WlsharePlanes,
+                Passthrough::Wlshare444,
                 Passthrough::WlshareTilesProgressive,
                 Passthrough::WlshareTilesMotion,
                 Passthrough::WlshareTilesLossless,

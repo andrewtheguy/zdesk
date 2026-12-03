@@ -31,7 +31,6 @@ import {
   decodesAppleH264,
   decodesRdpVideo,
   decodesWlshareH264,
-  decodesWlshareVp9,
 } from "./videoCodecs.ts";
 import { presentsPlanesView } from "./wlsharePlanes.ts";
 
@@ -159,8 +158,7 @@ export default function TargetPicker({
     rdpVideo: decodesRdpVideo(),
     appleH264: decodesAppleH264(),
     wlshareH264: decodesWlshareH264(),
-    wlshareVp9: decodesWlshareVp9(),
-    wlsharePlanes: decodesWlshareH264() && presentsPlanesView(),
+    wlshare444: decodesWlshareH264() && presentsPlanesView(),
     audio: decodesAudio(),
     lossless: decodesFlac(),
     runsHevc: runnableDecoders().hevc,

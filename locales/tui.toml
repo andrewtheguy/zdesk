@@ -857,15 +857,10 @@ en = "wlshare's H.264 video"
 zh-CN = "wlshare 的 H.264 视频"
 zh-TW = "wlshare 的 H.264 視訊"
 
-["tui.stream.wlshare_vp9"]
-en = "wlshare's VP9 video"
-zh-CN = "wlshare 的 VP9 视频"
-zh-TW = "wlshare 的 VP9 視訊"
-
-["tui.stream.wlshare_planes"]
-en = "wlshare's H.264 video at 4:4:4"
-zh-CN = "wlshare 的 4:4:4 H.264 视频"
-zh-TW = "wlshare 的 4:4:4 H.264 視訊"
+["tui.stream.wlshare_444"]
+en = "wlshare's video at 4:4:4"
+zh-CN = "wlshare 的 4:4:4 视频"
+zh-TW = "wlshare 的 4:4:4 視訊"
 
 ["tui.stream.wlshare_tiles_motion"]
 en = "wlshare's tiles with motion"

@@ -1,4 +1,4 @@
-// wlshare's video at 4:4:4 in three planes (`wlshare-planes`), put back together
+// wlshare's video at 4:4:4 in three planes (`wlshare-444`), put back together
 // on the GPU.
 //
 // wlshare sends the picture's three planes, Y, U and V, each as an H.264 stream at

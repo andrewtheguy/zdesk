@@ -249,7 +249,7 @@ export const en = {
   "choice.noLossless":
     "This page cannot decode wlshare's lossless tiles: that needs WebGL 2 and a cross-origin isolated page.",
   "choice.noWlsharePicture":
-    "This browser decodes none of wlshare's pictures: its H.264 video, its VP9 at 4:4:4, its progressive or lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.",
+    "This browser decodes none of wlshare's pictures: its H.264 video, at 4:2:0 or at 4:4:4, its progressive or lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.",
   "choice.noApplePicture":
     "This browser decodes neither of the Mac's pictures, its HEVC or its H.264, which are all this target sends. Use a browser that does, or the Mac's Screen Sharing Standard.",
   "choice.noHevc.page":
@@ -272,16 +272,11 @@ export const en = {
     "wlshare's H.264 of the whole desktop, fitted to this browser's link: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Light on the host's processor, and coded by its hardware encoder where it has one, but text can be less crisp. For any link; never lossless.",
   "choice.wlshareVideo.none":
     "This browser has no video decoder for the H.264 of wlshare's video.",
-  "choice.wlshareVp9": "VP9 4:4:4 (alpha)",
-  "choice.wlshareVp9.note":
-    "wlshare's video as VP9 at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video, and finer while the desktop moves than the tiles for fewer bytes, at about three times the tiles' share of the host's processor, coded in software, or on wlshare's encoding agent where the host delegates to one. For a host with processor to spare or an encoding agent; never lossless.",
-  "choice.wlshareVp9.none":
-    "This browser's video decoder does not take VP9 at 4:4:4, as Safari's does not.",
-  "choice.wlsharePlanes": "H.264 4:4:4 (alpha)",
-  "choice.wlsharePlanes.note":
-    "wlshare's video at 4:4:4 as three H.264 streams, one for each of the picture's planes: a colour sample for every pixel, coded by the host's hardware H.264 encoder where it has one and libx264 otherwise, fitted to this browser's link as the video is. Crisper text than the video, and where only black and white change, only the luma's stream is sent. Decoded by three of this browser's video decoders and put together with WebGL 2; never lossless.",
-  "choice.wlsharePlanes.none":
-    "This browser cannot show wlshare's video in three planes: that needs a video decoder for its H.264, and WebGL 2.",
+  "choice.wlshare444": "Video 4:4:4 (alpha)",
+  "choice.wlshare444.note":
+    "wlshare's video at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video. Coded as three H.264 streams, one for each of the picture's planes, by the host's hardware H.264 encoder where it has one and libx264 otherwise; where only black and white change, only the luma's stream is sent. Decoded by three of this browser's video decoders and put together with WebGL 2; never lossless.",
+  "choice.wlshare444.none":
+    "This browser cannot show wlshare's video at 4:4:4: that needs a video decoder for its H.264, and WebGL 2.",
   "choice.wlshareProgressive": "Tiles (alpha)",
   "choice.wlshareProgressive.note":
     "wlshare's tiles as a Windows host draws without H.264: every tile coarse first and refined once still, what moves sent as the change from what this page holds, a slower link getting coarser first passes, then fewer frames. Crisper text than the video, for more of the host's processor, coded in software. For a link that is not always wide. Decoded by this page, with no video decoder; never lossless.",
@@ -295,7 +290,7 @@ export const en = {
     "wlshare's tiles, every tile exact, still or moving, with no video: what is still in RDP's planar codec, as a Windows host draws under its Lossless policy, and what moves coded by a median predictor, a slower link getting fewer frames. Many times the video's bytes: a wired connection is recommended, and it is not recommended on a phone or tablet. Decoded by this page, with no video decoder.",
   "choice.kind.adaptive": "Adaptive",
   "choice.kind.adaptive.note":
-    "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, in H.264, in VP9 at 4:4:4 or in H.264 at 4:4:4, or its tiles. Never lossless.",
+    "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, at 4:2:0 or at 4:4:4, or its tiles. Never lossless.",
   "choice.kind.lossless": "Lossless (requires high bandwidth)",
   "choice.kind.lossless.note":
     "Exact once the desktop is still, or throughout, for many times the adaptive pictures' bytes. Wi-Fi or better is recommended for the picture that settles to lossless, and a wired connection for the fully lossless one; not recommended on a phone or tablet.",

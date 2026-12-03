@@ -295,7 +295,7 @@ whose bitmap updates are sent as tiles by the gateway.
   working there comes first. A browser whose `VideoDecoder` takes no H.264
   is an edge case not accommodated: nothing is added or kept for one. Every
   other picture, the Lossless ones included, is not the base. The other
-  Adaptive ones, *VP9 4:4:4*, *H.264 4:4:4* and *Tiles*, are not promised on
+  Adaptive ones, *Video 4:4:4* and *Tiles*, are not promised on
   a phone or a tablet, Safari on iOS among them: one may work there, but a
   change to it is not held back for one, and one that fails there is greyed
   with the reason or left as it is, not fixed at the base's expense. The
@@ -511,9 +511,8 @@ decoder does not take it finds out from that decoder, in the session.
 wlshare's is asked, at High profile, which wlshare codes in hardware and in
 software alike, since its video is that target's default picture: a browser
 whose decoder doubts it has the video and the tiles with motion greyed,
-leaving the progressive tiles. Its VP9 at 4:4:4 is asked the same way, at
-profile 1, and greyed where the decoder refuses it, as Safari's does. Its
-H.264 at 4:4:4 in three planes is that High profile's three times, so it is
+leaving the progressive tiles. Its video at 4:4:4, three planes of H.264, is
+that High profile's three times, so it is
 greyed where the video is, and where the page has no WebGL 2 canvas off the
 page to put the planes together on (`presentsPlanesView`). Nor is a question asked about a Standard Mac's Adaptive
 picture, which every page decodes in WebAssembly. Both refuse a `connect` whose
@@ -581,20 +580,18 @@ since neither end keeps an older layout. That version is also what
 leaves the extensions alone is no reason to move the pin; one that changes
 them is a new version and a new tag.
 
-A `wlshare` target lists one of wlshare's six pictures for every browser,
+A `wlshare` target lists one of wlshare's five pictures for every browser,
 whichever the session was started with, chosen at the picker's Picture group
-(`Passthrough::WlshareVideo`, `Passthrough::WlshareVp9`,
-`Passthrough::WlsharePlanes`, `Passthrough::WlshareTilesProgressive`,
+(`Passthrough::WlshareVideo`, `Passthrough::Wlshare444`,
+`Passthrough::WlshareTilesProgressive`,
 `Passthrough::WlshareTilesMotion`, `Passthrough::WlshareTilesLossless`), and
 passes its frames untouched. Its video,
 *Video* under the picker's Adaptive, an H.264 stream of the whole desktop at 4:2:0, by the host's
 hardware encoder where it has one and libx264 otherwise, is the picture of a
-session that names none, listed alone. *VP9 4:4:4 (alpha)* is that video in
-another codec, listed with `WLS9` beside it
-([wlshare's video as VP9 at 4:4:4](#wlshares-video-as-vp9-at-444)), and
-*H.264 4:4:4 (alpha)* that video as three H.264 streams, one a plane, listed
-with `WLS4` beside it
-([wlshare's video as H.264 at 4:4:4 in three planes](#wlshares-video-as-h264-at-444-in-three-planes)). Its progressive tiles are its tiles'
+session that names none, listed alone. *Video 4:4:4 (alpha)* is that video
+at 4:4:4, listed with `WLS4` beside it, which names no codec: wlshare codes
+it as three H.264 streams, one a plane
+([wlshare's video at 4:4:4](#wlshares-video-at-444)). Its progressive tiles are its tiles'
 encoding, `WLST`, listed alone, so that wlshare walks it on the browser's link,
 for a link that is not always wide: every tile, still or moving, one RemoteFX
 Progressive tile block, as a Windows host draws its desktop where it has no
@@ -978,7 +975,7 @@ the engine's own task.
 Each target has one full-desktop picture path. Where the remote makes a picture
 of its own, it is passed: every session of an RDP target with the pipeline on
 passes the host's graphics pipeline for the browser to compose, a `wlshare`
-session wlshare's own H.264 video, or that video as VP9 or in three planes, or one of its tiles, chosen at the picker, an `ard-high-performance` session the Mac's
+session wlshare's own H.264 video, or that video at 4:4:4, or one of its tiles, chosen at the picker, an `ard-high-performance` session the Mac's
 HEVC or its H.264, chosen at the picker, and an `ard` session started with it
 the Mac's own Adaptive picture. Otherwise it is the tiles the gateway codes: a
 plain `vnc` server's desktop, an RDP host's bitmap path and a Standard Mac's
@@ -1238,40 +1235,11 @@ listing sends.
   ceiling in one started with it. Back within the ceiling, the encoding is listed again and wlshare
   starts over at a keyframe.
 
-#### wlshare's video as VP9 at 4:4:4
+#### wlshare's video at 4:4:4
 
-A session started with *VP9 4:4:4 (alpha)* lists `WLS9` (`0x574c5339`) beside
-`WLSV`, and wlshare sends the same rectangles with a VP9 frame in each where
-an H.264 access unit was: profile 1, eight bits at 4:4:4, a colour sample for
-every pixel, by libvpx on the host's processor (or on wlshare's encoding
-agent, where the host delegates its encoding to one), walked, settled and
-fenced as
-the H.264 is. Everything above holds of it but how a frame is read
-(`VideoSink::pass_vp9`, `vp9::Whole`), which the session's list decides,
-nothing in a rectangle saying its codec again:
-
-- **A frame is held to its header.** Its uncompressed header says what the
-  gateway needs: profile 1, a frame that is shown and shows none sent before,
-  and whether a decoder can start at it. A keyframe's says the rest, eight
-  bits at 4:4:4, BT.601 at studio swing, and a picture the desktop's own
-  size, since 4:4:4 has no side to round up. The stream starts at a keyframe,
-  and so does every new size. A frame that is none of this, an H.264 access
-  unit among them, is refused by name.
-- **The configuration is written from the keyframe**: `vp09.01.`, the lowest
-  level the picture fits at sixty frames a second, `08.03` for eight bits at
-  4:4:4, and `06.06.06.00` for BT.601's primaries, transfer and matrix at
-  studio swing, which are what wlshare's H.264 says of itself in its VUI. A
-  frame that is no keyframe is passed with the last one's.
-- **The browser's own decoder takes it or the picker greys it.** The page
-  asks `VideoDecoder` for that profile at load (`videoCodecs.ts`), and no
-  page decoder stands in: Chrome, Edge and Firefox decode it, and Safari
-  does not. The gateway is not told, as it is not of the H.264.
-
-#### wlshare's video as H.264 at 4:4:4 in three planes
-
-A session started with *H.264 4:4:4 (alpha)* lists `WLS4` (`0x574c5334`)
-beside `WLSV`, and wlshare sends the same rectangles with each frame the
-picture's three planes, `Y`, `U` and `V`, each an H.264 stream at 4:2:0 of its
+A session started with *Video 4:4:4 (alpha)* lists `WLS4` (`0x574c5334`)
+beside `WLSV`, which names no codec, and wlshare sends the same rectangles
+with each frame as it codes the picture at 4:4:4: three planes, `Y`, `U` and `V`, each an H.264 stream at 4:2:0 of its
 own whose luma is the plane and whose chroma is grey: a colour sample for
 every pixel from the host's hardware H.264 encoder where it has one, and
 libx264 otherwise, walked, settled and fenced as the video is. A frame is the
@@ -2302,13 +2270,13 @@ would not take.
 
 The tiles follow the browser's link by its painting, as above. A passed stream is
 coded by the remote, so it can follow that link only if the remote is told how the
-link is doing. Today five of the eight passthroughs are; the table lists all
-eight, the Mac's HEVC and H.264 in one row, and wlshare's video, its VP9 and
-its planes in another:
+link is doing. Today six of the nine passthroughs are; the table lists all
+nine, the Mac's HEVC and H.264 in one row, and wlshare's video at 4:2:0 and
+at 4:4:4 in another:
 
 | Passed stream | Who adapts it | What it hears of the browser's link |
 |---|---|---|
-| wlshare's video, H.264, VP9 or H.264 in three planes (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: each frame's quality, then frame rate | Each fence echo is held for the queue ahead of the frame on the browser's link (`VideoSink::fence_hold`) |
+| wlshare's video, at 4:2:0 or at 4:4:4 (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: each frame's quality, then frame rate | Each fence echo is held for the queue ahead of the frame on the browser's link (`VideoSink::fence_hold`) |
 | wlshare's tiles with motion (`wlshare` subtype, passed where chosen) | No one: its moving regions are held at wlshare's dial (`WLSD`) | Each fence echo is held as the video's is, and nothing adapts to it |
 | wlshare's progressive tiles (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: the stage of each first pass, then frame rate | Each fence echo is held as the video's is |
 | wlshare's lossless tiles (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: frame rate alone, every tile exact | Each fence echo is held as the video's is |
@@ -2401,8 +2369,7 @@ that must end lossless is wlshare's tiles with motion, chosen at the picker.
 
 Nothing downstream of `TargetConfig::render_plan` names a codec but the modules
 that read a passed stream's own headers to name its configuration string:
-`h264.rs` for wlshare's H.264, its video, each of its planes and its regions',
-`vp9.rs` for its video as VP9, and
+`h264.rs` for wlshare's H.264, its video, each of its planes and its regions', and
 `vnc_apple_media.rs` for a High Performance Mac's HEVC or H.264. The wire carries
 tiles, access units, a keyframe bit and a configuration string.
 
@@ -2541,7 +2508,7 @@ and `GET /api/targets` carries it:
 | `rdp` | yes | shown | said, not offered: the graphics pipeline, always passed | shown: high quality, H.264 full screen or H.264 region | shown |
 | `rdp` with `egfx = false` | no | shown | hidden | hidden | shown |
 | `vnc` | no | hidden | hidden | hidden | hidden |
-| `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video as VP9 at 4:4:4 (alpha) or as H.264 at 4:4:4 in three planes (alpha), its progressive tiles (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
+| `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video at 4:4:4 (alpha), its progressive tiles (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
 | `vnc`, `ard` | no | hidden | shown, as Picture: the Mac's Adaptive picture, passed (beta), greyed under Combined Display, or the gateway's tiles of its Full quality; and as Displays: one at a time (beta) or Combined (alpha) | hidden | hidden |
 | `vnc`, `ard` with `virtual_display` | yes | hidden | shown, as Picture only, as for `ard`: a virtual display is one screen, so there is no Displays row | hidden | hidden |
 | `vnc`, `ard-high-performance` | yes | hidden: always carried | shown, as Picture: the Mac's HEVC or its H.264 (beta), always passed | hidden | hidden |
@@ -2597,8 +2564,7 @@ and `GET /api/targets` carries it:
   first, its pictures shown under the chosen kind. Adaptive, paced to the link,
   is Video, wlshare's H.264 of the whole desktop, which `connect` names as
   `wlshare-video` and which a session that names none is sent, taken first,
-  VP9 4:4:4 (alpha), that video in another codec, `wlshare-vp9`, H.264
-  4:4:4 (alpha), that video in three planes, `wlshare-planes`, and
+  Video 4:4:4 (alpha), that video at 4:4:4, `wlshare-444`, and
   Tiles (alpha), `wlshare-tiles-progressive`. Lossless, for a link with room
   and not meant for a phone, a tablet or a page of tight memory
   ([The client and its bundle](#the-client-and-its-bundle)), is Settles to lossless,
