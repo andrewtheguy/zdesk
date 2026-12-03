@@ -274,7 +274,7 @@ export const en = {
     "This browser has no video decoder for the H.264 of wlshare's video.",
   "choice.wlshareVp9": "VP9 4:4:4 (alpha)",
   "choice.wlshareVp9.note":
-    "wlshare's video as VP9 at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video, and finer while the desktop moves than the tiles for fewer bytes, at about three times the tiles' share of the host's processor, coded in software. For a host with processor to spare; never lossless.",
+    "wlshare's video as VP9 at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video, and finer while the desktop moves than the tiles for fewer bytes, at about three times the tiles' share of the host's processor, coded in software, or on wlshare's encoding agent where the host delegates to one. For a host with processor to spare or an encoding agent; never lossless.",
   "choice.wlshareVp9.none":
     "This browser's video decoder does not take VP9 at 4:4:4, as Safari's does not.",
   "choice.wlsharePlanes": "H.264 4:4:4 (alpha)",

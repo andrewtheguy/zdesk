@@ -1,7 +1,8 @@
 //! VP9 as this gateway meets it on a `wlshare` target: wlshare's video where the
 //! session asked for it at 4:4:4 ([`crate::config::Passthrough::WlshareVp9`]),
-//! the whole desktop as one stream by libvpx on the host's processor, passed to
-//! the browser as wlshare coded it. The gateway encodes no VP9 and decodes none.
+//! the whole desktop as one stream by libvpx on the host's processor, or on
+//! wlshare's encoding agent where the host delegates to one, passed to the
+//! browser as wlshare coded it. The gateway encodes no VP9 and decodes none.
 //!
 //! What a passed frame needs here is what [`crate::h264`] reads of an H.264
 //! one: whether a decoder can start at it, and the WebCodecs string its decoder

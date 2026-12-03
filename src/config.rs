@@ -409,7 +409,8 @@ pub enum Passthrough {
     /// every pixel, so text keeps the colour the H.264's 4:2:0 halves, walked on
     /// the browser's link and refined once the desktop stops as that video is,
     /// coded by libvpx on the host's processor, for about three times its
-    /// progressive tiles' processor time. Offered by a `wlshare` target beside
+    /// progressive tiles' processor time, or on wlshare's encoding agent where
+    /// the host delegates its encoding to one. Offered by a `wlshare` target beside
     /// its video and its tiles, and chosen at the picker. Passed to any browser,
     /// as its H.264 is: the picker greys it where the page's own decoder refuses
     /// it, which Safari's does.
