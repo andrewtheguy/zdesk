@@ -292,8 +292,8 @@ pub struct RenderPlan {
     /// The picture at 4:4:4 is asked for as HEVC too (`WLH4`), which wlshare
     /// codes it as where its encoding agent, on a Mac, codes HEVC, and as H.264
     /// in three planes otherwise: the browser decodes HEVC at 4:4:4, in its own
-    /// decoder or the page's WebAssembly one this gateway serves
-    /// ([`Decoders::apple_media`]). Set only with [`Self::wlshare_codec`] at
+    /// decoder or the page's WebAssembly one this gateway serves, and is not
+    /// WebKit ([`Decoders::wlshare_hevc`]). Set only with [`Self::wlshare_codec`] at
     /// [`WlshareCodec::Yuv444`], never for the tiles, whose moving regions are
     /// H.264.
     pub wlshare_hevc: bool,
@@ -848,6 +848,12 @@ pub struct Decoders {
     /// decoder, or, where that refuses it, in the page's WebAssembly one this
     /// gateway serves ([`Self::stated`]).
     pub apple_media: bool,
+    /// Whether it is asked for wlshare's picture at 4:4:4 as HEVC
+    /// ([`RenderPlan::wlshare_hevc`]): it decodes that HEVC as it decodes a
+    /// Mac's ([`Self::apple_media`]), and is not WebKit, whose own decoder
+    /// takes HEVC at 4:4:4 and hands each picture back at 4:2:0 until a Safari
+    /// with WebKit's 327385@main, where three planes of H.264 keep the colour.
+    pub wlshare_hevc: bool,
     /// Whether it composes an RDP host's graphics pipeline
     /// ([`Passthrough::RdpGraphics`]): the page's compositor needs shared memory,
     /// so a cross-origin isolated page, and a WebGL 2 canvas to present on.
@@ -877,18 +883,23 @@ impl Decoders {
     /// `page_hevc` whether its page runs the software HEVC decoder, which counts
     /// where this gateway serves that decoder (`serves_hevc`): a page whose own
     /// decoder refuses the HEVC then decodes it there, and the gateway is not told
-    /// which.
+    /// which. `webkit` is whether the page runs on WebKit, which is asked for
+    /// no HEVC at 4:4:4 of wlshare's ([`Self::wlshare_hevc`]).
+    #[allow(clippy::too_many_arguments)]
     pub fn stated(
         native_hevc: bool,
         page_hevc: bool,
         serves_hevc: bool,
+        webkit: bool,
         rdp_graphics: bool,
         rdp_h264: bool,
         rdp_video: bool,
         tight_memory: bool,
     ) -> Self {
+        let apple_media = native_hevc || (page_hevc && serves_hevc);
         Self {
-            apple_media: native_hevc || (page_hevc && serves_hevc),
+            apple_media,
+            wlshare_hevc: apple_media && !webkit,
             rdp_graphics,
             rdp_h264,
             rdp_video,
@@ -944,6 +955,7 @@ impl Decoders {
     /// A browser that takes every passthrough, for tests about everything else.
     pub const ALL: Self = Self {
         apple_media: true,
+        wlshare_hevc: true,
         rdp_graphics: true,
         rdp_h264: true,
         rdp_video: true,
@@ -1305,7 +1317,7 @@ impl TargetConfig {
         let video = passthrough.and_then(WlshareCodec::of);
         let wlshare = wlshare_tiles.is_some() || video.is_some();
         let wlshare_codec = video.unwrap_or_default();
-        let wlshare_hevc = wlshare_codec == WlshareCodec::Yuv444 && decoders.apple_media;
+        let wlshare_hevc = wlshare_codec == WlshareCodec::Yuv444 && decoders.wlshare_hevc;
         let apple_media = passthrough == Some(Passthrough::AppleMedia);
         let apple_h264 = passthrough == Some(Passthrough::AppleH264);
         let hevc_instead = apple_h264 && decoders.takes(Passthrough::AppleMedia);
@@ -1549,6 +1561,7 @@ impl TargetConfig {
         let offered = self.offers().passthrough;
         let decoders = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: true,
             rdp_h264: false,
             rdp_video: false,
@@ -3709,6 +3722,7 @@ mod tests {
                 false,
                 false,
                 false,
+                false,
             )
         };
         let passed = Choices {
@@ -3734,6 +3748,27 @@ mod tests {
             mac.beyond(passed, stated(false, false, true)),
             Some(Passthrough::AppleMedia),
             "cannot run it"
+        );
+    }
+
+    /// wlshare's picture at 4:4:4 is asked for as HEVC of a browser that decodes
+    /// HEVC as it decodes a Mac's, in its own decoder or the page's, but never of
+    /// WebKit, whatever it says it decodes: its own decoder hands HEVC at 4:4:4
+    /// back at 4:2:0.
+    #[test]
+    fn wlshare_hevc_is_asked_of_no_webkit() {
+        let hevc = |native, page, webkit| {
+            Decoders::stated(native, page, true, webkit, false, false, false, false).wlshare_hevc
+        };
+        assert!(hevc(true, false, false), "the browser's own decoder");
+        assert!(hevc(false, true, false), "the page's decoder");
+        assert!(!hevc(false, false, false), "neither");
+        for (native, page) in [(true, false), (false, true), (true, true)] {
+            assert!(!hevc(native, page, true), "WebKit: {native} {page}");
+        }
+        assert!(
+            Decoders::stated(true, false, true, true, false, false, false, false).apple_media,
+            "a Mac's HEVC is still WebKit's"
         );
     }
 
@@ -4615,6 +4650,7 @@ mod tests {
         };
         let none = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: false,
@@ -4714,6 +4750,7 @@ mod tests {
         let hp = mac("ard-high-performance");
         let takes = Decoders {
             apple_media: true,
+            wlshare_hevc: true,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: false,
@@ -4721,6 +4758,7 @@ mod tests {
         };
         let declines = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: false,
@@ -5567,6 +5605,7 @@ vnc_password_ref = \"x\"",
         );
         let composes = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: true,
             rdp_h264: false,
             rdp_video: false,
@@ -5608,6 +5647,7 @@ vnc_password_ref = \"x\"",
         // together, and neither alone.
         let decodes = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: true,
             rdp_h264: true,
             rdp_video: true,
@@ -5658,6 +5698,7 @@ vnc_password_ref = \"x\"",
         // decodes it and cannot compose is served it, and nothing else.
         let video_only = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: true,
@@ -5979,6 +6020,7 @@ vnc_password_ref = \"x\"",
         // no other.
         let moduleless = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: false,

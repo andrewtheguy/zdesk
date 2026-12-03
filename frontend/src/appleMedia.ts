@@ -226,6 +226,17 @@ export function decodesAppleSound(): boolean | undefined {
 }
 
 /**
+ * Whether this page runs on WebKit: Safari on every Apple platform, and every
+ * browser on iOS and iPadOS. Its `VideoDecoder` takes HEVC at 4:4:4 and hands
+ * each picture back at 4:2:0, NV12, as Safari 27.2 does on a Mac and on an
+ * iPhone, until a Safari with WebKit's 327385@main: the gateway asks wlshare
+ * for no HEVC at 4:4:4 for one, whose three planes of H.264 keep the colour
+ * (`docs/architecture.md`, wlshare's video at 4:4:4). `GestureEvent` is
+ * WebKit's alone, as `AUDIO_NEEDS_GESTURE` in audioPlayer.ts reads it.
+ */
+export const WEBKIT = "GestureEvent" in globalThis;
+
+/**
  * Whether this browser's own decoder takes the Mac's picture. Only valid after
  * `chooseAppleMedia` has resolved, which `main.tsx` awaits before mounting.
  */

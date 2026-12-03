@@ -16412,7 +16412,7 @@ mod tests {
         let rest = wlshare_encoding_list(None, false, false);
         let lists = Arc::new(Listing::new(rest.clone(), plan(true)));
         assert_eq!(
-            lists.listed((64, 48))[..3],
+            lists.listed((321, 181))[..3],
             [
                 ENCODING_VIDEO,
                 wlshare_proto::ENCODING_444,
@@ -16421,18 +16421,18 @@ mod tests {
         );
 
         let (uplink, _sent) = test_uplink();
-        let (sink, mut rx) = sized_sink((64, 48)).await;
+        let (sink, mut rx) = sized_sink((321, 181)).await;
         let mut shared = test_shared(
             uplink,
-            shared_desktop((64, 48), None, None),
-            test_shadow((64, 48)),
+            shared_desktop((321, 181), None, None),
+            test_shadow((321, 181)),
         );
         shared.passthrough = Some(Arc::clone(&lists));
-        let mut wire = wlshare_video_update_in(Codec::Hevc, 64, 48, &units[0], b"f1");
+        let mut wire = wlshare_video_update_in(Codec::Hevc, 321, 181, &units[0], b"f1");
         wire.extend_from_slice(&wlshare_video_update_in(
             Codec::Hevc,
-            64,
-            48,
+            321,
+            181,
             &units[1],
             b"f2",
         ));
@@ -16455,14 +16455,14 @@ mod tests {
 
         let refused = async |listing: Listing, codec, unit: &[u8]| {
             let (uplink, _sent) = test_uplink();
-            let (sink, _rx) = sized_sink((64, 48)).await;
+            let (sink, _rx) = sized_sink((321, 181)).await;
             let mut shared = test_shared(
                 uplink,
-                shared_desktop((64, 48), None, None),
-                test_shadow((64, 48)),
+                shared_desktop((321, 181), None, None),
+                test_shadow((321, 181)),
             );
             shared.passthrough = Some(Arc::new(listing));
-            let wire = wlshare_video_update_in(codec, 64, 48, unit, b"f1");
+            let wire = wlshare_video_update_in(codec, 321, 181, unit, b"f1");
             let err = read_loop(std::io::Cursor::new(wire), shared, false, None, sink)
                 .await
                 .unwrap_err();

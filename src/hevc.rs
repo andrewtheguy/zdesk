@@ -9,12 +9,22 @@
 //! decoder can start at it and the configuration string its decoder is built
 //! with, which the stream's own sequence parameter set names (`hev1.`, ISO/IEC
 //! 14496-15 Annex E). Each frame is one Annex B access unit, the three
-//! parameter sets ahead of every IRAP picture, and its picture is the
-//! desktop's own size: 4:4:4 is cropped by no pairs.
+//! parameter sets ahead of every IDR picture, and its picture is the
+//! desktop's own size: 4:4:4 is cropped by no pairs. Its pictures are IDR and
+//! TRAIL pictures alone, the only ones hevc-wasm decodes: a picture of any
+//! other type, a CRA among them, is refused, so that no keyframe is passed
+//! that a decoder of the shape could not start at.
 
 use crate::h264::nal_units;
 use crate::video::{Passed, check_picture};
 use crate::vnc_apple_media::parse_sps;
+
+/// The NAL unit types of the pictures hevc-wasm's shape has: TRAIL_N and
+/// TRAIL_R, and the two IDR pictures, IDR_W_RADL and IDR_N_LP.
+const TRAIL_N: u8 = 0;
+const TRAIL_R: u8 = 1;
+const IDR_W_RADL: u8 = 19;
+const IDR_N_LP: u8 = 20;
 
 /// The NAL unit types of the three parameter sets.
 const VPS: u8 = 32;
@@ -37,7 +47,7 @@ pub struct Whole {
 impl Whole {
     /// Check a `w`×`h` frame of wlshare's HEVC and name the decoder it needs:
     /// its own sequence parameter set's, or the last one's. The stream starts
-    /// at an IRAP picture with its parameter sets, and so does every new size,
+    /// at an IDR picture with its parameter sets, and so does every new size,
     /// so a frame with none ahead of it, a sequence parameter set of a picture
     /// other than the frame's, or a frame of a size other than the stream's is
     /// refused: no decoder the browser could be told of would draw it.
@@ -67,29 +77,33 @@ impl Whole {
                     decode = Some(params.decode);
                 }
                 PPS => pps = true,
-                16..=23 => {
+                IDR_W_RADL | IDR_N_LP => {
                     anyhow::ensure!(
                         vps && decode.is_some() && pps,
-                        "the server's HEVC frame holds an IRAP picture without its three parameter sets ahead of it"
+                        "the server's HEVC frame holds an IDR picture without its three parameter sets ahead of it"
                     );
                     keyframe = true;
                 }
+                TRAIL_N | TRAIL_R => {}
+                picture @ 0..32 => anyhow::bail!(
+                    "the server's HEVC frame holds a picture of NAL unit type {picture}, which wlshare's HEVC has none of"
+                ),
                 _ => {}
             }
         }
         if let Some(decode) = decode {
             let stream = (decode, (w, h));
-            // A decoder starts only at an IRAP picture: parameter sets
+            // A decoder starts only at an IDR picture: parameter sets
             // anywhere else may repeat the stream's, never begin another.
             anyhow::ensure!(
                 keyframe || self.stream.as_ref() == Some(&stream),
-                "the server's HEVC frame changes its parameter sets without an IRAP picture"
+                "the server's HEVC frame changes its parameter sets without an IDR picture"
             );
             self.stream = Some(stream);
         }
         let Some((decode, size)) = &self.stream else {
             anyhow::bail!(
-                "the server's HEVC stream does not start at an IRAP picture with its parameter sets"
+                "the server's HEVC stream does not start at an IDR picture with its parameter sets"
             );
         };
         anyhow::ensure!(
@@ -106,15 +120,16 @@ impl Whole {
     }
 }
 
-/// A 64×48 picture at 4:4:4 as a Mac's VideoToolbox codes it, its access
-/// units one per picture, each in Annex B: the first VPS, SPS, PPS and an IDR
-/// picture, the rest a picture each. For the tests here, the sink's and the
-/// read loop's.
+/// Twelve pictures of 321×181 at 4:4:4 as wlshare's VideoToolbox encoder
+/// codes them, in hevc-wasm's shape, which hevc-wasm decodes every one of:
+/// its access units one per picture, each in Annex B, the first and the
+/// eighth the VPS, SPS, PPS and an IDR picture, the rest a TRAIL picture each.
+/// For the tests here and the read loop's.
 #[cfg(test)]
 pub mod sample {
     /// The fixture's access units, cut where each picture's slice ends.
     pub fn units() -> Vec<Vec<u8>> {
-        let stream: &[u8] = include_bytes!("../tests/fixtures/hevc-444-64x48.h265");
+        let stream: &[u8] = include_bytes!("../tests/fixtures/wlshare-hevc-444-321x181.h265");
         let mut units = vec![Vec::new()];
         for nal in crate::h264::nal_units(stream) {
             let unit = units.last_mut().unwrap();
@@ -133,22 +148,29 @@ pub mod sample {
 mod tests {
     use super::*;
 
-    /// The first frame starts the stream, naming its decoder; the next is
-    /// passed with it, and is no keyframe.
+    /// The fixture's picture.
+    const W: u16 = 321;
+    const H: u16 = 181;
+
+    /// The first frame starts the stream, naming its decoder; every one after
+    /// it is passed with it, a keyframe where it is an IDR picture, the eighth.
     #[test]
-    fn a_stream_starts_at_its_parameter_sets_and_irap_picture() {
+    fn a_stream_starts_at_its_parameter_sets_and_idr_picture() {
         let units = sample::units();
+        assert_eq!(units.len(), 12);
         let mut whole = Whole::default();
-        let first = whole.pass(64, 48, &units[0]).unwrap();
+        let first = whole.pass(W, H, &units[0]).unwrap();
         assert!(first.keyframe);
         assert!(
             first.decode.starts_with("hev1.4."),
             "Range Extensions, 4:4:4: {}",
             first.decode
         );
-        let next = whole.pass(64, 48, &units[1]).unwrap();
-        assert!(!next.keyframe);
-        assert_eq!(next.decode, first.decode);
+        for (at, unit) in units.iter().enumerate().skip(1) {
+            let passed = whole.pass(W, H, unit).unwrap();
+            assert_eq!(passed.keyframe, at == 7, "frame {at}");
+            assert_eq!(passed.decode, first.decode);
+        }
     }
 
     /// A frame with nothing ahead of it to decode it by, or of a picture other
@@ -156,36 +178,67 @@ mod tests {
     #[test]
     fn a_frame_no_decoder_could_draw_is_refused() {
         let units = sample::units();
-        let error = Whole::default().pass(64, 48, &units[1]).unwrap_err();
+        let error = Whole::default().pass(W, H, &units[1]).unwrap_err();
         assert!(error.to_string().contains("does not start"), "{error}");
 
-        let error = Whole::default().pass(64, 50, &units[0]).unwrap_err();
-        assert!(error.to_string().contains("64x48 picture"), "{error}");
+        let error = Whole::default().pass(W, H + 1, &units[0]).unwrap_err();
+        assert!(error.to_string().contains("321x181 picture"), "{error}");
 
         let mut whole = Whole::default();
-        whole.pass(64, 48, &units[0]).unwrap();
-        let error = whole.pass(66, 48, &units[1]).unwrap_err();
+        whole.pass(W, H, &units[0]).unwrap();
+        let error = whole.pass(W + 1, H, &units[1]).unwrap_err();
         assert!(error.to_string().contains("new size"), "{error}");
 
-        let error = Whole::default().pass(64, 48, b"no start code").unwrap_err();
+        let error = Whole::default().pass(W, H, b"no start code").unwrap_err();
         assert!(error.to_string().contains("Annex B"), "{error}");
     }
 
-    /// An IRAP picture without the parameter sets ahead of it is no keyframe a
+    /// The first frame with its IDR picture made another type: `picture`.
+    fn first_as(picture: u8) -> Vec<u8> {
+        let mut unit = sample::units().swap_remove(0);
+        let at = (0..unit.len() - 4)
+            .find(|&at| {
+                unit[at..at + 3] == [0, 0, 1] && nal_type(unit[at + 3]) == IDR_W_RADL
+                    || unit[at..at + 3] == [0, 0, 1] && nal_type(unit[at + 3]) == IDR_N_LP
+            })
+            .expect("an IDR picture")
+            + 3;
+        unit[at] = (unit[at] & 0x81) | (picture << 1);
+        unit
+    }
+
+    /// An IDR picture without the parameter sets ahead of it is no keyframe a
     /// decoder could start at, and is refused.
     #[test]
-    fn an_irap_picture_needs_its_parameter_sets() {
+    fn an_idr_picture_needs_its_parameter_sets() {
         let first = &sample::units()[0];
-        let irap = crate::h264::nal_units(first)
+        let idr = crate::h264::nal_units(first)
             .into_iter()
-            .find(|nal| (16..=23).contains(&nal_type(nal[0])))
+            .find(|nal| matches!(nal_type(nal[0]), IDR_W_RADL | IDR_N_LP))
             .unwrap();
         let mut bare = vec![0, 0, 0, 1];
-        bare.extend_from_slice(irap);
-        let error = Whole::default().pass(64, 48, &bare).unwrap_err();
+        bare.extend_from_slice(idr);
+        let error = Whole::default().pass(W, H, &bare).unwrap_err();
         assert!(
             error.to_string().contains("three parameter sets"),
             "{error}"
         );
+    }
+
+    /// A picture of a type hevc-wasm does not decode is refused, with its
+    /// parameter sets or without: a CRA, which a decoder of the shape cannot
+    /// start at, is no keyframe, nor is a BLA or a leading picture.
+    #[test]
+    fn a_picture_other_than_idr_or_trail_is_refused() {
+        for picture in [2, 8, 16, 21] {
+            let error = Whole::default().pass(W, H, &first_as(picture)).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("NAL unit type {picture}")),
+                "{picture}: {error}"
+            );
+        }
+        assert!(Whole::default().pass(W, H, &first_as(IDR_N_LP)).is_ok());
     }
 }

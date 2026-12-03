@@ -3149,6 +3149,7 @@ mod tests {
     /// A browser that takes the Mac's stream, and one that does not.
     const TAKES: Decoders = Decoders {
         apple_media: true,
+        wlshare_hevc: true,
         rdp_graphics: true,
         rdp_h264: false,
         rdp_video: false,
@@ -3156,6 +3157,7 @@ mod tests {
     };
     const DECLINES: Decoders = Decoders {
         apple_media: false,
+        wlshare_hevc: false,
         rdp_graphics: true,
         rdp_h264: false,
         rdp_video: false,
@@ -3496,6 +3498,7 @@ mod tests {
         let token = mgr.claim(false, None, "login").unwrap();
         let video = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: true,
@@ -3611,6 +3614,7 @@ mod tests {
         // here instead: the session ends for it to choose again.
         let cannot = Decoders {
             apple_media: true,
+            wlshare_hevc: true,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: false,
@@ -3622,7 +3626,8 @@ mod tests {
     }
 
     /// wlshare's picture at 4:4:4 is asked for as HEVC too only of a browser that
-    /// decodes HEVC, natively or in the page's module. The same browser coming
+    /// decodes HEVC, natively or in the page's module, and is not WebKit
+    /// ([`Decoders::wlshare_hevc`]). The same browser coming
     /// back resumes the engine; one that answers otherwise is given an engine
     /// that asks for what it decodes, and back again the same.
     #[tokio::test]
@@ -3668,8 +3673,9 @@ mod tests {
             "the same answer resumes the engine"
         );
 
+        // WebKit: a Mac's HEVC, but none of wlshare's at 4:4:4.
         let no_hevc = Decoders {
-            apple_media: false,
+            wlshare_hevc: false,
             ..Decoders::ALL
         };
         let _other = mgr.attach(&token, None, no_hevc).await.unwrap();

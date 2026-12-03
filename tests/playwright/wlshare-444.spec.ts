@@ -19,6 +19,9 @@
 //
 // It needs a gateway whose local config names a `wlshare` target, on a browser
 // whose decoder takes wlshare's H.264 and that has WebGL 2, which Chromium does.
+// The target's wlshare is to have no encoding agent on a Mac: one that has sends
+// a browser that decodes HEVC one HEVC stream in place of the three planes,
+// which this does not test.
 // Nothing has to move on the desktop: a still one is sent a keyframe of all three
 // planes and the frames that settle it.
 //
