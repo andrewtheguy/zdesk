@@ -1897,10 +1897,12 @@ the pipeline.
   profile: AVC420 by region, and over the whole desktop, asked for with
   `AVC_THINCLIENT`, AVC444v2 in luma views alone. AVC444, and AVC444v2's chroma
   views, are implemented from the specification and tested against pictures
-  built from its tables; no host has been seen to send both of their views, not
-  even under its policy *Prioritize H.264/AVC 444 graphics mode*, which by region
-  puts the whole desktop in AVC444v2 luma views as well. So text drawn through
-  H.264 is 4:2:0
+  built from its tables. A host encoding H.264 in software, as one does unless its
+  hardware encoding policy is set, sends no chroma view, not even under its
+  policy *Prioritize H.264/AVC 444 graphics mode*, which by region puts the whole
+  desktop in AVC444v2 luma views as well, so text drawn through it is 4:2:0. One
+  encoding on its GPU under both policies sends chroma views, alone and beside
+  luma views; their composition has not been checked against such a host
   ([RDP client](rdp-client.md#444-and-the-hosts-policy)).
 - **H.264 full screen, passed as video.** A session started with it is not
   composed: the RDP client reads the pipeline for its H.264
