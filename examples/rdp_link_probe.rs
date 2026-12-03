@@ -285,8 +285,17 @@ impl Avc {
             _ => "invalid",
         };
         *self.views.entry(views).or_default() += 1;
-        let first = usize::try_from(said & 0x3FFF_FFFF).unwrap_or(usize::MAX);
-        self.add(r.bytes(first)?)
+        // The quantizers counted are the luma view's. `cbAvc420EncodedBitstream1`
+        // sizes it only when both views are present; a lone view is the rest of
+        // the PDU, and a lone chroma view's count is zero (MS-RDPEGFX 2.2.4.5).
+        match said >> 30 {
+            0 => {
+                let first = usize::try_from(said & 0x3FFF_FFFF).unwrap_or(usize::MAX);
+                self.add(r.bytes(first)?)
+            }
+            1 => self.add(r.rest()),
+            _ => Ok(()),
+        }
     }
 
     fn line(&self) -> String {
