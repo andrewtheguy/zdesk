@@ -467,9 +467,13 @@ struct Streamed {
 
 impl Streamed {
     /// Hold an access unit with the others of its frame, within
-    /// [`STREAMED_BYTES`] and [`STREAMED_UNITS`].
+    /// [`STREAMED_BYTES`] and [`STREAMED_UNITS`]: its bytes and its view's
+    /// rectangles both count, since a host may send many of either.
     fn hold(&mut self, unit: StreamedUnit) -> Result<()> {
-        let bytes = self.bytes + unit.unit.len();
+        let rects = unit.view.as_ref().map_or(0, |view| {
+            view.rects.len() * std::mem::size_of::<zdesk_rdp_graphics::proto::gfx::Rect16>()
+        });
+        let bytes = self.bytes + unit.unit.len() + rects;
         if self.units.len() >= STREAMED_UNITS || bytes > STREAMED_BYTES {
             bail!(
                 "the host drew more than {STREAMED_UNITS} H.264 units or {} MiB in a frame it has not ended",
@@ -481,7 +485,8 @@ impl Streamed {
         Ok(())
     }
 
-    /// The frame's units, and their bytes together, leaving none held.
+    /// The frame's units, and the bytes they hold together, rectangles included,
+    /// leaving none held.
     fn take(&mut self) -> (Vec<StreamedUnit>, usize) {
         let Self { units, bytes } = std::mem::take(self);
         (units, bytes)
@@ -2944,6 +2949,25 @@ mod tests {
         assert!(streamed.hold(unit(1, 1)).is_err());
         streamed.take();
         streamed.hold(unit(1, 1)).unwrap();
+        streamed.take();
+
+        // A view's rectangles count as its bytes do.
+        let rect = zdesk_rdp_graphics::proto::gfx::Rect16 {
+            left: 0,
+            top: 0,
+            right: 16,
+            bottom: 16,
+        };
+        let rects = StreamedUnit {
+            surface: 0,
+            unit: Vec::new(),
+            view: Some(View {
+                chroma: false,
+                rects: vec![rect; STREAMED_BYTES / std::mem::size_of_val(&rect)],
+            }),
+        };
+        streamed.hold(rects).unwrap();
+        assert!(streamed.hold(unit(0, 1)).is_err());
     }
 
     /// The host is timed from its last request while it is owed nothing, and not at all
