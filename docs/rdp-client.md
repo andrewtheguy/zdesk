@@ -690,6 +690,20 @@ tint on every other pixel along the edge, where it falls inside a 2x2. Red and
 blue pixels on grey are such an edge. The specification has it, so the compositor
 and the page show it alike.
 
+In H.264 full screen a 4:4:4 picture can also be shown at half chroma for a
+moment. The page shows the picture at the end of each batch it is sent, and the
+gateway ends a batch where a host's frame ends, but it also cuts one at 256 KiB
+(`MAX_BATCH_BYTES` in `src/wire.rs`), without marking it continued. The host
+sends a frame's luma and chroma views together: in 22 to 26 of the 115 to 219
+batches of each 1280×800 capture. The largest of those batches was 43 KB, but a
+3840×2400 keyframe runs to some 390 KB. So there a luma view can be shown alone,
+at half chroma, until the batch with its chroma view lands a few milliseconds
+later. A host does the same of its own accord when it sends the two views in
+frames of their own, so this is left as it is. Holding a cut batch for the rest
+of its frame would touch more than it is worth: the batching is shared with a
+Mac's units, which do not mark a frame's end the same way, and the page shows
+each batch it held as it draws it.
+
 #### Setting a host up for 4:4:4
 
 A host needs a GPU with an H.264 encoder that Windows uses for Remote Desktop,
