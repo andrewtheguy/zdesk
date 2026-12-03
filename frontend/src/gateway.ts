@@ -86,6 +86,7 @@ export function gatewaySocketUrl(
     screen: { w: number; h: number; scale: number; fit: boolean };
     appleMedia: boolean;
     pageHevc: boolean;
+    webkit: boolean;
     rdpGraphics: boolean;
     rdpH264: boolean;
     rdpVideo: boolean;
@@ -102,6 +103,7 @@ export function gatewaySocketUrl(
     url.searchParams.set("fit", String(client.screen.fit));
     url.searchParams.set("apple_media", String(client.appleMedia));
     url.searchParams.set("page_hevc", String(client.pageHevc));
+    url.searchParams.set("webkit", String(client.webkit));
     url.searchParams.set("rdp_graphics", String(client.rdpGraphics));
     url.searchParams.set("rdp_h264", String(client.rdpH264));
     url.searchParams.set("rdp_video", String(client.rdpVideo));

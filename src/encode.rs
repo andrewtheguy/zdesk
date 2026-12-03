@@ -563,6 +563,10 @@ struct Shared {
     /// each plane's stream ([`crate::planes::Planes`]).
     #[cfg(feature = "wlshare")]
     whole_planes: Mutex<crate::planes::Planes>,
+    /// The same of wlshare's video where it is at 4:4:4 in HEVC
+    /// ([`crate::hevc::Whole`]).
+    #[cfg(feature = "wlshare")]
+    whole_hevc: Mutex<crate::hevc::Whole>,
     /// The same for an RDP host's surface, whose picture is coded in whole
     /// macroblocks ([`VideoSink::pass_rdp`]).
     surface: Mutex<crate::h264::Whole>,
@@ -663,6 +667,8 @@ impl Shared {
             whole: Mutex::default(),
             #[cfg(feature = "wlshare")]
             whole_planes: Mutex::default(),
+            #[cfg(feature = "wlshare")]
+            whole_hevc: Mutex::default(),
             surface: Mutex::new(crate::h264::Whole::macroblocks()),
             units: AtomicU64::new(0),
             passed_bytes: AtomicU64::new(0),
@@ -969,6 +975,17 @@ impl VideoSink {
             })
             .collect();
         self.forward_frame(w, h, units, passed, None, Painted::default())
+            .await
+            .map(drop)
+    }
+
+    /// Queue a `w`×`h` frame of wlshare's video stream where the session asked for
+    /// it at 4:4:4 and wlshare codes it as HEVC, as the next unit, untouched
+    /// ([`crate::hevc::Whole`]): [`Self::pass`] in everything but the codec.
+    #[cfg(feature = "wlshare")]
+    pub async fn pass_hevc(&self, w: u16, h: u16, frame: Vec<u8>) -> anyhow::Result<()> {
+        let passed = self.shared.whole_hevc.lock().unwrap().pass(w, h, &frame)?;
+        self.forward(w, h, Part::whole(frame), passed, None, Painted::default())
             .await
             .map(drop)
     }

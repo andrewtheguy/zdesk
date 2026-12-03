@@ -274,7 +274,7 @@ export const en = {
     "This browser has no video decoder for the H.264 of wlshare's video.",
   "choice.wlshare444": "Video 4:4:4 (alpha)",
   "choice.wlshare444.note":
-    "wlshare's video at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video. Coded as three H.264 streams, one for each of the picture's planes, by the host's hardware H.264 encoder where it has one and libx264 otherwise; where only black and white change, only the luma's stream is sent. Decoded by three of this browser's video decoders and put together with WebGL 2; never lossless.",
+    "wlshare's video at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video. Where wlshare's encoding agent runs on a Mac and this browser decodes HEVC at 4:4:4, natively or in this page, it is one HEVC stream from the Mac's hardware, decoded by one decoder; Safari, and every browser on an iPhone or iPad, gets the H.264 instead, since its decoder halves HEVC's colour. Otherwise it is three H.264 streams, one for each of the picture's planes, by the host's hardware H.264 encoder where it has one and libx264 otherwise, only the luma's sent where only black and white change, decoded by three of this browser's video decoders and put together with WebGL 2. Never lossless.",
   "choice.wlshare444.none":
     "This browser cannot show wlshare's video at 4:4:4: that needs a video decoder for its H.264, and WebGL 2.",
   "choice.wlshareProgressive": "Tiles (alpha)",

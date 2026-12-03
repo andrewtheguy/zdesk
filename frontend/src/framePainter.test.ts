@@ -2000,6 +2000,80 @@ test("a stream encoded here takes the picture back from the software decoder's",
   );
 });
 
+test("wlshare's video at 4:4:4 between three planes and HEVC keeps one picture on the WebGL canvas at a time", async () => {
+  // Each picture's program and textures are bound to the canvas's one context
+  // as it is made, so the one of the stream before is closed first, each way.
+  const live = new Set<string>();
+  const made: string[] = [];
+  const p = createFramePainter({
+    context: () => context,
+    onVideoError: (error) => {
+      videoErrors.push(error);
+    },
+    onVideoNeedsKeyframe: (reason) => {
+      videoKeyframeAsks.push(reason);
+    },
+    makePlanesView: () => {
+      assert.deepEqual([...live], [], "made on a canvas nothing else holds");
+      live.add("view");
+      made.push("view");
+      return {
+        place() {},
+        draw: () => true,
+        forget() {},
+        close() {
+          live.delete("view");
+        },
+      };
+    },
+    makePlanesPicture: () => {
+      assert.deepEqual([...live], [], "made on a canvas nothing else holds");
+      live.add("planes");
+      made.push("planes");
+      return {
+        place() {},
+        draw: () => true,
+        close() {
+          live.delete("planes");
+        },
+      };
+    },
+  });
+  const threePlanes = async () => {
+    planar = false;
+    p.setVideoFormat({ decode: "avc1.64000D" });
+    await p.draw(
+      batchFrame(
+        [0, 1, 2].map((index) => ({
+          w: 320,
+          h: 192,
+          payload: [index],
+          keyframe: true,
+          plane: { index, ends: index === 2 },
+        })),
+      ),
+    );
+  };
+  const hevc = async () => {
+    planar = true;
+    p.setVideoFormat(HEVC);
+    await p.draw(batchFrame([{ w: 320, h: 192, payload: KEYFRAME }]));
+  };
+  await threePlanes();
+  await hevc();
+  await threePlanes();
+  await hevc();
+  assert.deepEqual(made, ["view", "planes", "view", "planes"]);
+  assert.deepEqual([...live], ["planes"]);
+  assert.deepEqual(
+    videoErrors.filter((error) => error !== null),
+    [],
+    "nothing failed",
+  );
+  p.clear();
+  assert.deepEqual([...live], []);
+});
+
 test("a resize hides the software decoder's picture until its next one", async () => {
   const p = planesPainter();
   await p.draw(batchFrame([{ w: 640, h: 480, payload: KEYFRAME }]));

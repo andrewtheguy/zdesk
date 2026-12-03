@@ -715,7 +715,8 @@ pub async fn connect_ws(addr: SocketAddr, token: &str, cookie: &str) -> Ws {
 }
 
 /// [`connect_ws`] stating whether this browser decodes a High Performance Mac's
-/// stream, which a session started with it passed is served to no other. It
+/// stream, which a session started with it passed is served to no other, and so
+/// HEVC at 4:4:4, which wlshare's picture at 4:4:4 is asked for in too. It
 /// composes an RDP host's graphics pipeline either way, and decodes no H.264 on
 /// one.
 #[allow(dead_code)]
@@ -728,7 +729,7 @@ pub async fn connect_ws_stating(
     use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 
     let mut request = format!(
-        "ws://{addr}/ws?session={token}&apple_media={apple_media}&page_hevc=false&rdp_graphics=true&rdp_h264=false&rdp_video=false&tight_memory=false"
+        "ws://{addr}/ws?session={token}&apple_media={apple_media}&page_hevc=false&webkit=false&rdp_graphics=true&rdp_h264=false&rdp_video=false&tight_memory=false"
     )
         .into_client_request()
         .unwrap();

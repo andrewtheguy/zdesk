@@ -590,7 +590,8 @@ passes its frames untouched. Its video,
 hardware encoder where it has one and libx264 otherwise, is the picture of a
 session that names none, listed alone. *Video 4:4:4 (alpha)* is that video
 at 4:4:4, listed with `WLS4` beside it, which names no codec: wlshare codes
-it as three H.264 streams, one a plane
+it as three H.264 streams, one a plane, or, for a browser that decodes HEVC
+at 4:4:4 and where wlshare's encoding agent on a Mac codes it, as HEVC
 ([wlshare's video at 4:4:4](#wlshares-video-at-444)). Its progressive tiles are its tiles'
 encoding, `WLST`, listed alone, so that wlshare walks it on the browser's link,
 for a link that is not always wide: every tile, still or moving, one RemoteFX
@@ -1159,8 +1160,9 @@ from an announcement and a keyframe.
 #### wlshare's stream, passed through
 
 wlshare has a video encoding of its own, `WLSV` (`0x574c5356`), made for this
-gateway: every update one rectangle over the whole desktop, a `u32` length and
-one access unit of a single H.264 stream, Annex B, 8-bit 4:2:0, BT.601 at studio swing declared in
+gateway: every update one rectangle over the whole desktop, a byte naming the
+frame's codec (`wlshare_proto::video::Codec`, `0` for this one), a `u32`
+length and one access unit of a single H.264 stream, Annex B, 8-bit 4:2:0, BT.601 at studio swing declared in
 its VUI, the sequence and picture parameter sets ahead of every IDR, and no
 B-frames. wlshare codes it with its host's hardware encoder where it found one
 at its startup and with libx264 otherwise, at High profile either way; the
@@ -1241,8 +1243,40 @@ listing sends.
 #### wlshare's video at 4:4:4
 
 A session started with *Video 4:4:4 (alpha)* lists `WLS4` (`0x574c5334`)
-beside `WLSV`, which names no codec, and wlshare sends the same rectangles
-with each frame as it codes the picture at 4:4:4: three planes, `Y`, `U` and `V`, each an H.264 stream at 4:2:0 of its
+beside `WLSV`, which names no codec, and beside them `WLH4` (`0x574c4834`)
+where the browser decodes HEVC at 4:4:4, in its own decoder or in the page's
+WebAssembly one this gateway serves, the same answer a Mac's HEVC is served
+on, and is not WebKit (`RenderPlan::wlshare_hevc`, from
+`Decoders::wlshare_hevc`). WebKit, Safari and every browser on iOS and
+iPadOS, says so on the session socket (`webkit=true`, `WEBKIT` in
+`frontend/src/appleMedia.ts`): its own decoder takes HEVC at 4:4:4 and hands
+each picture back at 4:2:0
+([Apple's media stream, passed through](#apples-media-stream-passed-through)), where
+the three planes keep the colour, so it is never asked for HEVC here, until a
+Safari with WebKit's fix is measured. wlshare
+codes the picture as HEVC where it is listed and its encoding agent, on a Mac,
+codes HEVC (below), and as three planes of H.264 otherwise; each frame's codec
+byte says which, `1` for the planes and `2` for HEVC, and one the listing does
+not take — HEVC unlisted, or H.264 at 4:2:0 — ends the stream. A browser that
+comes back to the session answering otherwise for HEVC is given an engine that
+starts over and lists what it decodes; the same answer resumes it.
+
+**HEVC** is one access unit of the whole desktop at its own size, Main 4:4:4
+8-bit in the shape hevc-wasm decodes, Annex B, the VPS, SPS and PPS ahead of
+every IDR picture, its pictures IDR and TRAIL alone, coded by VideoToolbox on
+the agent's Mac. It is the
+desktop's alone, never a region's: the tiles' moving regions stay H.264. It
+is read as the video's H.264 is (`VideoSink::pass_hevc`, `hevc::Whole`): a
+frame's decoder is the one its own SPS names (`hev1.`, read by
+`vnc_apple_media::parse_sps`) or the last one's, an SPS of a picture other
+than the desktop's, an IDR picture without the three parameter sets ahead of
+it, or a picture of any type hevc-wasm does not decode, a CRA among them, is
+refused, and each frame goes to the page as one `VIDEO` record. The
+page decodes it as it decodes a Mac's whole-picture HEVC: the browser's own
+decoder where it takes it, and the page's module otherwise
+(`pageModuleFor`).
+
+**Three planes**, `Y`, `U` and `V`, are each an H.264 stream at 4:2:0 of its
 own whose luma is the plane and whose chroma is grey: a colour sample for
 every pixel from the host's hardware H.264 encoder where it has one, and
 libx264 otherwise, walked, settled and fenced as the video is. A frame is the
@@ -2161,7 +2195,9 @@ the pipeline.
 
 The page has one software video decoder of its own, in WebAssembly:
 [hevc-wasm](https://github.com/andrewtheguy/hevc-wasm), for a High Performance
-Mac's passed HEVC wherever the browser's `VideoDecoder` does not take it. The
+Mac's passed HEVC, and wlshare's video at 4:4:4 where it is HEVC
+([wlshare's video at 4:4:4](#wlshares-video-at-444)), wherever the browser's
+`VideoDecoder` does not take it. The
 gateway serves it at `/hevc/` when it has loaded the release archive. Without
 either HEVC decoder, the picker offers the Mac's H.264 when the browser has
 `VideoDecoder`; without it the target has no usable picture
@@ -2451,7 +2487,7 @@ Authentication and desktop ownership are separate:
    and `GET /api/targets`' state the gateway's version in `X-Zdesk-Version`,
    and a page whose own differs, a tab left open across an upgrade, opens no
    session and lists no target: it says both versions and offers a reload.
-3. `/ws?session=<token>&apple_media=true|false&page_hevc=true|false&rdp_graphics=true|false&rdp_h264=true|false&rdp_video=true|false&tight_memory=true|false`
+3. `/ws?session=<token>&apple_media=true|false&page_hevc=true|false&webkit=true|false&rdp_graphics=true|false&rdp_h264=true|false&rdp_video=true|false&tight_memory=true|false`
    attaches to the slot and reports the target picker or the current connected
    target. `apple_media`, `page_hevc`, `rdp_graphics`, `rdp_h264`,
    `rdp_video` and `tight_memory` are required: whether this browser's own decoder takes a High

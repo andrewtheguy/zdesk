@@ -313,7 +313,9 @@ frame `Y` first and its planes in order with its last marked and a keyframe all
 three, and that the paint worker configures three decoders, uploads a picture
 of every plane into a texture of its own and draws, raising no alert, again
 after a reload. It needs a gateway whose config names a `wlshare` target, named
-by `ZDESK_PLAYWRIGHT_WLSHARE_TARGET`, and a browser whose decoder takes
+by `ZDESK_PLAYWRIGHT_WLSHARE_TARGET`, whose wlshare has no encoding agent on a
+Mac (one that has sends a browser that decodes HEVC one HEVC stream in place
+of the planes, which this does not test), and a browser whose decoder takes
 wlshare's H.264 and that has WebGL 2, as Chromium does. The image
 `tests/wlshare-dummy` builds is enough, and nothing has to move on its desktop:
 

@@ -459,12 +459,8 @@ export function createFramePainter(options: {
 
   const releasePlanes = () => {
     hidePlanes();
-    planar.picture?.close();
-    planar.picture = null;
-    planar.broken = false;
-    planesView.picture?.close();
-    planesView.picture = null;
-    planesView.broken = false;
+    closePlanar();
+    closePlanesView();
     avc444.picture?.close();
     avc444.picture = null;
     avc444.held?.close();
@@ -481,6 +477,19 @@ export function createFramePainter(options: {
   const planesView: { picture: PlanesView | null; broken: boolean } = {
     picture: null,
     broken: false,
+  };
+
+  // A picture on the WebGL canvas closed, which leaves the context as the next
+  // picture made on it expects to find it.
+  const closePlanar = () => {
+    planar.picture?.close();
+    planar.picture = null;
+    planar.broken = false;
+  };
+  const closePlanesView = () => {
+    planesView.picture?.close();
+    planesView.picture = null;
+    planesView.broken = false;
   };
 
   // An RDP host's H.264 full screen at 4:4:4: its luma and chroma views, each a
@@ -1118,7 +1127,13 @@ export function createFramePainter(options: {
       return;
     }
     try {
-      planesView.picture ??= options.makePlanesView();
+      if (!planesView.picture) {
+        // The canvas's one WebGL context holds one picture's program and
+        // textures at a time: a software decoder's of the stream before, of
+        // wlshare's HEVC at 4:4:4, goes before this one is made.
+        closePlanar();
+        planesView.picture = options.makePlanesView();
+      }
       planesView.picture.place(plane.index, frame, record.keyframe);
       if (!plane.ends || !planesView.picture.draw(record.w, record.h)) {
         return;
@@ -1157,7 +1172,12 @@ export function createFramePainter(options: {
       return false;
     }
     try {
-      planar.picture ??= options.makePlanesPicture();
+      if (!planar.picture) {
+        // As in `presentPlane`: three planes' picture of the stream before goes
+        // before this one is made on the same WebGL context.
+        closePlanesView();
+        planar.picture = options.makePlanesPicture();
+      }
       planar.picture.place(planes);
       if (record.strip && !record.strip.ends) {
         return false;

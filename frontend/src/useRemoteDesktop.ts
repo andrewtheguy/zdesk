@@ -39,6 +39,7 @@ import {
   appleSoundProbed,
   decodesAppleMedia,
   decodesAppleSound,
+  WEBKIT,
 } from "./appleMedia.ts";
 import {
   isMacHost,
@@ -1806,6 +1807,7 @@ export function useRemoteDesktop(
           screen: hostDisplayMsg(),
           appleMedia: decodesAppleMedia(),
           pageHevc: runnableDecoders().hevc,
+          webkit: WEBKIT,
           rdpGraphics: composesRdpGraphics(),
           rdpH264: decodesRdpH264(),
           rdpVideo: decodesRdpVideo(),

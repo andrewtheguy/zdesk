@@ -1161,6 +1161,21 @@ impl SessionManager {
                 );
                 st.take_engine();
             }
+            // wlshare's picture at 4:4:4 is asked for as HEVC only of a browser that
+            // decodes it, as the running engine listed it: a browser that comes back
+            // answering otherwise is given an engine that asks for what it decodes.
+            if let (Some(selected), Some(engine)) = (&st.selected, &st.engine)
+                && selected
+                    .target
+                    .render_plan(selected.choices, decoders)
+                    .wlshare_hevc
+                    != engine.plan.wlshare_hevc
+            {
+                info!(
+                    "session: this browser answers otherwise for HEVC at 4:4:4; starting the session over"
+                );
+                st.take_engine();
+            }
 
             // Tell the freshly attached browser which post-login state it is in. The
             // channel is empty, so try_send always lands.
@@ -3134,6 +3149,7 @@ mod tests {
     /// A browser that takes the Mac's stream, and one that does not.
     const TAKES: Decoders = Decoders {
         apple_media: true,
+        wlshare_hevc: true,
         rdp_graphics: true,
         rdp_h264: false,
         rdp_video: false,
@@ -3141,6 +3157,7 @@ mod tests {
     };
     const DECLINES: Decoders = Decoders {
         apple_media: false,
+        wlshare_hevc: false,
         rdp_graphics: true,
         rdp_h264: false,
         rdp_video: false,
@@ -3481,6 +3498,7 @@ mod tests {
         let token = mgr.claim(false, None, "login").unwrap();
         let video = Decoders {
             apple_media: false,
+            wlshare_hevc: false,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: true,
@@ -3596,6 +3614,7 @@ mod tests {
         // here instead: the session ends for it to choose again.
         let cannot = Decoders {
             apple_media: true,
+            wlshare_hevc: true,
             rdp_graphics: false,
             rdp_h264: false,
             rdp_video: false,
@@ -3604,6 +3623,68 @@ mod tests {
         let mut ended = mgr.attach(&token, None, cannot).await.unwrap();
         assert!(hook_rx.try_recv().is_err());
         expect_beyond_then_picker(&mut ended.events, "graphics pipeline").await;
+    }
+
+    /// wlshare's picture at 4:4:4 is asked for as HEVC too only of a browser that
+    /// decodes HEVC, natively or in the page's module, and is not WebKit
+    /// ([`Decoders::wlshare_hevc`]). The same browser coming
+    /// back resumes the engine; one that answers otherwise is given an engine
+    /// that asks for what it decodes, and back again the same.
+    #[tokio::test]
+    async fn a_reattach_that_answers_otherwise_for_hevc_starts_the_444_picture_over() {
+        let (hook_tx, hook_rx) = std_mpsc::channel();
+        let spawner: EngineSpawner = Box::new(
+            move |_target,
+                  _choices,
+                  plan,
+                  _display,
+                  _input_rx,
+                  _frame_tx,
+                  _audio,
+                  _camera,
+                  _feedback| {
+                hook_tx.send(plan).unwrap();
+            },
+        );
+        let sway = TargetConfig {
+            subtype: Some(Subtype::Wlshare),
+            ..fake_target("sway")
+        };
+        let mgr = Arc::new(SessionManager::with_spawner(vec![sway], spawner));
+        let token = mgr.claim(false, None, "login").unwrap();
+        let mut att = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
+        expect_picker(&mut att.events).await;
+        let full_chroma = Choices {
+            passthrough: Some(Passthrough::Wlshare444),
+            ..Choices::default()
+        };
+        mgr.connect(att.id, "sway", None, full_chroma)
+            .await
+            .unwrap();
+        let hevc_of = |plan: RenderPlan| {
+            assert_eq!(plan.wlshare_codec, crate::config::WlshareCodec::Yuv444);
+            plan.wlshare_hevc
+        };
+        assert!(hevc_of(hook_rx.try_recv().unwrap()));
+
+        let _back = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
+        assert!(
+            hook_rx.try_recv().is_err(),
+            "the same answer resumes the engine"
+        );
+
+        // WebKit: a Mac's HEVC, but none of wlshare's at 4:4:4.
+        let no_hevc = Decoders {
+            wlshare_hevc: false,
+            ..Decoders::ALL
+        };
+        let _other = mgr.attach(&token, None, no_hevc).await.unwrap();
+        assert!(
+            !hevc_of(hook_rx.try_recv().expect("an engine that asks for no HEVC")),
+            "three planes of H.264 for a browser without HEVC"
+        );
+        let _again = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
+        assert!(hevc_of(hook_rx.try_recv().expect("HEVC asked for again")));
     }
 
     /// A Mac's passed Adaptive picture is never resumed either: each rectangle is

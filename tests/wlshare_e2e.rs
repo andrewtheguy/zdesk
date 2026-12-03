@@ -766,19 +766,44 @@ async fn a_session_started_with_tiles_with_motion_is_sent_wlshares_own_tiles() {
 }
 
 /// A session started with wlshare's video at 4:4:4 is sent it as H.264 in three
-/// planes: wlshare is asked for the video at 4:4:4, the stream is
-/// announced as H.264, and its first frame is a keyframe of all three planes, a
-/// unit each, `Y`, `U` and `V` in order, the last ending the frame.
+/// planes where wlshare has no encoding agent on a Mac to code it as HEVC:
+/// wlshare is asked for the picture at 4:4:4, the stream is announced as H.264,
+/// and its first frame is a keyframe of all three planes, a unit each, `Y`, `U`
+/// and `V` in order, the last ending the frame.
 #[tokio::test]
 #[ignore = "requires Docker or Podman"]
 async fn a_session_started_at_444_is_sent_wlshares_video_in_three_planes() {
+    let logs = started_at_444(false).await;
+    assert!(
+        logs.contains("asked for video, the picture at 4:4:4, in three planes of H.264"),
+        "wlshare was not asked for its video in three planes:\n{logs}"
+    );
+}
+
+/// A browser that decodes HEVC at 4:4:4 asks for it too, and is still sent three
+/// planes of H.264 by a wlshare with no encoding agent on a Mac, which says so as
+/// it is asked.
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn a_browser_that_decodes_hevc_is_sent_three_planes_where_wlshare_codes_none() {
+    let logs = started_at_444(true).await;
+    assert!(
+        logs.contains("asked for video, the picture at 4:4:4, in three planes of H.264"),
+        "wlshare did not say it codes its video in three planes:\n{logs}"
+    );
+}
+
+/// Start a session on wlshare's video at 4:4:4 for a browser that decodes HEVC at
+/// 4:4:4 or not (`hevc`), and wait for the keyframe of its three planes: the
+/// container's logs, which say what wlshare was asked for.
+async fn started_at_444(hevc: bool) -> String {
     common::init_logging();
     let (container, vnc_port) = start_wlshare().await;
 
     let addr = spawn_app(vnc_port).await;
     let cookie = common::login(addr).await;
     let token = common::claim_session(addr, &cookie).await;
-    let mut ws = common::connect_ws(addr, &token, &cookie).await;
+    let mut ws = common::connect_ws_stating(addr, &token, &cookie, hevc).await;
     let mut view = View::new();
     ws.send(Message::text(format!(
         r#"{{"type":"connect","target":"{TARGET}","display":{{"w":1280,"h":800,"scale":100}},"choices":{{"size":"target","passthrough":"wlshare-444"}}}}"#
@@ -803,13 +828,10 @@ async fn a_session_started_at_444_is_sent_wlshares_video_in_three_planes() {
     assert!(!view.tiles, "a session on the planes was sent tiles");
     let logs = container.logs();
     assert!(
-        logs.contains("asked for video, H.264 at 4:4:4 in three planes"),
-        "wlshare was not asked for its video in three planes:\n{logs}"
-    );
-    assert!(
-        !logs.contains("asked for video, H.264 by"),
+        !logs.contains("asked for video, H.264 up to"),
         "wlshare was asked for its 4:2:0 H.264 as well:\n{logs}"
     );
+    logs
 }
 
 /// A wlshare set to mark its regions, as the image's is, says where each moves and
