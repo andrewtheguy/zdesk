@@ -40,11 +40,18 @@ const BATCH_HEADER_LEN = 8;
 const OP_VIDEO = 0x03;
 const VIDEO_HEADER_LEN = 10;
 const VIDEO_KEYFRAME = 0x01;
+/// A chroma view of an AVC444v2 picture, never without VIDEO_AVC444.
+const VIDEO_CHROMA = 0x40;
+/// A view of an AVC444v2 picture, its payload behind its rectangles: a u16 count,
+/// then four u16 each.
+const VIDEO_AVC444 = 0x80;
 
 interface Unit {
   w: number;
   h: number;
   keyframe: boolean;
+  /** Which view of an AVC444v2 picture it is, where it is one. */
+  view?: "luma" | "chroma";
   /** The NAL unit types it carries, by its own start codes. */
   nals: number[];
 }
@@ -82,8 +89,18 @@ function parseBatch(payload: Buffer): Batch {
     }
     const flags = payload.readUInt8(at + 1);
     const length = payload.readUInt32LE(at + 6);
-    const start = at + VIDEO_HEADER_LEN;
-    if (start + length > payload.length) {
+    const end = at + VIDEO_HEADER_LEN + length;
+    let start = at + VIDEO_HEADER_LEN;
+    const avc444 = (flags & VIDEO_AVC444) !== 0;
+    if (avc444 && start + 2 <= end) {
+      start += 2 + 8 * payload.readUInt16LE(start);
+    }
+    if (
+      end > payload.length ||
+      start > end ||
+      (flags & ~(VIDEO_KEYFRAME | VIDEO_CHROMA | VIDEO_AVC444)) !== 0 ||
+      (!avc444 && (flags & VIDEO_CHROMA) !== 0)
+    ) {
       exact = false;
       break;
     }
@@ -91,9 +108,12 @@ function parseBatch(payload: Buffer): Batch {
       w: payload.readUInt16LE(at + 2),
       h: payload.readUInt16LE(at + 4),
       keyframe: (flags & VIDEO_KEYFRAME) !== 0,
-      nals: nalTypes(payload.subarray(start, start + length)),
+      ...(avc444 && {
+        view: (flags & VIDEO_CHROMA) !== 0 ? "chroma" : "luma",
+      }),
+      nals: nalTypes(payload.subarray(start, end)),
     });
-    at = start + length;
+    at = end;
   }
   return {
     sequence: payload.readUInt32LE(4),
@@ -220,6 +240,10 @@ function checkUnits(seen: Seen) {
   const all = units(seen);
   expect(all.length).toBeGreaterThan(0);
   expect(all[0].keyframe, "a display's stream starts at a keyframe").toBe(true);
+  expect(
+    all[0].view,
+    "a display's stream starts at a luma view, not a chroma view",
+  ).not.toBe("chroma");
   for (const unit of all) {
     expect(unit.keyframe).toBe(unit.nals.includes(5));
     if (unit.keyframe) {
