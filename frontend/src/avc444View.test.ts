@@ -1,6 +1,7 @@
 // The bookkeeping of an RDP host's AVC444v2 views (avc444View.ts): which
-// rectangles of the mask a view marks, and when a picture can be drawn. The
-// draw itself is WebGL's, checked in a browser against the compositor.
+// rectangles of the picture a view is drawn in, and when a picture can be
+// shown. The draws themselves are WebGL's, checked in a browser against the
+// compositor.
 //
 // Run with `bun test src/avc444View.test.ts` from frontend/.
 import assert from "node:assert/strict";
@@ -26,7 +27,7 @@ test("a view's rectangles are clipped to its picture, and the empty ones left ou
   );
 });
 
-test("a picture is drawn once a luma view has come at its size, and starts again at a new size", () => {
+test("a picture is shown once a luma view has come at its size, and starts again at a new size", () => {
   const placed = new Avc444Placed();
   assert.equal(placed.drawable(), false);
   // A chroma view alone is nothing to put together with.

@@ -14,28 +14,32 @@
 // browser's RGB: the chroma view keeps chroma samples in its luma plane and its
 // chroma planes alike, which a conversion to RGB would resample and clip. So each
 // picture's samples are copied out of the decoder (`VideoFrame.copyTo`), I420 or
-// NV12 as it gives them, and uploaded as they are: the latest luma view's planes,
-// the latest chroma view's, and a mask of where the picture is put back together.
-// One draw on the WebGL canvas over the desktop's (glPicture.ts) does what the
-// compositor does in `combine` (crates/zdesk-rdp-graphics/src/avc.rs): the
-// chroma view's samples where it carries them, each 2x2's top-left recovered from
-// the luma view's average past the cutoff, and full-range BT.709 to RGB in the
-// compositor's own integer steps, so the two give the same pixels.
+// NV12 as it gives them, and uploaded as they are, as the compositor keeps them
+// (crates/zdesk-rdp-graphics/src/avc.rs): a luma view's planes only inside its
+// rectangles, so each rectangle holds the last luma view that carried it, and a
+// chroma view's whole, since it packs a rectangle's chroma in other columns. Each
+// view is then drawn into a picture kept on the GPU, inside its rectangles only:
+// a luma view alone, a chroma view put back together with the luma views kept,
+// as `combine` does it, the chroma view's samples where it carries them, each
+// 2x2's top-left recovered from the luma view's average past the cutoff, and
+// full-range BT.709 to RGB in the compositor's own integer steps, so the two give
+// the same pixels. What is outside a view's rectangles stays as it was. The
+// canvas over the desktop's (glPicture.ts) shows that picture.
 import { openPictureCanvas } from "./glPicture.ts";
 import type { AvcView } from "./protocol.ts";
 
 export interface Avc444View {
   /**
-   * Copy `frame`'s samples and place them as `view`'s picture, with its
+   * Copy `frame`'s samples and draw them into the picture as `view`, inside its
    * rectangles. The frame stays the caller's to close. Throws where the decoder
    * gives samples in a layout not read here, where the GPU will not take them,
    * and once the browser has taken the GPU away.
    */
   place(frame: VideoFrame, view: AvcView): Promise<void>;
   /**
-   * Draw the picture placed as the desktop's, `w` by `h`. False, and nothing
-   * drawn, while no luma view has been placed at the pictures' size. Throws once
-   * the browser has taken the GPU away.
+   * Show the picture as the desktop's, `w` by `h`. False, and nothing drawn,
+   * while no luma view has been placed at the pictures' size. Throws once the
+   * browser has taken the GPU away.
    */
   draw(w: number, h: number): boolean;
   /**
@@ -66,10 +70,9 @@ export function clipped(rects: readonly Rect[], w: number, h: number): Rect[] {
 }
 
 /**
- * What the views placed so far allow: a picture is drawn once a luma view has
+ * What the views placed so far allow: a picture is shown once a luma view has
  * been placed at the size the pictures are, and a picture of another size is of
- * a stream since replaced, which starts the mask again with nothing put back
- * together.
+ * a stream since replaced, which starts the kept picture and planes again.
  */
 export class Avc444Placed {
   private extent = "";
@@ -77,7 +80,7 @@ export class Avc444Placed {
 
   /**
    * A view placed of a `w` by `h` picture: true where the size is new, and the
-   * mask is to start again.
+   * kept picture and planes are to start again.
    */
   place(w: number, h: number, chroma: boolean): boolean {
     const extent = `${w}x${h}`;
@@ -96,9 +99,12 @@ export class Avc444Placed {
   }
 }
 
-// Each output pixel at its own place in the pictures, read whole with
-// `texelFetch`. A plane's sample is 0 to 255 as decoded. NV12's chroma is one
-// texture of two channels, U then V; I420's two of one each.
+// Three draws in one program, by `mode`. Into the kept picture, each pixel at its
+// own place in the planes, read whole with `texelFetch`: 0, a luma view alone; 1,
+// a chroma view put back together with the luma views kept, inside `block`, the
+// rectangle drawn. 2, the kept picture onto the canvas, its top row at the top.
+// A plane's sample is 0 to 255 as decoded. NV12's chroma is one texture of two
+// channels, U then V; I420's two of one each.
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -108,11 +114,12 @@ uniform highp sampler2D mainV;
 uniform highp sampler2D auxY;
 uniform highp sampler2D auxU;
 uniform highp sampler2D auxV;
-uniform highp sampler2D mask;
+uniform highp sampler2D picture;
 uniform bool mainNv12;
 uniform bool auxNv12;
+uniform int mode;
+uniform ivec4 block;
 uniform float top;
-uniform ivec2 extent;
 out vec4 color;
 
 const int CUTOFF = 30;
@@ -185,30 +192,38 @@ int unfilter(int average, int right, int below, int diagonal) {
   return abs(average - reversed) >= CUTOFF ? clamp(reversed, 0, 255) : average;
 }
 
-// The compositor's \`rgbx\`: full-range BT.709 in eighths of eight bits.
+// The compositor's rgbx: full-range BT.709 in 256ths.
 int channel(int sum) {
   return clamp(int(floor(float(sum) / 256.0)), 0, 255);
 }
 
-void main() {
-  ivec2 at = ivec2(int(gl_FragCoord.x), int(top - gl_FragCoord.y));
-  int y = level(texelFetch(mainY, at, 0).r);
-  ivec2 uv;
-  if (texelFetch(mask, at, 0).r < 0.5) {
-    uv = averaged(at);
-  } else if (((at.x | at.y) & 1) == 1) {
-    uv = carried(at);
-  } else {
-    uv = averaged(at);
-    if (at.x + 1 < extent.x && at.y + 1 < extent.y) {
-      ivec2 right = carried(at + ivec2(1, 0));
-      ivec2 below = carried(at + ivec2(0, 1));
-      ivec2 diagonal = carried(at + ivec2(1, 1));
-      uv = ivec2(
-        unfilter(uv.x, right.x, below.x, diagonal.x),
-        unfilter(uv.y, right.y, below.y, diagonal.y));
-    }
+// A chroma view's sample put back together at a place in the rectangle drawn: a
+// 2x2's top-left past the rectangle's last row or column stays the average, as
+// the compositor leaves it.
+ivec2 combined(ivec2 at) {
+  if (((at.x | at.y) & 1) == 1) {
+    return carried(at);
   }
+  ivec2 uv = averaged(at);
+  if (at.x + 1 < block.z && at.y + 1 < block.w) {
+    ivec2 right = carried(at + ivec2(1, 0));
+    ivec2 below = carried(at + ivec2(0, 1));
+    ivec2 diagonal = carried(at + ivec2(1, 1));
+    uv = ivec2(
+      unfilter(uv.x, right.x, below.x, diagonal.x),
+      unfilter(uv.y, right.y, below.y, diagonal.y));
+  }
+  return uv;
+}
+
+void main() {
+  if (mode == 2) {
+    color = texelFetch(picture, ivec2(int(gl_FragCoord.x), int(top - gl_FragCoord.y)), 0);
+    return;
+  }
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  int y = level(texelFetch(mainY, at, 0).r);
+  ivec2 uv = mode == 1 ? combined(at) : averaged(at);
   int u = uv.x - 128;
   int v = uv.y - 128;
   int luma = y * 256;
@@ -219,21 +234,17 @@ void main() {
     255.0) / 255.0;
 }`;
 
-/** A view's planes, as `copyTo` laid them out. */
-interface Planes {
-  nv12: boolean;
-  w: number;
-  h: number;
-  samples: Uint8Array;
-  layout: PlaneLayout[];
-}
+/** The draws of the program, by its `mode`. */
+const ALONE = 0;
+const COMBINED = 1;
+const PRESENT = 2;
 
 /** An RDP host's AVC444v2 views put together on `canvas`, the one the page shows them on. */
 export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
   const surface = openPictureCanvas(canvas, FRAGMENT);
   const { gl, program } = surface;
   const uniform = (name: string) => gl.getUniformLocation(program, name);
-  const names = ["mainY", "mainU", "mainV", "auxY", "auxU", "auxV", "mask"];
+  const names = ["mainY", "mainU", "mainV", "auxY", "auxU", "auxV", "picture"];
   const textures: WebGLTexture[] = names.map((name, unit) => {
     gl.uniform1i(uniform(name), unit);
     const texture = gl.createTexture();
@@ -245,28 +256,28 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return texture;
   });
-  const MASK = 6;
+  const PICTURE = 6;
+  const kept = gl.createFramebuffer();
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   const placed = new Avc444Placed();
   // Where each picture's samples are copied to, kept from one to the next.
   let room = new Uint8Array(0);
-  // Filled with the mask's two values, as large as the largest rectangle yet.
-  let marks = { clear: new Uint8Array(0), set: new Uint8Array(0) };
-  // What the canvas was last made for.
+  // The layout each view's planes are kept in, luma's then chroma's: a picture
+  // of another layout makes them again.
+  const layouts = ["", ""];
+  // The picture's size, and what the canvas was last made for.
+  let extent = { w: 0, h: 0 };
   let size = "";
 
-  const upload = (
+  // A texture of `unit`, `w` by `h`, allocated with nothing in it.
+  const allocate = (
     unit: number,
-    format: number,
     internal: number,
+    format: number,
     w: number,
     h: number,
-    samples: Uint8Array,
-    plane: PlaneLayout,
-    perSample: number,
   ) => {
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, plane.stride / perSample);
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
@@ -276,45 +287,159 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
       0,
       format,
       gl.UNSIGNED_BYTE,
-      samples,
+      null,
+    );
+  };
+
+  // A plane's samples into texture `unit`, from `x`, `y`, `w` by `h` of it.
+  const upload = (
+    unit: number,
+    format: number,
+    plane: PlaneLayout,
+    perSample: number,
+    [x, y, w, h]: Rect,
+  ) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, plane.stride / perSample);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      x,
+      y,
+      w,
+      h,
+      format,
+      gl.UNSIGNED_BYTE,
+      room,
       plane.offset,
     );
   };
 
-  const uploadPlanes = (first: number, planes: Planes) => {
-    const { w, h, samples, layout, nv12 } = planes;
-    const [cw, ch] = [Math.ceil(w / 2), Math.ceil(h / 2)];
-    upload(first, gl.RED, gl.R8, w, h, samples, layout[0], 1);
-    if (nv12) {
-      upload(first + 1, gl.RG, gl.RG8, cw, ch, samples, layout[1], 2);
-    } else {
-      upload(first + 1, gl.RED, gl.R8, cw, ch, samples, layout[1], 1);
-      upload(first + 2, gl.RED, gl.R8, cw, ch, samples, layout[2], 1);
-    }
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-    gl.uniform1i(uniform(first === 0 ? "mainNv12" : "auxNv12"), nv12 ? 1 : 0);
-  };
-
-  const mark = (rects: Rect[], set: boolean) => {
-    gl.activeTexture(gl.TEXTURE0 + MASK);
+  // A view's planes into its textures from `first`, inside `rects`: each as
+  // `x, y, w, h` of the luma plane, and of the chroma planes the samples over it.
+  const uploadPlanes = (
+    first: number,
+    nv12: boolean,
+    layout: PlaneLayout[],
+    rects: Rect[],
+  ) => {
     for (const [left, top, right, bottom] of rects) {
-      const area = (right - left) * (bottom - top);
-      if (marks.clear.byteLength < area) {
-        marks = { clear: new Uint8Array(area), set: new Uint8Array(area) };
-        marks.set.fill(255);
-      }
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
+      upload(first, gl.RED, layout[0], 1, [
         left,
         top,
         right - left,
         bottom - top,
-        gl.RED,
-        gl.UNSIGNED_BYTE,
-        set ? marks.set : marks.clear,
-      );
+      ]);
+      const chroma: Rect = [
+        left >> 1,
+        top >> 1,
+        Math.ceil(right / 2) - (left >> 1),
+        Math.ceil(bottom / 2) - (top >> 1),
+      ];
+      if (nv12) {
+        upload(first + 1, gl.RG, layout[1], 2, chroma);
+      } else {
+        upload(first + 1, gl.RED, layout[1], 1, chroma);
+        upload(first + 2, gl.RED, layout[2], 1, chroma);
+      }
     }
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.uniform1i(uniform(first === 0 ? "mainNv12" : "auxNv12"), nv12 ? 1 : 0);
+  };
+
+  // A view's planes allocated, `w` by `h`, in its textures from `first`.
+  const allocatePlanes = (
+    first: number,
+    nv12: boolean,
+    w: number,
+    h: number,
+  ) => {
+    const [cw, ch] = [Math.ceil(w / 2), Math.ceil(h / 2)];
+    allocate(first, gl.R8, gl.RED, w, h);
+    if (nv12) {
+      allocate(first + 1, gl.RG8, gl.RG, cw, ch);
+      allocate(first + 2, gl.R8, gl.RED, 1, 1);
+    } else {
+      allocate(first + 1, gl.R8, gl.RED, cw, ch);
+      allocate(first + 2, gl.R8, gl.RED, cw, ch);
+    }
+  };
+
+  // The kept picture started again, `w` by `h` and black, its planes with it.
+  const startPicture = (w: number, h: number) => {
+    extent = { w, h };
+    layouts.fill("");
+    // Not read while it is drawn into: a texture read and drawn at once is no
+    // draw at all in WebGL.
+    gl.activeTexture(gl.TEXTURE0 + PICTURE);
+    gl.bindTexture(gl.TEXTURE_2D, textures[PICTURE]);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA8,
+      w,
+      h,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, kept);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      textures[PICTURE],
+      0,
+    );
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  };
+
+  // A view drawn into the kept picture inside `rects`, by `mode`.
+  const drawInto = (mode: number, rects: Rect[]) => {
+    gl.activeTexture(gl.TEXTURE0 + PICTURE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, kept);
+    gl.viewport(0, 0, extent.w, extent.h);
+    gl.uniform1i(uniform("mode"), mode);
+    gl.enable(gl.SCISSOR_TEST);
+    for (const [left, top, right, bottom] of rects) {
+      gl.uniform4i(uniform("block"), left, top, right, bottom);
+      gl.scissor(left, top, right - left, bottom - top);
+      surface.draw();
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, textures[PICTURE]);
+  };
+
+  // A view's planes uploaded and drawn into the kept picture inside its
+  // rectangles: a luma view's planes there only, as the latest luma view of
+  // each rectangle, and a chroma view's whole, since a rectangle's chroma is
+  // packed in other columns of it.
+  const viewInto = (
+    view: AvcView,
+    nv12: boolean,
+    layout: PlaneLayout[],
+    w: number,
+    h: number,
+  ) => {
+    const index = view.chroma ? 1 : 0;
+    const first = index * 3;
+    const format = nv12 ? "NV12" : "I420";
+    if (layouts[index] !== format) {
+      allocatePlanes(first, nv12, w, h);
+      layouts[index] = format;
+    }
+    const rects = clipped(view.rects, w, h);
+    uploadPlanes(first, nv12, layout, view.chroma ? [[0, 0, w, h]] : rects);
+    drawInto(view.chroma ? COMBINED : ALONE, rects);
   };
 
   return {
@@ -335,31 +460,11 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
       surface.usable();
       const { width: w, height: h } = visible;
       if (placed.place(w, h, view.chroma)) {
-        // A mask of nothing put back together.
-        gl.activeTexture(gl.TEXTURE0 + MASK);
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.R8,
-          w,
-          h,
-          0,
-          gl.RED,
-          gl.UNSIGNED_BYTE,
-          new Uint8Array(w * h),
-        );
-        gl.uniform2i(uniform("extent"), w, h);
+        startPicture(w, h);
       }
-      uploadPlanes(view.chroma ? 3 : 0, {
-        nv12: format === "NV12",
-        w,
-        h,
-        samples: room,
-        layout,
-      });
-      mark(clipped(view.rects, w, h), view.chroma);
-      // WebGL reports a refused upload as an error flag, not an exception, and
-      // a draw from a texture it did not fill is black: so it is checked here.
+      viewInto(view, format === "NV12", layout, w, h);
+      // WebGL reports a refused upload or draw as an error flag, not an
+      // exception, and a texture it did not fill is black: so it is checked here.
       const error = gl.getError();
       if (error !== gl.NO_ERROR) {
         throw new Error(
@@ -377,12 +482,15 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
         gl.uniform1f(uniform("top"), h);
         size = `${w}x${h}`;
       }
+      gl.viewport(0, 0, w, h);
+      gl.uniform1i(uniform("mode"), PRESENT);
       // Whole, every time: the canvas's drawing buffer is not kept from one frame
       // the browser shows to the next.
       surface.draw();
       return true;
     },
     close() {
+      gl.deleteFramebuffer(kept);
       for (const texture of textures) {
         gl.deleteTexture(texture);
       }

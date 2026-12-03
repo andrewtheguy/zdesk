@@ -1956,13 +1956,15 @@ the pipeline.
   Until a stream's first chroma view the page paints the luma views as any
   picture, so a host that sends none, as one encoding in software, is shown as
   before at no cost. From the first chroma view on, each picture's samples are
-  copied out of the decoder (`VideoFrame.copyTo`), uploaded as the latest luma
-  view's or chroma view's planes, with a mask of where the chroma views last
-  covered the picture, and one draw puts them back together as the compositor
-  does (`frontend/src/avc444View.ts`, after `combine` in
-  `crates/zdesk-rdp-graphics/src/avc.rs`): where a luma view's rectangles fall
-  the picture is that view alone, at half chroma, until a chroma view's cover
-  them again (MS-RDPEGFX 3.3.8.3.3). The copy is the cost, and only such a host's:
+  copied out of the decoder (`VideoFrame.copyTo`) and drawn, inside its
+  rectangles only, into a picture kept on the GPU, as the compositor keeps its
+  framebuffer (`frontend/src/avc444View.ts`, after `combine` in
+  `crates/zdesk-rdp-graphics/src/avc.rs`): a luma view's planes are uploaded
+  there only, so each rectangle holds the last luma view that carried it, and
+  drawn as that view alone, at half chroma; a chroma view's planes whole, since
+  it packs a rectangle's chroma in other columns, and its rectangles drawn put
+  back together with the luma views kept (MS-RDPEGFX 3.3.8.3.3). What is outside
+  a view's rectangles stays as it was. The copy is the cost, and only such a host's:
   colours are not read off the browser's RGB, as wlshare's planes are, since a
   chroma view packs chroma in its luma plane and its chroma planes alike, which a
   conversion would resample. A page that cannot put them together, without
