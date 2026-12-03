@@ -639,6 +639,18 @@ all, still or animated, only ClearCodec and Progressive, and logged no event 170
 and an initial profile of 2: as on the sandbox, it is the AVC 444 policy that
 moves a region session to H.264.
 
+The luma views do not stand alone. A full screen session against the same host
+under the hardware encoding policy alone, under the animation, had each view's
+bitstream written out in the decoder's order (`tmp/avc444-refs`): 360 luma views
+and 172 chroma views. Every slice of both views had `nal_ref_idc` 1, so each is a
+reference picture, and the first chroma view was an IDR of its own, with its own
+SPS, four units after the luma view's. Decoded with FFmpeg, the whole stream
+decoded without an error; the luma views alone decoded without an error too, but
+wrongly, at a PSNR of 5 dB against the same pictures decoded in the whole stream,
+with large areas black or smeared. So a host that sends chroma views cannot be
+shown at 4:2:0 by leaving them out: the stream is the two views together, and a
+decoder given a chroma view's IDR and the units after it starts there.
+
 The encoder log does not see them. On the hardware host it wrote 3,620 lines,
 every one `IsLuma:1`, while chroma views were sent, so it is no record of the
 hardware encoder's chroma views.
@@ -658,9 +670,12 @@ zDesk does not take chroma views as a picture in either H.264 session:
   The display showing that surface starts again at a keyframe, and the
   keyframe asked for resets the host's graphics. Against the hardware host
   above, that was 40 to 48% of the units.
-- **H.264 region** composes them by the specification (`avc.rs`), which has been
-  tested only against pictures built from its tables, not yet against a host's
-  chroma views. After a stream's first
+- **H.264 region** composes them by the specification (`avc.rs`). Against the
+  hardware host under all three policies, a still pattern of one-pixel red and
+  blue columns and green and magenta rows, shown in headless Chromium
+  (`tmp/avc444-colour`), kept 0.99 of the colour difference between neighbouring
+  columns and rows; full screen kept none, each column's colour averaged with its
+  neighbour's. After a stream's first
   chroma view, none of its luma views is shown from the GPU, so every picture is
   copied out of the decoder ([The pipeline, passed on](#the-pipeline-passed-on)).
 
