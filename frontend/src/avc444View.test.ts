@@ -6,7 +6,7 @@
 // Run with `bun test src/avc444View.test.ts` from frontend/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Avc444Placed, clipped } from "./avc444View.ts";
+import { Avc444Placed, clipped, macroblocks } from "./avc444View.ts";
 
 test("a view's rectangles are clipped to its picture, and the empty ones left out", () => {
   assert.deepEqual(
@@ -42,4 +42,16 @@ test("a picture is shown once a luma view has come at its size, and starts again
   assert.equal(placed.drawable(), false);
   assert.equal(placed.place(128, 64, false), false);
   assert.equal(placed.drawable(), true);
+});
+
+test("a chroma view is put back together over whole macroblocks, within its picture", () => {
+  assert.deepEqual(
+    macroblocks([20, 67, 116, 68], 1280, 900),
+    [16, 64, 128, 80],
+  );
+  assert.deepEqual(
+    macroblocks([1264, 880, 1280, 900], 1280, 900),
+    [1264, 880, 1280, 900],
+  );
+  assert.deepEqual(macroblocks([0, 0, 16, 16], 1280, 900), [0, 0, 16, 16]);
 });

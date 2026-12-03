@@ -70,6 +70,22 @@ export function clipped(rects: readonly Rect[], w: number, h: number): Rect[] {
 }
 
 /**
+ * `rect` widened to whole 16-pixel macroblocks within a `w` by `h` picture: what
+ * a chroma view is put back together over, as the compositor does it
+ * (`Area::aligned` in crates/zdesk-rdp-graphics/src/avc.rs), since the filter
+ * reads across every 2x2, one on the rectangle's edge included.
+ */
+export function macroblocks(rect: Rect, w: number, h: number): Rect {
+  const [left, top, right, bottom] = rect;
+  return [
+    Math.floor(left / 16) * 16,
+    Math.floor(top / 16) * 16,
+    Math.min(Math.ceil(right / 16) * 16, w),
+    Math.min(Math.ceil(bottom / 16) * 16, h),
+  ];
+}
+
+/**
  * What the views placed so far allow: a picture is shown once a luma view has
  * been placed at the size the pictures are, and a picture of another size is of
  * a stream since replaced, which starts the kept picture and planes again.
@@ -101,8 +117,8 @@ export class Avc444Placed {
 
 // Three draws in one program, by `mode`. Into the kept picture, each pixel at its
 // own place in the planes, read whole with `texelFetch`: 0, a luma view alone; 1,
-// a chroma view put back together with the luma views kept, inside `block`, the
-// rectangle drawn. 2, the kept picture onto the canvas, its top row at the top.
+// a chroma view put back together with the luma views kept, over `block`, the
+// rectangle drawn widened to whole macroblocks. 2, the kept picture onto the canvas, its top row at the top.
 // A plane's sample is 0 to 255 as decoded. NV12's chroma is one texture of two
 // channels, U then V; I420's two of one each.
 const FRAGMENT = `#version 300 es
@@ -197,9 +213,9 @@ int channel(int sum) {
   return clamp(int(floor(float(sum) / 256.0)), 0, 255);
 }
 
-// A chroma view's sample put back together at a place in the rectangle drawn: a
-// 2x2's top-left past the rectangle's last row or column stays the average, as
-// the compositor leaves it.
+// A chroma view's sample put back together at a place in the rectangle drawn,
+// read across the macroblocks it falls in as the compositor reads them: a 2x2's
+// top-left on their last row or column stays the average.
 ivec2 combined(ivec2 at) {
   if (((at.x | at.y) & 1) == 1) {
     return carried(at);
@@ -410,7 +426,10 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
     gl.uniform1i(uniform("mode"), mode);
     gl.enable(gl.SCISSOR_TEST);
     for (const [left, top, right, bottom] of rects) {
-      gl.uniform4i(uniform("block"), left, top, right, bottom);
+      gl.uniform4i(
+        uniform("block"),
+        ...macroblocks([left, top, right, bottom], extent.w, extent.h),
+      );
       gl.scissor(left, top, right - left, bottom - top);
       surface.draw();
     }
