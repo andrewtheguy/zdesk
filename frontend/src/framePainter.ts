@@ -1325,9 +1325,8 @@ export function createFramePainter(options: {
 
   // The views put back together from a stream's first chroma view: the picture
   // made, and the luma view held for it placed first, as the picture there.
-  const startAvc444 = async (make: () => Avc444View) => {
+  const startAvc444 = async (picture: Avc444View) => {
     avc444.on = true;
-    const picture = make();
     avc444.picture = picture;
     const held = avc444.held;
     avc444.held = null;
@@ -1344,23 +1343,27 @@ export function createFramePainter(options: {
     }
   };
 
-  // One view placed in the picture the views are put back together in, and the
-  // picture drawn where `last`: throws where the browser will not.
+  // One view placed in `picture`, the one the views are put back together in,
+  // and the picture drawn where `last`: throws where the browser will not. One
+  // the attachment ended or replaced while it waited is left there.
   const combineAvc444 = async (
+    picture: Avc444View,
     record: VideoMsg,
     image: VideoFrame,
     view: AvcView,
     last: boolean,
-    born: number,
   ) => {
-    if (!avc444.on && options.makeAvc444View) {
-      await startAvc444(options.makeAvc444View);
+    if (!avc444.on) {
+      await startAvc444(picture);
     }
-    await avc444.picture?.place(image, view);
+    if (avc444.picture !== picture) {
+      return;
+    }
+    await picture.place(image, view);
     if (
-      generation !== born ||
+      avc444.picture !== picture ||
       !last ||
-      !avc444.picture?.draw(record.w, record.h)
+      !picture.draw(record.w, record.h)
     ) {
       return;
     }
@@ -1369,6 +1372,23 @@ export function createFramePainter(options: {
       options.onGraphicsShown?.(true);
     }
     painted();
+  };
+
+  // The views of `picture`, or of none where it could not be made, could not
+  // be put back together: said once in the console, and the luma views are painted alone from then on. A picture the
+  // attachment ended or replaced meanwhile was given back by what ended it.
+  const breakAvc444 = (picture: Avc444View | null, error: unknown) => {
+    if (picture && avc444.picture !== picture) {
+      return;
+    }
+    picture?.close();
+    avc444.picture = null;
+    avc444.broken = true;
+    console.warn(
+      `zdesk: the host's 4:4:4 picture is shown at 4:2:0, as its views could not be put back together: ${describe(error)}`,
+    );
+    // The desktop's own canvas is the picture again, from the next luma view.
+    hidePlanes();
   };
 
   // One view of an RDP host's AVC444v2 picture, put back together with the
@@ -1382,30 +1402,26 @@ export function createFramePainter(options: {
     image: VideoFrame,
     view: AvcView,
     last: boolean,
-    born: number,
   ): Promise<boolean> => {
-    const combines = !avc444.broken && options.makeAvc444View !== undefined;
+    const make = avc444.broken ? undefined : options.makeAvc444View;
     if (!avc444.on && !view.chroma) {
       avc444.held?.close();
-      avc444.held = combines ? image.clone() : null;
+      avc444.held = make ? image.clone() : null;
       return false;
     }
-    if (!combines) {
+    if (!make) {
       // A chroma view, which is no picture to show alone; or a luma view, once
       // the views were put together, which is.
       return view.chroma;
     }
+    // Made by the first chroma view, and the same through every wait: a
+    // `clear()` meanwhile gives it back, and what follows is no longer its.
+    let picture = avc444.picture;
     try {
-      await combineAvc444(record, image, view, last, born);
+      picture ??= make();
+      await combineAvc444(picture, record, image, view, last);
     } catch (error) {
-      avc444.picture?.close();
-      avc444.picture = null;
-      avc444.broken = true;
-      console.warn(
-        `zdesk: the host's 4:4:4 picture is shown at 4:2:0, as its views could not be put back together: ${describe(error)}`,
-      );
-      // The desktop's own canvas is the picture again, from the next luma view.
-      hidePlanes();
+      breakAvc444(picture, error);
     }
     return true;
   };
@@ -1463,7 +1479,7 @@ export function createFramePainter(options: {
     if (
       record.avc &&
       !isSoftwarePlanes(image) &&
-      (await showAvc444(record, image, record.avc, last, born))
+      (await showAvc444(record, image, record.avc, last))
     ) {
       image.close();
       return;

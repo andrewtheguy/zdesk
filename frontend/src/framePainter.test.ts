@@ -528,8 +528,10 @@ test("wlshare's planes are not drawn after one fails to decode, until a keyframe
 });
 
 // A painter whose AVC444v2 views go to a fake picture, which records what was
-// placed in it and drawn, and refuses where `refuses` says.
-function avc444Painter(refuses = false) {
+// placed in it and drawn, and refuses where `refuses` says. A place waits on
+// `waits`, where given, and then throws if its picture was closed meanwhile, as
+// a closed canvas does.
+function avc444Painter(refuses = false, waits?: () => Promise<void>) {
   const placed: [number | undefined, boolean, number[][]][] = [];
   const drawn: [number, number][] = [];
   const views = { made: 0, closed: 0 };
@@ -547,10 +549,15 @@ function avc444Painter(refuses = false) {
     },
     makeAvc444View: () => {
       views.made += 1;
+      let closed = false;
       return {
         async place(frame, view) {
           if (refuses) {
             throw new Error("no WebGL 2");
+          }
+          await waits?.();
+          if (closed) {
+            throw new Error("closed");
           }
           const { unit } = frame as unknown as { unit?: number };
           placed.push([unit, view.chroma, view.rects]);
@@ -560,6 +567,7 @@ function avc444Painter(refuses = false) {
           return true;
         },
         close() {
+          closed = true;
           views.closed += 1;
         },
       };
@@ -649,6 +657,47 @@ test("an RDP host's views that cannot be put back together are shown at 4:2:0, t
     [],
   );
   assert.ok(decoded.every((frame) => frame.closed));
+});
+
+test("views put back together for an attachment that ended leave the next one's picture alone", async () => {
+  let release = () => {};
+  let gate: Promise<void> | null = null;
+  const { p, placed, drawn, views } = avc444Painter(
+    false,
+    () => gate ?? Promise.resolve(),
+  );
+  const warned: unknown[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => warned.push(args);
+  try {
+    await p.draw(batchFrame([view(1, false, [[0, 0, 64, 64]], true)]));
+    // The first chroma view's picture is placed while the attachment ends.
+    gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const drawing = p.draw(batchFrame([view(2, true)]));
+    for (let turn = 0; turn < 100 && views.made === 0; turn += 1) {
+      await Promise.resolve();
+    }
+    assert.equal(views.made, 1, "made, and placing, when the attachment ends");
+    p.clear();
+    gate = null;
+    release();
+    await drawing;
+    assert.equal(views.closed, 1, "given back once, by the clear");
+    assert.deepEqual(warned, [], "nothing broken by it");
+    // The next attachment's views are put back together in a picture of its own.
+    p.setVideoFormat({ decode: "avc1.640028" });
+    await p.draw(batchFrame([view(3, false, [[0, 0, 64, 64]], true)]));
+    await p.draw(batchFrame([view(4, true)]));
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(views.made, 2);
+  assert.deepEqual(placed.at(-1), [4, true, [[0, 0, 64, 64]]]);
+  assert.deepEqual(drawn, [[64, 64]]);
+  assert.equal(views.closed, 1);
+  assert.deepEqual(warned, []);
 });
 
 test("strips held of an attachment that ended are closed, and never drawn", async () => {
