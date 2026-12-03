@@ -10,8 +10,10 @@
 //! with, which the stream's own sequence parameter set names (`hev1.`, ISO/IEC
 //! 14496-15 Annex E). Each frame is one Annex B access unit, the three
 //! parameter sets ahead of every IDR picture, and its picture is the
-//! desktop's own size: 4:4:4 is cropped by no pairs. Its pictures are IDR and
-//! TRAIL pictures alone, the only ones hevc-wasm decodes: a picture of any
+//! desktop's own size: 4:4:4 is cropped by no pairs. A frame is one picture
+//! in one slice, as the shape has it, which hevc-wasm takes one a unit, so a
+//! frame of none or of more is refused. Its pictures are IDR and TRAIL
+//! pictures alone, the only ones hevc-wasm decodes: a picture of any
 //! other type, a CRA among them, is refused, so that no keyframe is passed
 //! that a decoder of the shape could not start at.
 
@@ -60,6 +62,7 @@ impl Whole {
         check_picture((w, h))?;
         let (mut vps, mut pps, mut keyframe) = (false, false, false);
         let mut decode = None;
+        let mut pictures = 0;
         for nal in nals.iter().filter(|nal| nal.len() >= 2) {
             match nal_type(nal[0]) {
                 VPS => vps = true,
@@ -83,14 +86,19 @@ impl Whole {
                         "the server's HEVC frame holds an IDR picture without its three parameter sets ahead of it"
                     );
                     keyframe = true;
+                    pictures += 1;
                 }
-                TRAIL_N | TRAIL_R => {}
+                TRAIL_N | TRAIL_R => pictures += 1,
                 picture @ 0..32 => anyhow::bail!(
                     "the server's HEVC frame holds a picture of NAL unit type {picture}, which wlshare's HEVC has none of"
                 ),
                 _ => {}
             }
         }
+        anyhow::ensure!(
+            pictures == 1,
+            "the server's HEVC frame holds {pictures} slices, where it is one picture in one slice"
+        );
         if let Some(decode) = decode {
             let stream = (decode, (w, h));
             // A decoder starts only at an IDR picture: parameter sets
@@ -240,5 +248,30 @@ mod tests {
             );
         }
         assert!(Whole::default().pass(W, H, &first_as(IDR_N_LP)).is_ok());
+    }
+
+    /// A frame is one picture in one slice: one of none, its parameter sets or
+    /// an SEI alone, or of two, is refused.
+    #[test]
+    fn a_frame_is_one_picture_in_one_slice() {
+        let units = sample::units();
+        let mut whole = Whole::default();
+        whole.pass(W, H, &units[0]).unwrap();
+        let sei = [0, 0, 0, 1, 39 << 1, 1, 5, 0, 0x80];
+        let error = whole.pass(W, H, &sei).unwrap_err();
+        assert!(error.to_string().contains("0 slices"), "{error}");
+        let mut two = units[1].clone();
+        two.extend_from_slice(&units[2]);
+        let error = whole.pass(W, H, &two).unwrap_err();
+        assert!(error.to_string().contains("2 slices"), "{error}");
+        let mut sets = units[0].clone();
+        let idr = sets
+            .windows(4)
+            .rposition(|at| at == [0, 0, 0, 1])
+            .expect("the IDR picture last");
+        sets.truncate(idr);
+        let error = Whole::default().pass(W, H, &sets).unwrap_err();
+        assert!(error.to_string().contains("0 slices"), "{error}");
+        assert!(whole.pass(W, H, &units[1]).is_ok(), "the stream goes on");
     }
 }
