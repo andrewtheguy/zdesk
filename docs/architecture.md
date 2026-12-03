@@ -904,16 +904,19 @@ Exception, *H.264 full screen*: not passed as the pipeline, but as each
 display's video stream. A host asked for the whole desktop in H.264 draws
 nothing else, one surface for each display, each surface one H.264 stream of
 its whole picture, so the gateway unwraps the pipeline, as it does anyway to read
-the commands' headers, and passes each surface's access units untouched, the
-luma view alone, as `VIDEO` records behind a `videoFormat`, the way wlshare's
-video is passed. The page needs no compositor, no WebAssembly and no copy out of
-the decoder for it, only the desktop's own decoder, which starts again at a
-keyframe after it fails, where a compositor's failure ends the pipeline; on an
-iPhone, whose hardware decoder fails now and then mid-session, that is the
-difference between a picture that comes back and a session that has to be
-reloaded. The trade-off is what the page does not do: a chroma view would be
-shown at half chroma, and anything a host drew beside its H.264 would not be
-shown; neither has been seen from a Windows host
+the commands' headers, and passes each surface's access units untouched as
+`VIDEO` records behind a `videoFormat`, the way wlshare's video is passed: an
+AVC444v2 command's luma and chroma views each a record, marked with its
+rectangles. The page needs no compositor and no WebAssembly for it, only the
+desktop's own decoder, which starts again at a keyframe after it fails, where a
+compositor's failure ends the pipeline; on an iPhone, whose hardware decoder
+fails now and then mid-session, that is the difference between a picture that
+comes back and a session that has to be reloaded. A host that sends chroma views,
+one encoding on its GPU, has them put back together with the luma views in one
+WebGL draw from samples copied out of the decoder, as wlshare's video at 4:4:4 is
+put together from its planes. The trade-off is what the page does not do:
+anything a host drew beside its H.264 would not be shown, which has not been
+seen from a Windows host
 ([The whole desktop, handed on as video](rdp-client.md#the-whole-desktop-handed-on-as-video)).
 See *H.264 full screen, passed as video* under
 [RDP's graphics pipeline, passed through](#rdps-graphics-pipeline-passed-through).
@@ -1895,23 +1898,25 @@ the pipeline.
 
   Checked against one Windows 11 host without a GPU, whose stream is Main
   profile: AVC420 by region, and over the whole desktop, asked for with
-  `AVC_THINCLIENT`, AVC444v2 in luma views alone. AVC444, and AVC444v2's chroma
-  views, are implemented from the specification and tested against pictures
-  built from its tables. A host encoding H.264 in software, as one does unless its
+  `AVC_THINCLIENT`, AVC444v2 in luma views alone. AVC444 is implemented from the
+  specification and tested against pictures built from its tables, and so are
+  AVC444v2's chroma views, which have also been composed from a host encoding on
+  its GPU, below. A host encoding H.264 in software, as one does unless its
   hardware encoding policy is set, sends no chroma view, not even under its
   policy *Prioritize H.264/AVC 444 graphics mode*, which by region puts the whole
   desktop in AVC444v2 luma views as well, so text drawn through it is 4:2:0. One
   encoding on its GPU sends chroma views over the whole desktop under its
   hardware encoding policy alone, and by region, alone and beside luma views,
-  once the AVC 444 policy puts the region in H.264 too; their composition has
-  not been checked against such a host
+  once the AVC 444 policy puts the region in H.264 too. Composed from such a
+  host, a still pattern of one-pixel columns and rows of opposite colours kept
+  0.99 of the colour difference between neighbours
   ([RDP client](rdp-client.md#444-and-the-hosts-policy)).
 - **H.264 full screen, passed as video.** A session started with it is not
   composed: the RDP client reads the pipeline for its H.264
   (`Graphics::streaming` in `crates/zdesk-rdp-graphics/src/gfx.rs`) and hands
-  on, for each frame, the access units it drew, each with its surface, the
-  luma view alone, Annex B as the host coded it (`Event::Video`), with where
-  each surface is mapped. The engine passes each display the stream of the
+  on, for each frame, the access units it drew, each with its surface, Annex B
+  as the host coded it, and of an AVC444v2 command which view it is and its
+  rectangles (`Event::Video`), with where each surface is mapped. The engine passes each display the stream of the
   surface mapped at its corner (`VideoSink::pass_rdp`), checked as wlshare's
   whole desktop is (`h264::Whole`), as `VIDEO` records behind a
   `videoFormat`, and the page decodes them with the desktop's own decoder
@@ -1940,6 +1945,35 @@ the pipeline.
   host, a picture painted only through each unit's mask matched the whole
   picture in every sample of every plane, since the host codes what it does not
   show as unchanged.
+
+  4:4:4 where the host sends it. A host encoding H.264 on its GPU sends AVC444v2
+  chroma views among the luma views, each a picture of the same stream, coded
+  against the others, so the luma views alone do not decode
+  ([RDP client](rdp-client.md#444-and-the-hosts-policy)). Each view goes to the
+  page as a `VIDEO` record of its own, flagged `0x80`, and `0x40` for a chroma
+  view, with its metablock's rectangles ahead of the unit (`AvcView` in
+  `src/protocol.rs`), and the desktop's one decoder decodes them all in order.
+  Until a stream's first chroma view the page paints the luma views as any
+  picture, so a host that sends none, as one encoding in software, is shown as
+  before at no cost. From the first chroma view on, each picture's samples are
+  copied out of the decoder (`VideoFrame.copyTo`), uploaded as the latest luma
+  view's or chroma view's planes, with a mask of where the chroma views last
+  covered the picture, and one draw puts them back together as the compositor
+  does (`frontend/src/avc444View.ts`, after `combine` in
+  `crates/zdesk-rdp-graphics/src/avc.rs`): where a luma view's rectangles fall
+  the picture is that view alone, at half chroma, until a chroma view's cover
+  them again (MS-RDPEGFX 3.3.8.3.3). The copy is the cost, and only such a host's:
+  colours are not read off the browser's RGB, as wlshare's planes are, since a
+  chroma view packs chroma in its luma plane and its chroma planes alike, which a
+  conversion would resample. A page that cannot put them together, without
+  WebGL 2 or refused the copy, says so once in the console and paints the luma
+  views alone, at 4:2:0, which they are once the decoder has had every unit.
+  Tested on 2026-12-03 against a Windows 11 host with an Intel UHD 630 under its
+  hardware encoding policy alone, in headless Chromium: a still pattern of
+  one-pixel columns and rows of opposite colours kept 0.98 to 1.00 of the colour
+  difference between neighbours, where luma views alone keep none, the
+  compositor under *H.264 region* 0.99, with no keyframe asked for after the
+  opening's.
 
   A stream starts at an IDR and has no other. The host sends one where a
   surface is created, and nothing asks for one: a repaint is answered with a P
