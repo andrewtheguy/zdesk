@@ -447,6 +447,56 @@ test("a video record's flags say a keyframe, and which strip or plane of its pic
   assert.equal(record(0x40), undefined);
 });
 
+test("an AVC444v2 view's record carries its rectangles ahead of its unit", () => {
+  // Transcribed from `an_avc444_view_record_carries_its_rectangles_ahead_of_the_unit`
+  // in src/protocol.rs.
+  const batch = (flags: number, payload: number[]) =>
+    decodeBatchFrame(
+      new Uint8Array([
+        0x02,
+        0x00,
+        0x01,
+        0x00,
+        0x05,
+        0x00,
+        0x00,
+        0x00,
+        0x03,
+        flags,
+        0x02,
+        0x01,
+        0x04,
+        0x03,
+        payload.length,
+        0x00,
+        0x00,
+        0x00,
+        ...payload,
+      ]).buffer,
+    )?.[0];
+  const chroma = [1, 0, 1, 0, 2, 0, 0x00, 0x03, 0x00, 0x04, 0xaa];
+  assert.deepEqual(batch(0xc0, chroma), {
+    kind: "video",
+    w: 0x0102,
+    h: 0x0304,
+    keyframe: false,
+    avc: { chroma: true, rects: [[1, 2, 0x0300, 0x0400]] },
+    data: new Uint8Array([0xaa]),
+  });
+  const luma = batch(0x81, [0, 0, 0xee]);
+  assert.deepEqual(luma?.kind === "video" && [luma.avc, luma.data], [
+    { chroma: false, rects: [] },
+    new Uint8Array([0xee]),
+  ]);
+  // Rectangles past the payload, a view that is also a plane or a strip, and a
+  // chroma bit with no view.
+  assert.equal(batch(0x80, [2, 0, 1, 0, 2, 0, 3, 0, 4, 0]), undefined);
+  assert.equal(batch(0x80, [0]), undefined);
+  assert.equal(batch(0xa0, [0, 0]), undefined);
+  assert.equal(batch(0x82, [0, 0]), undefined);
+  assert.equal(batch(0x40, [0xee]), undefined);
+});
+
 test("an ordinary click run is passed through as the browser counted it", () => {
   assert.equal(clickCount(1), 1);
   assert.equal(clickCount(2), 2);

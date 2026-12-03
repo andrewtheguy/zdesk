@@ -33,7 +33,7 @@ use super::proto::{
 use crate::config::Placement;
 use zdesk_rdp_graphics::fidelity::Fidelity;
 use zdesk_rdp_graphics::framebuffer::{Framebuffer, Rect, affordable, stage};
-use zdesk_rdp_graphics::gfx::{self, Graphics};
+use zdesk_rdp_graphics::gfx::{self, Graphics, View};
 pub use zdesk_rdp_graphics::proto::gfx::Placed;
 
 // ------------------------------------------------------------------ configuration
@@ -216,9 +216,11 @@ pub enum Event {
     /// One frame of a pipeline whose picture is its H.264 alone, a session asked
     /// for the whole desktop in it ([`gfx_proto::H264::WholeDesktop`]): the access
     /// units it drew, each with the surface whose stream it is, Annex B as the host
-    /// coded them, the luma view alone. Nothing else of the pipeline is handed on,
-    /// and the caller needs none of it to show them: each surface's units are one
-    /// H.264 stream of the whole surface, decoded in order.
+    /// coded them, and of an AVC444v2 command which view it is
+    /// ([`StreamedUnit::view`]). Nothing else of the pipeline is handed on, and the
+    /// caller needs none of it to show them: each surface's units are one H.264
+    /// stream of the whole surface, decoded in order, whose chroma views, where the
+    /// host sends them, are put back together with its luma views.
     ///
     /// `frame` is owed an acknowledgement once the caller has shown its units, as
     /// [`Event::Graphics`]' is, said with [`Input::frame_composed`].
@@ -226,7 +228,7 @@ pub enum Event {
     /// A stream starts at an IDR picture and has no other: a caller that loses its
     /// place in one asks for a new one with [`Input::keyframe`].
     Video {
-        units: Vec<(u16, Vec<u8>)>,
+        units: Vec<StreamedUnit>,
         frame: u32,
     },
     /// A surface of such a pipeline was mapped to the output at `rect`, or with
@@ -235,8 +237,9 @@ pub enum Event {
         surface: u16,
         rect: Option<Rect>,
     },
-    /// A surface's stream lost a unit, one whose command did not read: its units
-    /// after it are drawn against a picture the caller does not have.
+    /// A surface's stream lost a unit, one whose command did not read or an AVC444
+    /// chroma view of the first layout: its units after it are drawn against a
+    /// picture the caller does not have.
     UnitLost {
         surface: u16,
     },
@@ -442,19 +445,31 @@ fn laid_out(sent: Option<MonitorRow>, sizes: Vec<(u32, u32)>, opening_scale: u32
     }
 }
 
+/// One access unit of a streamed pipeline ([`Event::Video`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamedUnit {
+    /// The surface whose stream it is.
+    pub surface: u16,
+    /// Annex B, as the host coded it.
+    pub unit: Vec<u8>,
+    /// Which view of an AVC444v2 command it is, and the rectangles its metablock
+    /// shows; `None` for AVC420's.
+    pub view: Option<View>,
+}
+
 /// The access units of the frame a streamed pipeline is drawing, until its end
-/// ([`Event::Video`]), each with its surface, and their bytes together.
+/// ([`Event::Video`]), and their bytes together.
 #[derive(Default)]
 struct Streamed {
-    units: Vec<(u16, Vec<u8>)>,
+    units: Vec<StreamedUnit>,
     bytes: usize,
 }
 
 impl Streamed {
     /// Hold an access unit with the others of its frame, within
     /// [`STREAMED_BYTES`] and [`STREAMED_UNITS`].
-    fn hold(&mut self, surface: u16, unit: Vec<u8>) -> Result<()> {
-        let bytes = self.bytes + unit.len();
+    fn hold(&mut self, unit: StreamedUnit) -> Result<()> {
+        let bytes = self.bytes + unit.unit.len();
         if self.units.len() >= STREAMED_UNITS || bytes > STREAMED_BYTES {
             bail!(
                 "the host drew more than {STREAMED_UNITS} H.264 units or {} MiB in a frame it has not ended",
@@ -462,12 +477,12 @@ impl Streamed {
             );
         }
         self.bytes = bytes;
-        self.units.push((surface, unit));
+        self.units.push(unit);
         Ok(())
     }
 
     /// The frame's units, and their bytes together, leaving none held.
-    fn take(&mut self) -> (Vec<(u16, Vec<u8>)>, usize) {
+    fn take(&mut self) -> (Vec<StreamedUnit>, usize) {
         let Self { units, bytes } = std::mem::take(self);
         (units, bytes)
     }
@@ -2079,7 +2094,15 @@ impl<'a> Active<'a> {
                 // A streamed pipeline's frame, handed on whole at its end, with
                 // the units it drew; a frame that drew none is owed its
                 // acknowledgement all the same, through the caller.
-                gfx::Update::Unit { surface, unit } => self.streamed.hold(surface, unit)?,
+                gfx::Update::Unit {
+                    surface,
+                    unit,
+                    view,
+                } => self.streamed.hold(StreamedUnit {
+                    surface,
+                    unit,
+                    view,
+                })?,
                 gfx::Update::Ended { frame } => {
                     let (units, bytes) = self.streamed.take();
                     self.passed.handed(bytes, Some(frame), Instant::now());
@@ -2901,21 +2924,26 @@ mod tests {
     /// bytes, and is then the session's error rather than its memory.
     #[test]
     fn a_streamed_frame_is_held_only_so_far() {
+        let unit = |surface, bytes| StreamedUnit {
+            surface,
+            unit: vec![0; bytes],
+            view: None,
+        };
         let mut streamed = Streamed::default();
         for _ in 0..STREAMED_UNITS {
-            streamed.hold(0, vec![0; 4]).unwrap();
+            streamed.hold(unit(0, 4)).unwrap();
         }
-        assert!(streamed.hold(0, vec![0; 4]).is_err());
+        assert!(streamed.hold(unit(0, 4)).is_err());
         assert_eq!(
             streamed.take(),
-            (vec![(0, vec![0; 4]); STREAMED_UNITS], 4 * STREAMED_UNITS)
+            (vec![unit(0, 4); STREAMED_UNITS], 4 * STREAMED_UNITS)
         );
 
-        streamed.hold(0, vec![0; STREAMED_BYTES - 1]).unwrap();
-        streamed.hold(1, vec![0; 1]).unwrap();
-        assert!(streamed.hold(1, vec![0; 1]).is_err());
+        streamed.hold(unit(0, STREAMED_BYTES - 1)).unwrap();
+        streamed.hold(unit(1, 1)).unwrap();
+        assert!(streamed.hold(unit(1, 1)).is_err());
         streamed.take();
-        streamed.hold(1, vec![0; 1]).unwrap();
+        streamed.hold(unit(1, 1)).unwrap();
     }
 
     /// The host is timed from its last request while it is owed nothing, and not at all

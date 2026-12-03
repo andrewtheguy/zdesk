@@ -74,7 +74,7 @@ use std::time::{Duration, Instant};
 
 use zdesk::rdp_client::proto::gfx::{self, BitmapCache, H264, Message};
 use zdesk::rdp_client::proto::wire::{Malformed, Reader};
-use zdesk::rdp_client::{Compositor, Connect, Event, Session};
+use zdesk::rdp_client::{Compositor, Connect, Event, Session, StreamedUnit};
 
 const TARGET_ENV: &str = "ZDESK_UAT_TARGET";
 const H264_ENV: &str = "ZDESK_UAT_H264";
@@ -447,19 +447,25 @@ impl Tally {
         }
     }
 
-    /// A frame of the whole desktop, handed on as each surface's luma view
-    /// ([`Event::Video`]). Returns the bytes of its units.
-    fn add_video(&mut self, units: &[(u16, Vec<u8>)]) -> usize {
-        let bytes: usize = units.iter().map(|(_, unit)| unit.len()).sum();
+    /// A frame of the whole desktop, handed on as each surface's units
+    /// ([`Event::Video`]), counted by view. Returns the bytes of its units.
+    fn add_video(&mut self, units: &[StreamedUnit]) -> usize {
+        let bytes: usize = units.iter().map(|unit| unit.unit.len()).sum();
         self.frames += 1;
         self.bytes += bytes as u64;
         self.video += bytes as u64;
-        *self.avc.views.entry("luma").or_default() += units.len() as u64;
+        for unit in units {
+            let view = match &unit.view {
+                Some(view) if view.chroma => "chroma",
+                _ => "luma",
+            };
+            *self.avc.views.entry(view).or_default() += 1;
+        }
         bytes
     }
 
-    /// A unit the session could not hand on ([`Event::UnitLost`]): a chroma view,
-    /// or a command whose H.264 does not read.
+    /// A unit the session could not hand on ([`Event::UnitLost`]): an AVC444
+    /// chroma view of the first layout, or a command whose H.264 does not read.
     fn lose(&mut self) {
         *self.avc.views.entry("lost").or_default() += 1;
     }

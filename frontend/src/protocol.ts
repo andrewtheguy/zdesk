@@ -474,7 +474,21 @@ export interface VideoMsg {
   keyframe: boolean;
   strip?: VideoStrip;
   plane?: VideoPlane;
+  avc?: AvcView;
   data: Uint8Array;
+}
+
+// One view of an RDP host's AVC444v2 picture: a full-chroma picture packed into two
+// 4:2:0 pictures of the one H.264 stream, decoded in order by the one decoder. The
+// luma view is a picture of its own at half chroma; the chroma view is the rest of
+// its chroma. `rects` are where the view's metablock says it shows, left, top,
+// right and bottom, right and bottom exclusive: where a luma view's fall the picture
+// is that view alone until a chroma view's cover them again, put back together
+// with the latest luma view there (MS-RDPEGFX 3.3.8.3.3). See `AvcView` in
+// src/protocol.rs.
+export interface AvcView {
+  chroma: boolean;
+  rects: [number, number, number, number][];
 }
 
 // One plane's access unit of a picture wlshare sends at 4:4:4 in three planes: Y,
@@ -659,9 +673,11 @@ export const CACHE_TILE = 64;
 // the unit is one strip of the picture or one of its planes, its number in two bits,
 // and whether it is the last of its frame. Any other bit means a gateway newer than
 // this client, and the record is dropped rather than guessed at — the same
-// strictness the batch's own flags byte gets — as is a unit that says it is both a
-// strip and a plane, a plane past V, and a part's number or frame bit on a unit that
-// is no part.
+// strictness the batch's own flags byte gets — as is a unit that says it is more
+// than one of a strip, a plane and an AVC444v2 view, a plane past V, a part's number
+// or frame bit on a unit that is no strip or plane, and a chroma bit on a unit that
+// is no AVC444v2 view. An AVC444v2 view's payload starts with its rectangles: a u16
+// count, then each as u16 left, top, right and bottom.
 const VIDEO_KEYFRAME = 0x01;
 const VIDEO_STRIP = 0x02;
 const VIDEO_PLANE = 0x20;
@@ -669,6 +685,8 @@ const VIDEO_PART_INDEX = 0x0c;
 const VIDEO_PART_SHIFT = 2;
 const VIDEO_PART_ENDS = 0x10;
 const VIDEO_PART_FLAGS = VIDEO_PART_INDEX | VIDEO_PART_ENDS;
+const VIDEO_CHROMA = 0x40;
+const VIDEO_AVC444 = 0x80;
 const PLANES = 3;
 
 // Parse a binary batch frame into its records. Layout (little-endian,
@@ -927,6 +945,51 @@ function decodeCache(
   };
 }
 
+// Whether a VIDEO record's flags are ones this client reads: see the flags above.
+function videoFlagsValid(flags: number): boolean {
+  const strip = (flags & VIDEO_STRIP) !== 0;
+  const plane = (flags & VIDEO_PLANE) !== 0;
+  const avc444 = (flags & VIDEO_AVC444) !== 0;
+  const known =
+    VIDEO_KEYFRAME |
+    VIDEO_STRIP |
+    VIDEO_PLANE |
+    VIDEO_PART_FLAGS |
+    VIDEO_CHROMA |
+    VIDEO_AVC444;
+  return (
+    (flags & ~known) === 0 &&
+    Number(strip) + Number(plane) + Number(avc444) <= 1 &&
+    !(plane && (flags & VIDEO_PART_INDEX) >> VIDEO_PART_SHIFT >= PLANES) &&
+    (strip || plane || (flags & VIDEO_PART_FLAGS) === 0) &&
+    (avc444 || (flags & VIDEO_CHROMA) === 0)
+  );
+}
+
+// An AVC444v2 view's rectangles, at the start of its record's payload from
+// `start` to `end`, and where its unit starts: null where they overrun it.
+function readAvcView(
+  view: DataView,
+  start: number,
+  end: number,
+  chroma: boolean,
+): [AvcView, number] | null {
+  if (start + 2 > end) {
+    return null;
+  }
+  const count = view.getUint16(start, true);
+  let at = start + 2;
+  if (at + 8 * count > end) {
+    return null;
+  }
+  const rects: AvcView["rects"] = [];
+  for (let i = 0; i < count; i++, at += 8) {
+    const side = (k: number) => view.getUint16(at + 2 * k, true);
+    rects.push([side(0), side(1), side(2), side(3)]);
+  }
+  return [{ chroma, rects }, at];
+}
+
 function decodeVideo(
   view: DataView,
   buf: ArrayBuffer,
@@ -941,24 +1004,27 @@ function decodeVideo(
   const flags = view.getUint8(at + 1);
   const strip = (flags & VIDEO_STRIP) !== 0;
   const plane = (flags & VIDEO_PLANE) !== 0;
+  const avc444 = (flags & VIDEO_AVC444) !== 0;
   const part = {
     index: (flags & VIDEO_PART_INDEX) >> VIDEO_PART_SHIFT,
     ends: (flags & VIDEO_PART_ENDS) !== 0,
   };
-  if (
-    (flags &
-      ~(VIDEO_KEYFRAME | VIDEO_STRIP | VIDEO_PLANE | VIDEO_PART_FLAGS)) !==
-      0 ||
-    (strip && plane) ||
-    (plane && part.index >= PLANES) ||
-    (!strip && !plane && (flags & VIDEO_PART_FLAGS) !== 0)
-  ) {
+  if (!videoFlagsValid(flags)) {
     return null;
   }
   const len = view.getUint32(at + 6, true);
-  const start = at + VIDEO_HEADER_LEN;
-  if (start + len > buf.byteLength) {
+  let start = at + VIDEO_HEADER_LEN;
+  const end = start + len;
+  if (end > buf.byteLength) {
     return null;
+  }
+  let avc: AvcView | undefined;
+  if (avc444) {
+    const read = readAvcView(view, start, end, (flags & VIDEO_CHROMA) !== 0);
+    if (!read) {
+      return null;
+    }
+    [avc, start] = read;
   }
   return {
     record: {
@@ -968,9 +1034,10 @@ function decodeVideo(
       keyframe: (flags & VIDEO_KEYFRAME) !== 0,
       ...(strip && { strip: part }),
       ...(plane && { plane: part }),
-      data: new Uint8Array(buf, start, len),
+      ...(avc && { avc }),
+      data: new Uint8Array(buf, start, end - start),
     },
-    next: start + len,
+    next: end,
   };
 }
 

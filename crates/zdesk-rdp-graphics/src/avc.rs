@@ -159,9 +159,18 @@ impl<'a> Stream<'a> {
         }
     }
 
-    /// The luma view's access unit, Annex B, if the command carries one.
-    pub(crate) fn luma_bitstream(&self) -> Option<&'a [u8]> {
-        self.luma.as_ref().map(|luma| luma.bitstream)
+    /// Whether its views pack a YUV444 picture the AVC444v2 way.
+    pub(crate) fn is_v2(&self) -> bool {
+        self.layout == Some(Layout::V2)
+    }
+
+    /// Its views in the order they go through the decoder, each with whether it
+    /// is the chroma view.
+    pub(crate) fn each_view(&self) -> impl Iterator<Item = (bool, &Avc420<'a>)> {
+        self.luma
+            .iter()
+            .map(|luma| (false, luma))
+            .chain(self.chroma.iter().map(|chroma| (true, chroma)))
     }
 
     /// Whether it carries a chroma view.

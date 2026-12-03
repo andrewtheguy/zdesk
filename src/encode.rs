@@ -425,6 +425,25 @@ impl PaintAhead {
     }
 }
 
+/// One unit of a passed frame, and what the page is told of its place in the
+/// picture: a plane's, or an RDP host's AVC444v2 view's ([`VideoUnit`]).
+struct Part {
+    data: Vec<u8>,
+    plane: Option<crate::protocol::Plane>,
+    avc: Option<crate::protocol::AvcView>,
+}
+
+impl Part {
+    /// A unit that is the whole picture.
+    fn whole(data: Vec<u8>) -> Self {
+        Self {
+            data,
+            plane: None,
+            avc: None,
+        }
+    }
+}
+
 /// What became of a unit of an RDP host's H.264 ([`VideoSink::pass_rdp`]).
 #[derive(Debug)]
 pub enum RdpPassed {
@@ -922,7 +941,7 @@ impl VideoSink {
     /// that falls behind gives up is frames.
     pub async fn pass(&self, w: u16, h: u16, frame: Vec<u8>) -> anyhow::Result<()> {
         let passed = self.shared.whole.lock().unwrap().pass(w, h, &frame)?;
-        self.forward(w, h, frame, passed, None, Painted::default())
+        self.forward(w, h, Part::whole(frame), passed, None, Painted::default())
             .await
             .map(drop)
     }
@@ -943,7 +962,11 @@ impl VideoSink {
             .pass(w, h, &frame)?;
         let units = units
             .into_iter()
-            .map(|(data, plane)| (data, Some(plane)))
+            .map(|(data, plane)| Part {
+                data,
+                plane: Some(plane),
+                avc: None,
+            })
             .collect();
         self.forward_frame(w, h, units, passed, None, Painted::default())
             .await
@@ -973,15 +996,16 @@ impl VideoSink {
         passed: video::Passed,
     ) -> anyhow::Result<bool> {
         video::check_picture((w, h))?;
-        self.forward(w, h, frame, passed, None, Painted::default())
+        self.forward(w, h, Part::whole(frame), passed, None, Painted::default())
             .await
     }
 
-    /// Queue one access unit of an RDP host's H.264, the luma view of a surface
-    /// `w`×`h` drawn whole in it ([`crate::rdp_client::Event::Video`]), as the next
-    /// unit, untouched, checked as wlshare's whole desktop is ([`crate::h264::Whole`]).
-    /// `painted` is what the browser painting it is owed: the acknowledgement of
-    /// the host's frame it ends, which paces the host.
+    /// Queue one access unit of an RDP host's H.264, of a surface `w`×`h` drawn
+    /// whole in it ([`crate::rdp_client::Event::Video`]), as the next unit,
+    /// untouched, checked as wlshare's whole desktop is ([`crate::h264::Whole`]):
+    /// AVC420's, or with `avc`, one view of an AVC444v2 picture, which the page
+    /// puts back together. `painted` is what the browser painting it is owed: the
+    /// acknowledgement of the host's frame it ends, which paces the host.
     ///
     /// As [`Self::pass`] in what the queue does, and unlike it in what a unit that
     /// cannot be passed costs: not the session. A browser that must start over,
@@ -989,17 +1013,22 @@ impl VideoSink {
     /// keyframe asked of the host brings ([`crate::rdp_client::Input::keyframe`]),
     /// and a unit the check refuses starts it waiting. Each unit not passed is
     /// owed its acknowledgement at once, as `painted` is dropped. A keyframe the
-    /// check refuses is the error: another would be refused as it was.
+    /// check refuses is the error: another would be refused as it was. A stream
+    /// starts again only at a luma view's IDR, not a chroma view's, which the page
+    /// would have no picture to put back together with.
     pub async fn pass_rdp(
         &self,
         w: u16,
         h: u16,
         unit: Vec<u8>,
+        avc: Option<crate::protocol::AvcView>,
         painted: Painted,
     ) -> anyhow::Result<RdpPassed> {
+        let chroma = avc.as_ref().is_some_and(|avc| avc.chroma);
         // Read for its IDR only where that decides something: a stream waiting for
         // one, and a unit the check refuses. The check reads every other.
-        if self.shared.pass_restart.load(Ordering::Relaxed) && !crate::h264::idr(&unit) {
+        if self.shared.pass_restart.load(Ordering::Relaxed) && (chroma || !crate::h264::idr(&unit))
+        {
             debug!(
                 "{}: dropping a passed frame until the keyframe a restart needs",
                 self.engine
@@ -1017,7 +1046,18 @@ impl VideoSink {
         };
         Ok(
             if self
-                .forward(w, h, unit, passed, Some(VideoColour::RDP), painted)
+                .forward(
+                    w,
+                    h,
+                    Part {
+                        data: unit,
+                        plane: None,
+                        avc,
+                    },
+                    passed,
+                    Some(VideoColour::RDP),
+                    painted,
+                )
                 .await?
             {
                 RdpPassed::Queued
@@ -1033,12 +1073,12 @@ impl VideoSink {
         &self,
         w: u16,
         h: u16,
-        frame: Vec<u8>,
+        unit: Part,
         passed: video::Passed,
         colour: Option<VideoColour>,
         painted: Painted,
     ) -> anyhow::Result<bool> {
-        self.forward_frame(w, h, vec![(frame, None)], passed, colour, painted)
+        self.forward_frame(w, h, vec![unit], passed, colour, painted)
             .await
     }
 
@@ -1049,7 +1089,7 @@ impl VideoSink {
         &self,
         w: u16,
         h: u16,
-        units: Vec<(Vec<u8>, Option<crate::protocol::Plane>)>,
+        units: Vec<Part>,
         passed: video::Passed,
         colour: Option<VideoColour>,
         painted: Painted,
@@ -1080,7 +1120,7 @@ impl VideoSink {
                 format.0
             })
         };
-        let bytes = units.iter().map(|(data, _)| data.len()).sum();
+        let bytes = units.iter().map(|unit| unit.data.len()).sum();
         let mut held = Some(self.hold(bytes).await);
         // Before the push: the batch that carries the frame is written after it,
         // which is what tells [`Self::fence_hold`] the batches ahead from its own.
@@ -1108,7 +1148,7 @@ impl VideoSink {
         // its last unit, which the page has once it has the whole frame.
         let mut painted = Some(painted);
         let last = units.len() - 1;
-        for (at, (data, plane)) in units.into_iter().enumerate() {
+        for (at, Part { data, plane, avc }) in units.into_iter().enumerate() {
             let (held, painted) = if at == last {
                 (
                     held.take().unwrap_or_default(),
@@ -1122,6 +1162,7 @@ impl VideoSink {
                 h,
                 strip: passed.strip,
                 plane,
+                avc,
                 keyframe: passed.keyframe,
                 data,
                 held,

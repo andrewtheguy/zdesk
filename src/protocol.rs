@@ -522,6 +522,12 @@ pub mod batch {
     pub const VIDEO_PART_SHIFT: u8 = 2;
     /// The strip or the plane is the last of its frame.
     pub const VIDEO_PART_ENDS: u8 = 0x10;
+    /// The unit is a chroma view of an RDP host's AVC444v2 picture
+    /// ([`super::AvcView`]), and is never set without [`VIDEO_AVC444`].
+    pub const VIDEO_CHROMA: u8 = 0x40;
+    /// The unit is one view of an RDP host's AVC444v2 picture ([`super::AvcView`]),
+    /// and its payload starts with the view's rectangles.
+    pub const VIDEO_AVC444: u8 = 0x80;
 }
 
 /// The layout of a server -> client **audio** frame: one outbound audio chunk.
@@ -843,6 +849,32 @@ impl Plane {
     pub const COUNT: u8 = 3;
 }
 
+/// Which view of an RDP host's AVC444v2 picture a unit is, of a stream whose
+/// views come as units of it, in the decoder's order: a full-chroma picture packed
+/// into two 4:2:0 pictures of the one H.264 stream (MS-RDPEGFX 2.2.4.5), the
+/// luma view, a picture of its own at half chroma, and the chroma view, the rest
+/// of its chroma.
+///
+/// `rects` are where its metablock says it shows, in the picture, exclusive right
+/// and bottom: where a luma view's fall, the picture is that view alone until a
+/// chroma view's cover them again, which put the picture back together with the
+/// latest luma view there (MS-RDPEGFX 3.3.8.3.3). On the wire, the unit's flags
+/// say [`batch::VIDEO_AVC444`], and [`batch::VIDEO_CHROMA`] for a chroma view,
+/// and its payload starts with the rectangles: a `u16` count, then each as `left`,
+/// `top`, `right`, `bottom`, every `u16` little-endian.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvcView {
+    pub chroma: bool,
+    pub rects: Vec<[u16; 4]>,
+}
+
+impl AvcView {
+    /// The bytes its rectangles take ahead of the unit's.
+    fn prefix_len(&self) -> usize {
+        2 + 8 * self.rects.len()
+    }
+}
+
 /// The colour a stream's pictures are in, where the gateway knows it better than
 /// the stream says ([`ServerMsg::VideoFormat`]), in WebCodecs' `VideoColorSpaceInit`
 /// terms: a page tells its decoder, and puts a picture the decoder labels otherwise
@@ -889,7 +921,8 @@ impl VideoColour {
 ///   losing any link decodes wrongly until the next keyframe.
 /// - `strip` is on the wire, in the record's flags, for a unit that is one strip of the `w`×`h`
 ///   picture: see [`Strip`]. So is `plane`, for one plane's access unit of a picture sent in
-///   planes: see [`Plane`]. A unit is never both.
+///   planes: see [`Plane`], and `avc`, for one view of an RDP host's AVC444v2 picture: see
+///   [`AvcView`]. A unit is at most one of them.
 #[derive(Debug, Clone)]
 pub struct VideoUnit {
     pub w: u16,
@@ -899,6 +932,8 @@ pub struct VideoUnit {
     pub strip: Option<Strip>,
     /// Where the unit is one plane of the `w`×`h` picture, which plane.
     pub plane: Option<Plane>,
+    /// Where the unit is one view of an RDP host's AVC444v2 picture, which view.
+    pub avc: Option<AvcView>,
     /// Whether a decoder that has seen nothing before this can start here.
     ///
     /// On the wire, as [`batch::VIDEO_KEYFRAME`] in the record's flags byte, parsed from the
@@ -917,13 +952,28 @@ pub struct VideoUnit {
 impl VideoUnit {
     /// What this unit will cost inside a batch, payload included.
     pub fn record_len(&self) -> usize {
-        batch::VIDEO_HEADER_LEN + self.data.len()
+        batch::VIDEO_HEADER_LEN + self.payload_len()
+    }
+
+    /// Its payload's bytes: the unit's, behind an AVC444v2 view's rectangles.
+    fn payload_len(&self) -> usize {
+        self.avc.as_ref().map_or(0, AvcView::prefix_len) + self.data.len()
     }
 
     /// Append this unit as a `VIDEO` record.
     pub fn write_record(&self, out: &mut Vec<u8>) {
         out.push(batch::OP_VIDEO);
-        debug_assert!(self.strip.is_none() || self.plane.is_none());
+        debug_assert!(
+            [
+                self.strip.is_some(),
+                self.plane.is_some(),
+                self.avc.is_some()
+            ]
+            .iter()
+            .filter(|&&part| part)
+            .count()
+                <= 1
+        );
         let part = |kind: u8, index: u8, ends: bool| {
             kind | ((index << batch::VIDEO_PART_SHIFT) & batch::VIDEO_PART_INDEX)
                 | if ends { batch::VIDEO_PART_ENDS } else { 0 }
@@ -940,13 +990,24 @@ impl VideoUnit {
             } else {
                 0
             } | strip
-                | plane,
+                | plane
+                | self.avc.as_ref().map_or(0, |avc| {
+                    batch::VIDEO_AVC444 | if avc.chroma { batch::VIDEO_CHROMA } else { 0 }
+                }),
         );
         out.extend_from_slice(&self.w.to_le_bytes());
         out.extend_from_slice(&self.h.to_le_bytes());
         // A keyframe of a 4K desktop runs to hundreds of kilobytes, and a length field
         // that cannot describe the payload is not a saving.
-        out.extend_from_slice(&(self.data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(self.payload_len() as u32).to_le_bytes());
+        if let Some(avc) = &self.avc {
+            out.extend_from_slice(&(avc.rects.len() as u16).to_le_bytes());
+            for rect in &avc.rects {
+                for side in rect {
+                    out.extend_from_slice(&side.to_le_bytes());
+                }
+            }
+        }
         out.extend_from_slice(&self.data);
     }
 }
@@ -3120,12 +3181,74 @@ mod tests {
             h: 1,
             strip: None,
             plane: None,
+            avc: None,
             keyframe: true,
             data: vec![1],
             held: Held::default(),
             painted: Painted::default(),
         };
         assert!((ServerMsg::Video(unit)).text_frame().is_none());
+    }
+
+    // An AVC444v2 view's record: its flags, and its rectangles ahead of the unit,
+    // counted in the record's length.
+    #[test]
+    fn an_avc444_view_record_carries_its_rectangles_ahead_of_the_unit() {
+        let unit = VideoUnit {
+            w: 0x0102,
+            h: 0x0304,
+            strip: None,
+            plane: None,
+            avc: Some(AvcView {
+                chroma: true,
+                rects: vec![[1, 2, 0x0300, 0x0400]],
+            }),
+            keyframe: false,
+            data: vec![0xAA],
+            held: Held::default(),
+            painted: Painted::default(),
+        };
+        let mut out = Vec::new();
+        unit.write_record(&mut out);
+        assert_eq!(out.len(), unit.record_len());
+        assert_eq!(
+            out,
+            [
+                batch::OP_VIDEO,
+                0xC0,
+                0x02,
+                0x01,
+                0x04,
+                0x03,
+                11,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1,
+                0,
+                2,
+                0,
+                0x00,
+                0x03,
+                0x00,
+                0x04,
+                0xAA,
+            ]
+        );
+        let luma = VideoUnit {
+            avc: Some(AvcView {
+                chroma: false,
+                rects: Vec::new(),
+            }),
+            data: Vec::new(),
+            ..unit
+        };
+        let mut out = Vec::new();
+        luma.write_record(&mut out);
+        assert_eq!(out[1], batch::VIDEO_AVC444);
+        assert_eq!(&out[6..], [2, 0, 0, 0, 0, 0]);
     }
 
     // The record layout `protocol.ts` (decodeBatchFrame) parses.
@@ -3136,6 +3259,7 @@ mod tests {
             h: 0x0304,
             strip: None,
             plane: None,
+            avc: None,
             keyframe: true,
             data: vec![0xAA, 0xBB],
             held: Held::default(),

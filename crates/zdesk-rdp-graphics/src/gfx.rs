@@ -115,12 +115,19 @@ pub enum Update {
     /// confirmation, where that EndFrame is, among the [`Self::Drawn`] around it.
     Opened(Fidelity),
     /// One access unit of a surface's H.264, for a pipeline whose picture is its
-    /// H.264 alone ([`Graphics::streaming`]): the luma view's, Annex B, as the
-    /// host coded it, the whole picture of the surface.
-    Unit { surface: u16, unit: Vec<u8> },
-    /// A surface's H.264 lost a unit there, one whose command did not read: the
-    /// units after it are coded against a picture nobody has, until the next
-    /// IDR. Only from [`Graphics::streaming`].
+    /// H.264 alone ([`Graphics::streaming`]): Annex B, as the host coded it, the
+    /// whole picture of the surface, in the order the decoder takes them. `view`
+    /// says which of an AVC444v2 command's views it is, and `None` that it is
+    /// AVC420's, or an AVC444 luma view.
+    Unit {
+        surface: u16,
+        unit: Vec<u8>,
+        view: Option<View>,
+    },
+    /// A surface's H.264 lost a unit there, one whose command did not read or an
+    /// AVC444 chroma view of the first layout: the units after it are coded
+    /// against a picture nobody has, until the next IDR. Only from
+    /// [`Graphics::streaming`].
     Lost { surface: u16 },
     /// A surface was mapped to the output, at `rect` there. Only from
     /// [`Graphics::streaming`].
@@ -131,6 +138,20 @@ pub enum Update {
     /// The host ended frame `frame`, owed an acknowledgement once whoever shows
     /// it has. Only from [`Graphics::streaming`].
     Ended { frame: u32 },
+}
+
+/// Which view of an AVC444v2 command a streamed unit is ([`Update::Unit`]), and the
+/// rectangles of the surface its metablock shows. The views are one picture at
+/// full chroma, packed into two YUV420 pictures of the one stream: where a luma
+/// view's rectangles fall the picture is that view alone, at half chroma, until a
+/// chroma view's cover it again, which put back together with the latest luma
+/// view ([MS-RDPEGFX] 3.3.8.3.3).
+///
+/// [MS-RDPEGFX]: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpegfx/da5c75f9-cd99-450c-98c4-014a496942b0
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub chroma: bool,
+    pub rects: Vec<Rect16>,
 }
 
 /// What becomes of the commands a channel carries.
@@ -571,9 +592,10 @@ impl Graphics {
     /// on one by one ([`Update::Unit`]), with where the surfaces are mapped and
     /// where each frame ends, and nothing else. Every message is unwrapped here,
     /// so whoever shows the units needs no pipeline of its own. What a host draws
-    /// with anything else is not shown, and said once a kind; a YUV444 command's
-    /// chroma view is dropped, so its picture is shown at half chroma, as AVC420
-    /// is.
+    /// with anything else is not shown, and said once a kind. An AVC444v2
+    /// command's chroma view goes on beside its luma view, each marked with its
+    /// rectangles ([`View`]), for whoever shows them to put back together at full
+    /// chroma; an AVC444 command's of the first layout loses the stream.
     pub fn streaming() -> Self {
         let mut streaming = Self::new();
         streaming.mode = Mode::Stream;
@@ -1116,17 +1138,28 @@ impl Graphics {
                         // A chroma view is a picture of the same stream as the
                         // luma views (MS-RDPEGFX 2.2.4.5), coded against them and
                         // they against it, so the luma views alone are a stream
-                        // with pictures missing: it is lost here, and starts
-                        // again at a keyframe that carries none.
-                        Ok(stream) if stream.has_chroma() => {
+                        // with pictures missing. AVC444v2's go on with them, for
+                        // the page to put back together; the first layout's,
+                        // which no host has been seen to send, are not, and the
+                        // stream is lost, to start again at a keyframe.
+                        Ok(stream) if stream.has_chroma() && !stream.is_v2() => {
                             self.not_shown(codec);
                             updates.push(Update::Lost { surface });
                         }
                         Ok(stream) => {
-                            if let Some(unit) = stream.luma_bitstream() {
+                            let v2 = stream.is_v2();
+                            for (chroma, view) in stream.each_view() {
                                 updates.push(Update::Unit {
                                     surface,
-                                    unit: unit.to_vec(),
+                                    unit: view.bitstream.to_vec(),
+                                    view: v2.then(|| View {
+                                        chroma,
+                                        rects: view
+                                            .regions
+                                            .iter()
+                                            .map(|region| region.rect)
+                                            .collect(),
+                                    }),
                                 });
                             }
                         }
@@ -1176,14 +1209,14 @@ impl Graphics {
         }
     }
 
-    /// A streamed pipeline drew with `codec`, or a YUV444 command's chroma view,
-    /// which loses its stream: said once a codec.
+    /// A streamed pipeline drew with `codec`, or an AVC444 command of the first
+    /// layout carried a chroma view, which loses its stream: said once a codec.
     fn not_shown(&mut self, codec: u16) {
         if self.unshown.insert(codec) {
             if avc::carries(codec) {
                 warn!(
-                    "rdp: the host's {} carries chroma views, which full screen cannot pass: \
-                     each loses its stream until a keyframe",
+                    "rdp: the host's {} carries chroma views in the first AVC444 layout, which \
+                     full screen does not pass: each loses its stream until a keyframe",
                     gfx::codec_name(codec)
                 );
             } else {
@@ -3010,19 +3043,21 @@ mod tests {
         assert_eq!(Graphics::new().fresh().mode, Mode::Compose);
     }
 
-    /// A streamed pipeline hands on each surface's luma views, Annex B as the
-    /// host coded them, with where the surface is and where each frame ends; a
-    /// chroma view is dropped, and nothing else draws or is composed.
+    /// A streamed pipeline hands on each surface's H.264, Annex B as the host
+    /// coded it, with where the surface is and where each frame ends: an AVC444v2
+    /// command's views in the decoder's order, each marked with its rectangles,
+    /// and an AVC444 chroma view of the first layout lost. Nothing else draws or is
+    /// composed.
     #[test]
-    fn a_streamed_pipeline_hands_on_its_luma_views_and_frames() {
-        use crate::proto::avc::tests::wrap444;
-        use crate::proto::gfx::{CODEC_AVC420, CODEC_AVC444_V2};
+    fn a_streamed_pipeline_hands_on_its_views_and_frames() {
+        use crate::proto::avc::tests::{metablock, wrap444};
+        use crate::proto::gfx::{CODEC_AVC420, CODEC_AVC444, CODEC_AVC444_V2};
 
         let framebuffer = Framebuffer::new();
         let mut graphics = Graphics::streaming();
         let luma = masked((0, 0, 8, 8));
         let chroma = [
-            crate::proto::avc::tests::metablock(&[((0, 0, 8, 8), 20, 100)]),
+            metablock(&[((0, 0, 16, 8), 20, 100), ((16, 16, 32, 32), 20, 100)]),
             vec![0, 0, 1, 0x41],
         ]
         .concat();
@@ -3042,8 +3077,6 @@ mod tests {
                 start(2),
                 wire(1, CODEC_AVC420, whole, &luma),
                 end(2),
-                // A chroma view is a picture of the stream that cannot be passed,
-                // with its luma view or alone: the stream is lost.
                 start(3),
                 wire(
                     1,
@@ -3053,9 +3086,40 @@ mod tests {
                 ),
                 wire(1, CODEC_AVC444_V2, whole, &wrap444(None, Some(&chroma))),
                 end(3),
+                // The first layout's chroma view is not passed: the stream is lost.
+                start(4),
+                wire(1, CODEC_AVC444, whole, &wrap444(None, Some(&chroma))),
+                end(4),
             ],
         );
-        let unit = vec![0, 0, 1, 0x65];
+        let key = vec![0, 0, 1, 0x65];
+        let other = vec![0, 0, 1, 0x41];
+        let luma_view = Some(View {
+            chroma: false,
+            rects: vec![Rect16 {
+                left: 0,
+                top: 0,
+                right: 8,
+                bottom: 8,
+            }],
+        });
+        let chroma_view = Some(View {
+            chroma: true,
+            rects: vec![
+                Rect16 {
+                    left: 0,
+                    top: 0,
+                    right: 16,
+                    bottom: 8,
+                },
+                Rect16 {
+                    left: 16,
+                    top: 16,
+                    right: 32,
+                    bottom: 32,
+                },
+            ],
+        });
         let units: Vec<&Update> = updates
             .iter()
             .filter(|u| {
@@ -3082,14 +3146,34 @@ mod tests {
                 },
                 &Update::Unit {
                     surface: 1,
-                    unit: unit.clone()
+                    unit: key.clone(),
+                    view: luma_view.clone(),
                 },
                 &Update::Ended { frame: 1 },
-                &Update::Unit { surface: 1, unit },
+                &Update::Unit {
+                    surface: 1,
+                    unit: key.clone(),
+                    view: None,
+                },
                 &Update::Ended { frame: 2 },
-                &Update::Lost { surface: 1 },
-                &Update::Lost { surface: 1 },
+                &Update::Unit {
+                    surface: 1,
+                    unit: key,
+                    view: luma_view,
+                },
+                &Update::Unit {
+                    surface: 1,
+                    unit: other.clone(),
+                    view: chroma_view.clone(),
+                },
+                &Update::Unit {
+                    surface: 1,
+                    unit: other,
+                    view: chroma_view,
+                },
                 &Update::Ended { frame: 3 },
+                &Update::Lost { surface: 1 },
+                &Update::Ended { frame: 4 },
             ]
         );
         assert!(matches!(updates[0], Update::Confirmed { .. }));
