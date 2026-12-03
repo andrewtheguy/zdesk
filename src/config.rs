@@ -222,8 +222,10 @@ pub enum WlshareCodec {
     #[default]
     H264,
     /// The picture at 4:4:4 ([`Passthrough::Wlshare444`]), listed with `WLS4`
-    /// beside the video, which names no codec: wlshare codes it as H.264 in
-    /// three planes.
+    /// beside the video, which names no codec: wlshare codes it as HEVC at
+    /// 4:4:4 where the browser decodes that ([`RenderPlan::wlshare_hevc`]) and
+    /// its encoding agent codes it, and as H.264 in three planes otherwise, each
+    /// frame saying which.
     Yuv444,
 }
 
@@ -287,6 +289,14 @@ pub struct RenderPlan {
     /// Of no weight but with [`Self::wlshare`], and H.264 wherever
     /// [`Self::wlshare_tiles`] is set.
     pub wlshare_codec: WlshareCodec,
+    /// The picture at 4:4:4 is asked for as HEVC too (`WLH4`), which wlshare
+    /// codes it as where its encoding agent, on a Mac, codes HEVC, and as H.264
+    /// in three planes otherwise: the browser decodes HEVC at 4:4:4, in its own
+    /// decoder or the page's WebAssembly one this gateway serves
+    /// ([`Decoders::apple_media`]). Set only with [`Self::wlshare_codec`] at
+    /// [`WlshareCodec::Yuv444`], never for the tiles, whose moving regions are
+    /// H.264.
+    pub wlshare_hevc: bool,
     /// The Mac's picture passes as it came, its HEVC:
     /// [`Passthrough::AppleMedia`], chosen at the picker. None of the fields
     /// above reach such a picture.
@@ -408,10 +418,13 @@ pub enum Passthrough {
     /// by the host's hardware H.264 encoder where it has one and libx264
     /// otherwise, or on wlshare's encoding agent where the host delegates to
     /// one, walked and refined as that video is. A frame with no colour change
-    /// in it is `Y`'s alone. Offered by a `wlshare` target beside its video and
-    /// its tiles, and chosen at the picker. Passed to any browser: the page
+    /// in it is `Y`'s alone. Or, for a browser that decodes HEVC at 4:4:4
+    /// ([`RenderPlan::wlshare_hevc`]), as HEVC, where that agent is on a Mac,
+    /// whose hardware codes it. Offered by a `wlshare` target beside its video
+    /// and its tiles, and chosen at the picker. Passed to any browser: the page
     /// decodes each plane with a `VideoDecoder` of its own and puts the three
-    /// together in WebGL, and the picker greys it where it cannot.
+    /// together in WebGL, and the picker greys it where it cannot; HEVC it
+    /// decodes as it does a Mac's.
     #[serde(rename = "wlshare-444")]
     Wlshare444,
     /// wlshare's tiles with motion: the desktop as lossless WebP where it is still and an
@@ -1292,6 +1305,7 @@ impl TargetConfig {
         let video = passthrough.and_then(WlshareCodec::of);
         let wlshare = wlshare_tiles.is_some() || video.is_some();
         let wlshare_codec = video.unwrap_or_default();
+        let wlshare_hevc = wlshare_codec == WlshareCodec::Yuv444 && decoders.apple_media;
         let apple_media = passthrough == Some(Passthrough::AppleMedia);
         let apple_h264 = passthrough == Some(Passthrough::AppleH264);
         let hevc_instead = apple_h264 && decoders.takes(Passthrough::AppleMedia);
@@ -1314,6 +1328,7 @@ impl TargetConfig {
             wlshare,
             wlshare_tiles,
             wlshare_codec,
+            wlshare_hevc,
             apple_media,
             apple_h264,
             hevc_instead,
@@ -4114,6 +4129,7 @@ mod tests {
                 wlshare: false,
                 wlshare_tiles: None,
                 wlshare_codec: WlshareCodec::H264,
+                wlshare_hevc: false,
             }
         );
     }
@@ -5951,6 +5967,7 @@ vnc_password_ref = \"x\"",
                     wlshare: true,
                     wlshare_tiles: Some(kind),
                     wlshare_codec: WlshareCodec::H264,
+                    wlshare_hevc: false,
                 },
                 "{passthrough:?}"
             );

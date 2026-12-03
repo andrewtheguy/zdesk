@@ -3171,8 +3171,12 @@ struct Listing {
     /// its video ([`with_wlshare_video`]), or its tiles for a plan that asks for them
     /// ([`with_wlshare_tiles`]).
     wlshare: Vec<i32>,
-    /// The codec the video is asked for in, which is how its frames are read.
+    /// The picture the video is asked for, at 4:2:0 or 4:4:4, which the codec
+    /// each of its frames names must be one of.
     codec: crate::config::WlshareCodec,
+    /// Whether the picture at 4:4:4 is asked for as HEVC too, where wlshare codes
+    /// it so ([`crate::config::RenderPlan::wlshare_hevc`]).
+    hevc: bool,
 }
 
 impl Listing {
@@ -3180,12 +3184,24 @@ impl Listing {
     fn new(plain: Vec<i32>, plan: RenderPlan) -> Self {
         let wlshare = match plan.wlshare_tiles {
             Some(tiles) => with_wlshare_tiles(&plain, tiles),
-            None => with_wlshare_video(&plain, plan.wlshare_codec),
+            None => with_wlshare_video(&plain, plan.wlshare_codec, plan.wlshare_hevc),
         };
         Self {
             plain,
             wlshare,
             codec: plan.wlshare_codec,
+            hevc: plan.wlshare_hevc,
+        }
+    }
+
+    /// The video's picture as wlshare is asked for it.
+    #[cfg(feature = "wlshare")]
+    fn video(&self) -> wlshare_proto::video::Picture {
+        use crate::config::WlshareCodec;
+        use wlshare_proto::video::Picture;
+        match self.codec {
+            WlshareCodec::H264 => Picture::Yuv420,
+            WlshareCodec::Yuv444 => Picture::Yuv444 { hevc: self.hevc },
         }
     }
 
@@ -3237,15 +3253,20 @@ fn with_wlshare_tiles(encodings: &[i32], tiles: crate::config::WlshareTiles) -> 
 
 /// `encodings` with wlshare's video encoding ahead of them, where a list read as a
 /// preference puts what it would rather have — wlshare takes it wherever it is —
-/// and beside it `WLS4` where the picture is to be at 4:4:4, and nothing where it
-/// is to be H.264 at 4:2:0: how each is coded is wlshare's.
+/// and beside it `WLS4` where the picture is to be at 4:4:4, with `WLH4` too where
+/// the browser decodes HEVC at 4:4:4 (`hevc`), and nothing where it is to be H.264
+/// at 4:2:0: how each is coded is wlshare's, which each frame names.
 #[cfg(feature = "wlshare")]
-fn with_wlshare_video(encodings: &[i32], codec: crate::config::WlshareCodec) -> Vec<i32> {
+fn with_wlshare_video(
+    encodings: &[i32],
+    codec: crate::config::WlshareCodec,
+    hevc: bool,
+) -> Vec<i32> {
     use crate::config::WlshareCodec;
-    use wlshare_proto::video::Codec;
+    use wlshare_proto::video::Picture;
     let mut listed = match codec {
-        WlshareCodec::H264 => Codec::H264,
-        WlshareCodec::Yuv444 => Codec::H264Planes,
+        WlshareCodec::H264 => Picture::Yuv420,
+        WlshareCodec::Yuv444 => Picture::Yuv444 { hevc },
     }
     .encodings();
     listed.extend_from_slice(encodings);
@@ -6714,7 +6735,7 @@ async fn read_rect<R: AsyncRead + Unpin>(
         {
             let mut header = [0u8; wlshare_proto::video::FRAME_HEADER_LEN];
             reader.read_exact(&mut header).await?;
-            let len = wlshare_proto::video::parse_frame_header(&header)
+            let (codec, len) = wlshare_proto::video::parse_frame_header(&header)
                 .context("the server's video rectangle")?;
             let mut frame = vec![0u8; len];
             reader.read_exact(&mut frame).await?;
@@ -6729,12 +6750,22 @@ async fn read_rect<R: AsyncRead + Unpin>(
                 debug!("vnc: dropping a {w}x{h} video frame past the video ceiling");
                 return Ok(RectEffect::NOTHING);
             }
-            // The codec is the one the list asked for, which nothing in the
-            // rectangle says again: at 4:4:4, three planes.
-            use crate::config::WlshareCodec;
-            match shared.passthrough.as_ref().map(|l| l.codec) {
-                Some(WlshareCodec::Yuv444) => sink.pass_planes(w, h, frame).await?,
-                Some(WlshareCodec::H264) | None => sink.pass(w, h, frame).await?,
+            // The frame names its codec, which must be one the picture asked for
+            // takes: at 4:4:4, three planes of H.264, or HEVC where the list
+            // said the browser decodes it.
+            use wlshare_proto::video::Codec;
+            let picture = shared
+                .passthrough
+                .as_ref()
+                .map_or(wlshare_proto::video::Picture::Yuv420, |l| l.video());
+            anyhow::ensure!(
+                picture.takes(codec),
+                "server sent a video frame in {codec:?}, which the {picture:?} asked for does not take"
+            );
+            match codec {
+                Codec::H264 => sink.pass(w, h, frame).await?,
+                Codec::H264Planes => sink.pass_planes(w, h, frame).await?,
+                Codec::Hevc => sink.pass_hevc(w, h, frame).await?,
             }
             return Ok(Rect::from_size(x, y, w, h).map_or(RectEffect::NOTHING, RectEffect::pixels));
         }
@@ -10332,21 +10363,39 @@ mod tests {
     }
 
     /// wlshare's video is asked for by its encoding alone, at the head of the list,
-    /// and at 4:4:4 with `WLS4` beside it: how each is coded is wlshare's.
+    /// at 4:4:4 with `WLS4` beside it, and with `WLH4` too where the browser
+    /// decodes HEVC at 4:4:4: how each is coded is wlshare's. At 4:2:0 no HEVC
+    /// is asked for, whatever the browser decodes.
     #[cfg(feature = "wlshare")]
     #[test]
     fn the_video_asked_of_wlshare_is_its_encoding_and_its_codec() {
         use crate::config::WlshareCodec;
         let rest = [ENCODING_ZRLE, ENCODING_DENSITY];
         assert_eq!(ENCODING_VIDEO, i32::from_be_bytes(*b"WLSV"));
-        assert_eq!(
-            with_wlshare_video(&rest, WlshareCodec::H264),
-            [ENCODING_VIDEO, ENCODING_ZRLE, ENCODING_DENSITY]
-        );
+        for hevc in [false, true] {
+            assert_eq!(
+                with_wlshare_video(&rest, WlshareCodec::H264, hevc),
+                [ENCODING_VIDEO, ENCODING_ZRLE, ENCODING_DENSITY]
+            );
+        }
         assert_eq!(wlshare_proto::ENCODING_444, i32::from_be_bytes(*b"WLS4"));
         assert_eq!(
-            with_wlshare_video(&rest, WlshareCodec::Yuv444),
+            with_wlshare_video(&rest, WlshareCodec::Yuv444, false),
             [ENCODING_VIDEO, 0x574c_5334, ENCODING_ZRLE, ENCODING_DENSITY]
+        );
+        assert_eq!(
+            wlshare_proto::ENCODING_HEVC_444,
+            i32::from_be_bytes(*b"WLH4")
+        );
+        assert_eq!(
+            with_wlshare_video(&rest, WlshareCodec::Yuv444, true),
+            [
+                ENCODING_VIDEO,
+                0x574c_5334,
+                0x574c_4834,
+                ENCODING_ZRLE,
+                ENCODING_DENSITY
+            ]
         );
     }
 
@@ -10375,6 +10424,7 @@ mod tests {
             wlshare: true,
             wlshare_tiles: Some(WlshareTiles::Motion),
             wlshare_codec: crate::config::WlshareCodec::H264,
+            wlshare_hevc: false,
         };
         let lists = Listing::new(rest.clone(), tiles);
         assert_eq!(
@@ -12094,6 +12144,7 @@ mod tests {
             wlshare: true,
             wlshare_tiles: None,
             wlshare_codec: crate::config::WlshareCodec::H264,
+            wlshare_hevc: false,
         };
         Arc::new(Listing::new(
             wlshare_encoding_list(None, false, false),
@@ -12135,6 +12186,7 @@ mod tests {
             wlshare: true,
             wlshare_tiles: Some(crate::config::WlshareTiles::Motion),
             wlshare_codec: crate::config::WlshareCodec::H264,
+            wlshare_hevc: false,
         };
         Arc::new(Listing::new(
             wlshare_encoding_list(None, false, false),
@@ -15475,27 +15527,50 @@ mod tests {
         assert_eq!(written(&sent), client_fence(FENCE_BLOCK_BEFORE, b"marker"));
     }
 
-    /// One FramebufferUpdate of a `w`×`h` frame of wlshare's video, the access unit
-    /// `unit`, then a fence asking for `marker` back.
+    /// One FramebufferUpdate of a `w`×`h` frame of wlshare's video in H.264 at
+    /// 4:2:0, the access unit `unit`, then a fence asking for `marker` back.
     #[cfg(feature = "wlshare")]
     fn wlshare_video_update(w: u16, h: u16, unit: &[u8], marker: &[u8]) -> Vec<u8> {
-        let mut msg = wlshare_video_header(w, h, unit.len() as u32);
+        wlshare_video_update_in(wlshare_proto::video::Codec::H264, w, h, unit, marker)
+    }
+
+    /// [`wlshare_video_update`] of a frame in `codec`.
+    #[cfg(feature = "wlshare")]
+    fn wlshare_video_update_in(
+        codec: wlshare_proto::video::Codec,
+        w: u16,
+        h: u16,
+        unit: &[u8],
+        marker: &[u8],
+    ) -> Vec<u8> {
+        let mut msg = wlshare_video_header_in(codec, w, h, unit.len() as u32);
         msg.extend_from_slice(unit);
         msg.extend_from_slice(&server_fence(FENCE_REQUEST, marker));
         msg
     }
 
-    /// A FramebufferUpdate of one `w`×`h` video rectangle, up to its length word,
-    /// which says `len`.
+    /// A FramebufferUpdate of one `w`×`h` video rectangle in H.264 at 4:2:0, up
+    /// to its length word, which says `len`.
     #[cfg(feature = "wlshare")]
     fn wlshare_video_header(w: u16, h: u16, len: u32) -> Vec<u8> {
+        wlshare_video_header_in(wlshare_proto::video::Codec::H264, w, h, len)
+    }
+
+    /// [`wlshare_video_header`] of a frame in `codec`.
+    #[cfg(feature = "wlshare")]
+    fn wlshare_video_header_in(
+        codec: wlshare_proto::video::Codec,
+        w: u16,
+        h: u16,
+        len: u32,
+    ) -> Vec<u8> {
         let mut msg = vec![0u8, 0];
         msg.extend_from_slice(&1u16.to_be_bytes());
         for field in [0, 0, w, h] {
             msg.extend_from_slice(&field.to_be_bytes());
         }
         msg.extend_from_slice(&ENCODING_VIDEO.to_be_bytes());
-        msg.extend_from_slice(&wlshare_proto::video::frame_header(len));
+        msg.extend_from_slice(&wlshare_proto::video::frame_header(codec, len));
         msg
     }
 
@@ -16144,6 +16219,7 @@ mod tests {
             wlshare: false,
             wlshare_tiles: None,
             wlshare_codec: crate::config::WlshareCodec::H264,
+            wlshare_hevc: false,
         };
         let feedback = Arc::new(crate::feedback::LinkFeedback::new());
         let sink = VideoSink::new("vnc", frame_tx, feedback, Oversize::Hold);
@@ -16240,6 +16316,7 @@ mod tests {
             wlshare: true,
             wlshare_tiles: None,
             wlshare_codec: crate::config::WlshareCodec::Yuv444,
+            wlshare_hevc: false,
         };
         let rest = wlshare_encoding_list(None, false, false);
         let lists = Arc::new(Listing::new(rest.clone(), plan));
@@ -16257,8 +16334,10 @@ mod tests {
             test_shadow((320, 192)),
         );
         shared.passthrough = Some(Arc::clone(&lists));
-        let mut wire = wlshare_video_update(320, 192, &frame([KEYFRAME; 3]), b"f1");
-        wire.extend_from_slice(&wlshare_video_update(
+        let planes = wlshare_proto::video::Codec::H264Planes;
+        let mut wire = wlshare_video_update_in(planes, 320, 192, &frame([KEYFRAME; 3]), b"f1");
+        wire.extend_from_slice(&wlshare_video_update_in(
+            planes,
             320,
             192,
             &frame([FRAME, &[], FRAME]),
@@ -16297,11 +16376,107 @@ mod tests {
             test_shadow((320, 192)),
         );
         shared.passthrough = Some(lists);
-        let wire = wlshare_video_update(320, 192, KEYFRAME, b"f1");
+        let wire = wlshare_video_update_in(planes, 320, 192, KEYFRAME, b"f1");
         let err = read_loop(std::io::Cursor::new(wire), shared, false, None, sink)
             .await
             .unwrap_err();
         assert!(format!("{err:#}").contains("three planes"), "{err:#}");
+    }
+
+    /// A session that asked for wlshare's video at 4:4:4 of a browser that
+    /// decodes HEVC lists `WLH4` beside `WLS4`, and passes a frame wlshare
+    /// coded as HEVC as one unit, untouched, announced by the decoder its own
+    /// sequence parameter set names; a frame of three planes is still taken.
+    /// A frame in a codec the picture asked for does not take ends the stream:
+    /// HEVC where the list did not offer it, or H.264 at 4:2:0 for 4:4:4.
+    #[cfg(feature = "wlshare")]
+    #[tokio::test]
+    async fn a_session_that_asked_for_hevc_is_passed_its_frames() {
+        use wlshare_proto::video::Codec;
+        let units = crate::hevc::sample::units();
+        let plan = |hevc| crate::config::RenderPlan {
+            apple_media: false,
+            apple_h264: false,
+            hevc_instead: false,
+            apple_standard: None,
+            apple_combined: false,
+            rdp_graphics: false,
+            rdp_h264: false,
+            rdp_video: false,
+            rdp_small_cache: false,
+            wlshare: true,
+            wlshare_tiles: None,
+            wlshare_codec: crate::config::WlshareCodec::Yuv444,
+            wlshare_hevc: hevc,
+        };
+        let rest = wlshare_encoding_list(None, false, false);
+        let lists = Arc::new(Listing::new(rest.clone(), plan(true)));
+        assert_eq!(
+            lists.listed((64, 48))[..3],
+            [
+                ENCODING_VIDEO,
+                wlshare_proto::ENCODING_444,
+                wlshare_proto::ENCODING_HEVC_444
+            ]
+        );
+
+        let (uplink, _sent) = test_uplink();
+        let (sink, mut rx) = sized_sink((64, 48)).await;
+        let mut shared = test_shared(
+            uplink,
+            shared_desktop((64, 48), None, None),
+            test_shadow((64, 48)),
+        );
+        shared.passthrough = Some(Arc::clone(&lists));
+        let mut wire = wlshare_video_update_in(Codec::Hevc, 64, 48, &units[0], b"f1");
+        wire.extend_from_slice(&wlshare_video_update_in(
+            Codec::Hevc,
+            64,
+            48,
+            &units[1],
+            b"f2",
+        ));
+        let task = open_read_loop(wire, shared, sink);
+        let Some(ServerMsg::VideoFormat { decode, strips, .. }) = rx.recv().await else {
+            panic!("the stream was not announced");
+        };
+        assert!(decode.starts_with("hev1.4."), "{decode}");
+        assert_eq!(strips, 1);
+        for (unit, keyframe) in [(&units[0], true), (&units[1], false)] {
+            let Some(ServerMsg::Video(passed)) = rx.recv().await else {
+                panic!("a frame was not passed");
+            };
+            assert_eq!(
+                (&passed.data, passed.plane, passed.keyframe, passed.strip),
+                (unit, None, keyframe, None)
+            );
+        }
+        task.abort();
+
+        let refused = async |listing: Listing, codec, unit: &[u8]| {
+            let (uplink, _sent) = test_uplink();
+            let (sink, _rx) = sized_sink((64, 48)).await;
+            let mut shared = test_shared(
+                uplink,
+                shared_desktop((64, 48), None, None),
+                test_shadow((64, 48)),
+            );
+            shared.passthrough = Some(Arc::new(listing));
+            let wire = wlshare_video_update_in(codec, 64, 48, unit, b"f1");
+            let err = read_loop(std::io::Cursor::new(wire), shared, false, None, sink)
+                .await
+                .unwrap_err();
+            format!("{err:#}")
+        };
+        let err = refused(
+            Listing::new(rest.clone(), plan(false)),
+            Codec::Hevc,
+            &units[0],
+        )
+        .await;
+        assert!(err.contains("does not take"), "{err}");
+        let err = refused(Listing::new(rest, plan(true)), Codec::H264, KEYFRAME).await;
+        assert!(err.contains("does not take"), "{err}");
     }
 
     /// A held fence that asks for BlockAfter is honoured by holding the reading too:

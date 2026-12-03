@@ -715,7 +715,8 @@ pub async fn connect_ws(addr: SocketAddr, token: &str, cookie: &str) -> Ws {
 }
 
 /// [`connect_ws`] stating whether this browser decodes a High Performance Mac's
-/// stream, which a session started with it passed is served to no other. It
+/// stream, which a session started with it passed is served to no other, and so
+/// HEVC at 4:4:4, which wlshare's picture at 4:4:4 is asked for in too. It
 /// composes an RDP host's graphics pipeline either way, and decodes no H.264 on
 /// one.
 #[allow(dead_code)]

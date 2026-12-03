@@ -20,6 +20,8 @@ pub mod engine;
 pub mod error;
 pub mod feedback;
 pub mod h264;
+#[cfg(feature = "wlshare")]
+pub mod hevc;
 pub mod hevc_wasm;
 #[cfg(feature = "tui")]
 pub mod keychain;
