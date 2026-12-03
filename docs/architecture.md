@@ -1243,7 +1243,9 @@ listing sends.
 A session started with *VP9 4:4:4 (alpha)* lists `WLS9` (`0x574c5339`) beside
 `WLSV`, and wlshare sends the same rectangles with a VP9 frame in each where
 an H.264 access unit was: profile 1, eight bits at 4:4:4, a colour sample for
-every pixel, by libvpx on the host's processor, walked, settled and fenced as
+every pixel, by libvpx on the host's processor (or on wlshare's encoding
+agent, where the host delegates its encoding to one), walked, settled and
+fenced as
 the H.264 is. Everything above holds of it but how a frame is read
 (`VideoSink::pass_vp9`, `vp9::Whole`), which the session's list decides,
 nothing in a rectangle saying its codec again:
