@@ -685,9 +685,9 @@ Where the two views are put back together, the picture is still not exact at
 every pixel. The top-left of each 2x2 is carried by neither view: it comes back
 from the luma view's average of the four only where it differs from that
 average by the cutoff of 30 or more (MS-RDPEGFX 3.3.8.3.3), so a 2x2 across an
-edge between colours whose chroma differs by less keeps the average there, a
-one-pixel tint along the edge on every other row and column. Red and blue
-pixels on grey are such an edge. The specification has it, so the compositor
+edge between colours whose chroma differs by less keeps the average there: a
+tint on every other pixel along the edge, where it falls inside a 2x2. Red and
+blue pixels on grey are such an edge. The specification has it, so the compositor
 and the page show it alike.
 
 #### Setting a host up for 4:4:4
