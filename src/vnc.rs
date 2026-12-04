@@ -3234,15 +3234,13 @@ impl Listing {
 }
 
 /// `encodings` with wlshare's tiles encoding ahead of them, and beside it which
-/// tiles they are to be: `WLSD` for its tiles with motion, which hold wlshare's
-/// dial rather than walking it, `WLSL` for its lossless tiles; its progressive
-/// tiles walk, and name none.
+/// tiles they are to be: nothing for its tiles with motion, `WLSL` for its
+/// lossless tiles.
 #[cfg(feature = "wlshare")]
 fn with_wlshare_tiles(encodings: &[i32], tiles: crate::config::WlshareTiles) -> Vec<i32> {
     use crate::config::WlshareTiles;
     use wlshare_proto::tiles::TilesPicture;
     let picture = match tiles {
-        WlshareTiles::Progressive => TilesPicture::Progressive,
         WlshareTiles::Motion => TilesPicture::Held,
         WlshareTiles::Lossless => TilesPicture::Lossless,
     };
@@ -6771,7 +6769,7 @@ async fn read_rect<R: AsyncRead + Unpin>(
         }
         // A rectangle of wlshare's tiles: a WebP of it, a frame of a moving region's
         // stream over it, that stream's end, a copy of what the browser holds
-        // elsewhere, a progressive tile, a planar bitmap in the still stream or a
+        // elsewhere, a planar bitmap in the still stream or a
         // median predictor's residuals, each passed to the browser untouched.
         // Past the ceiling, those wlshare sent of the resized desktop before the list
         // without them reached it are dropped while the picture is held, as the video's
@@ -6806,7 +6804,6 @@ async fn read_rect<R: AsyncRead + Unpin>(
                 TileHeader::Webp { len }
                 | TileHeader::Start { len, .. }
                 | TileHeader::Frame { len, .. }
-                | TileHeader::Progressive { len }
                 | TileHeader::Still { len }
                 | TileHeader::Median { len } => len,
                 TileHeader::End { .. }
@@ -6852,25 +6849,6 @@ async fn read_rect<R: AsyncRead + Unpin>(
                 // its size inside the desktop: the page decodes it there alone.
                 TileHeader::Median { .. } => {
                     sink.pass_tile(x, y, w, h, crate::tiles::Format::Median, body)
-                        .await?
-                }
-                // One tile on the grid, cut by the desktop's edge, and the block's own
-                // tile the rectangle's: the page decodes it there against what it holds.
-                TileHeader::Progressive { .. } => {
-                    let tile = wlshare_proto::tiles::TILE;
-                    let whole = |at: u16, side: u16| tile.min(side - at);
-                    anyhow::ensure!(
-                        x % tile == 0
-                            && y % tile == 0
-                            && (w, h) == (whole(x, size.0), whole(y, size.1)),
-                        "server sent a progressive tile of {w}x{h}+{x}+{y}, not one {tile}x{tile} tile on the grid"
-                    );
-                    let cell = wlshare_proto::progressive::tile_of(&body);
-                    anyhow::ensure!(
-                        cell == Some((x / tile, y / tile)),
-                        "server sent a progressive tile at {x},{y} whose block is {cell:?}, not that tile"
-                    );
-                    sink.pass_tile(x, y, w, h, crate::tiles::Format::Progressive, body)
                         .await?
                 }
                 TileHeader::Start { stream, .. } => {
@@ -10400,8 +10378,8 @@ mod tests {
     }
 
     /// A plan that asks for wlshare's tiles lists them in place of its video, with
-    /// `WLSD` beside its tiles with motion, and off the list past the ceiling as the
-    /// video is: a moving
+    /// nothing beside its tiles with motion and `WLSL` beside its lossless ones,
+    /// and off the list past the ceiling as the video is: a moving
     /// region may be the whole desktop.
     #[cfg(feature = "wlshare")]
     #[test]
@@ -10409,7 +10387,6 @@ mod tests {
         use crate::config::RenderPlan;
         assert_eq!(ENCODING_TILES, i32::from_be_bytes(*b"WLST"));
         let rest = vec![ENCODING_ZRLE, ENCODING_DENSITY];
-        assert_eq!(wlshare_proto::ENCODING_HELD, i32::from_be_bytes(*b"WLSD"));
         use crate::config::WlshareTiles;
         let tiles = RenderPlan {
             apple_media: false,
@@ -10429,25 +10406,13 @@ mod tests {
         let lists = Listing::new(rest.clone(), tiles);
         assert_eq!(
             lists.listed((1280, 800)),
-            [ENCODING_TILES, 0x574c_5344, ENCODING_ZRLE, ENCODING_DENSITY],
-            "with motion: WLSD beside it"
+            [ENCODING_TILES, ENCODING_ZRLE, ENCODING_DENSITY],
+            "with motion: the tiles alone"
         );
         assert_eq!(
             lists.listed((7680, 4320)),
             rest,
             "the tiles past the ceiling"
-        );
-        let progressive = Listing::new(
-            rest.clone(),
-            RenderPlan {
-                wlshare_tiles: Some(WlshareTiles::Progressive),
-                ..tiles
-            },
-        );
-        assert_eq!(
-            progressive.listed((1280, 800)),
-            [ENCODING_TILES, ENCODING_ZRLE, ENCODING_DENSITY],
-            "progressive: no WLSD"
         );
         let lossless = Listing::new(
             rest.clone(),
@@ -15752,111 +15717,6 @@ mod tests {
                 format!("{err:#}").contains("not one 64x64 tile on the grid"),
                 "{err:#}"
             );
-        }
-    }
-
-    /// A progressive tile as these tests send one: its rectangle, `(x, y, w, h)`,
-    /// and the tile its block names.
-    #[cfg(feature = "wlshare")]
-    type ProgressiveTile = ((u16, u16, u16, u16), (u16, u16));
-
-    /// An update of wlshare's progressive tiles, each a first pass's block, and a
-    /// fence asking an echo of `marker`.
-    #[cfg(feature = "wlshare")]
-    fn wlshare_progressive_update(tiles: &[ProgressiveTile], marker: &[u8]) -> Vec<u8> {
-        let mut msg = vec![0u8, 0];
-        msg.extend_from_slice(&(tiles.len() as u16).to_be_bytes());
-        for &((x, y, w, h), cell) in tiles {
-            for field in [x, y, w, h] {
-                msg.extend_from_slice(&field.to_be_bytes());
-            }
-            msg.extend_from_slice(&ENCODING_TILES.to_be_bytes());
-            msg.push(wlshare_proto::tiles::KIND_PROGRESSIVE);
-            let mut first = vec![0u8, 1, 2];
-            first.extend_from_slice(&cell.0.to_le_bytes());
-            first.extend_from_slice(&cell.1.to_le_bytes());
-            first.extend_from_slice(&[0; 11]);
-            let block = wlshare_proto::progressive::block(
-                wlshare_proto::progressive::WBT_TILE_FIRST,
-                &first,
-            );
-            msg.extend_from_slice(&(block.len() as u32).to_be_bytes());
-            msg.extend_from_slice(&block);
-        }
-        msg.extend_from_slice(&server_fence(FENCE_REQUEST, marker));
-        msg
-    }
-
-    /// wlshare's progressive tiles are passed as tiles of their own format, each one
-    /// tile on the grid cut by the desktop's edge whose block is that tile's, an
-    /// update's as one run; one off the grid, of another size, or whose block is
-    /// another tile's, is fatal.
-    #[cfg(feature = "wlshare")]
-    #[tokio::test]
-    async fn wlshares_progressive_tiles_are_passed_one_tile_each() {
-        let size = (100, 80);
-        let (uplink, _sent) = test_uplink();
-        let (sink, mut rx) = sized_sink(size).await;
-        let mut shared = test_shared(uplink, shared_desktop(size, None, None), test_shadow(size));
-        shared.passthrough = Some(test_tiles_listing());
-        let wire = wlshare_progressive_update(
-            &[
-                ((0, 0, 64, 64), (0, 0)),
-                ((64, 0, 36, 64), (1, 0)),
-                ((64, 64, 36, 16), (1, 1)),
-            ],
-            b"p1",
-        );
-        let task = open_read_loop(wire, shared, sink);
-        assert!(matches!(
-            rx.recv().await,
-            Some(ServerMsg::TilesStart { .. })
-        ));
-        let Some(ServerMsg::Run { records: tiles, .. }) = rx.recv().await else {
-            panic!("the update's run")
-        };
-        assert_eq!(tiles.len(), 3, "the update's tiles together");
-        for (place, tile) in [(0, 0, 64, 64), (64, 0, 36, 64), (64, 64, 36, 16)]
-            .into_iter()
-            .zip(tiles)
-        {
-            let ServerMsg::Tile(unit) = tile else {
-                panic!("a tile")
-            };
-            assert_eq!(
-                (unit.format, (unit.x, unit.y, unit.w, unit.h)),
-                (crate::tiles::Format::Progressive, place)
-            );
-            assert_eq!(
-                wlshare_proto::progressive::tile_of(&unit.data),
-                Some((place.0 / 64, place.1 / 64)),
-                "the block as it came"
-            );
-        }
-        task.abort();
-        for (tile, says) in [
-            (((16, 0, 64, 64), (0, 0)), "not one 64x64 tile on the grid"),
-            (((0, 0, 64, 32), (0, 0)), "not one 64x64 tile on the grid"),
-            (
-                ((64, 0, 36, 64), (0, 0)),
-                "whose block is Some((0, 0)), not that tile",
-            ),
-        ] {
-            let (uplink, _sent) = test_uplink();
-            let (sink, _rx) = sized_sink(size).await;
-            let mut shared =
-                test_shared(uplink, shared_desktop(size, None, None), test_shadow(size));
-            shared.passthrough = Some(test_tiles_listing());
-            let err = read_loop(
-                std::io::Cursor::new(wlshare_progressive_update(&[tile], b"p1")),
-                shared,
-                false,
-                None,
-                sink,
-            )
-            .await
-            .unwrap_err();
-            assert!(format!("{err:#}").contains(says), "{tile:?}: {err:#}");
         }
     }
 

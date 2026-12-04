@@ -205,21 +205,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "wlshare-proto"
-version = "16.0.0"
-source = "git+https://github.com/andrewtheguy/wlshare?tag=proto-v16#978d7f879c21cceacb2c0633f40ed9f107a5ed06"
-dependencies = [
- "thiserror",
-]
-
-[[package]]
 name = "zdesk-egfx"
 version = "0.0.0"
 dependencies = [
  "rayon",
  "ruzstd-decompress",
  "wasm-bindgen",
- "wlshare-proto",
  "zdesk-rdp-graphics",
 ]
 

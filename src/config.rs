@@ -197,10 +197,6 @@ impl Default for AudioPlan {
 /// Which of wlshare's tiles a session passes, chosen at the picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WlshareTiles {
-    /// Its progressive tiles ([`Passthrough::WlshareTilesProgressive`]): every
-    /// tile RemoteFX Progressive, still or moving, and no stream, walked on the
-    /// browser's lag.
-    Progressive,
     /// Its tiles with motion ([`Passthrough::WlshareTilesMotion`]): lossless WebP
     /// where the desktop is still and a video stream of its own, 4:2:0, for each
     /// region that moves, H.264 by the host's hardware encoder where it has one
@@ -252,7 +248,6 @@ impl WlshareTiles {
     /// The passthrough that passes these tiles.
     pub fn passthrough(self) -> Passthrough {
         match self {
-            Self::Progressive => Passthrough::WlshareTilesProgressive,
             Self::Motion => Passthrough::WlshareTilesMotion,
             Self::Lossless => Passthrough::WlshareTilesLossless,
         }
@@ -261,7 +256,6 @@ impl WlshareTiles {
     /// The tiles `passthrough` passes, where it passes any.
     pub fn of(passthrough: Passthrough) -> Option<Self> {
         match passthrough {
-            Passthrough::WlshareTilesProgressive => Some(Self::Progressive),
             Passthrough::WlshareTilesMotion => Some(Self::Motion),
             Passthrough::WlshareTilesLossless => Some(Self::Lossless),
             _ => None,
@@ -430,29 +424,19 @@ pub enum Passthrough {
     /// wlshare's tiles with motion: the desktop as lossless WebP where it is still and an
     /// H.264 stream of its own, 4:2:0, for each region that moves, passed as they come
     /// for the page to decode and sent lossless again once it stops. Offered by a
-    /// `wlshare` target beside its video and its progressive tiles, and chosen at the
+    /// `wlshare` target beside its video and its lossless tiles, and chosen at the
     /// picker: wlshare's picture for a link with room to spare, one that ends lossless,
     /// for several times the video's bytes. Its regions are held at wlshare's dial.
     WlshareTilesMotion,
-    /// wlshare's progressive tiles: every tile, still or moving, RemoteFX
-    /// Progressive as a Windows host draws its desktop without H.264 — a coarse
-    /// first pass, refined in place once it is still, a changed tile as the
-    /// difference from what the page holds — and no stream, wlshare's dial walked
-    /// on the browser's lag. Decoded by this page's own module, the one that
-    /// composes an RDP host's pipeline, so it needs no video decoder; a slow
-    /// link gets coarser first passes, then fewer frames, and it is never
-    /// lossless. Offered and chosen as its tiles with motion are: for a link
-    /// that is not always wide, where a picture that ends lossless matters less
-    /// than one that keeps up.
-    WlshareTilesProgressive,
     /// wlshare's lossless tiles (experimental): every tile that changed exact,
     /// still or moving, and no stream, the browser's lag slowing the updates and
     /// never what a tile shows. What is still is RDP's planar codec of its pixels,
     /// as a Windows host draws its pipeline under its Lossless policy, in one zstd
     /// stream across the session; what moves is the residuals of JPEG-LS's median
-    /// predictor over green, red less green and blue less green. Decoded by the
-    /// same module as its progressive tiles. Offered and chosen as its other tiles
-    /// are: for a LAN, many times the video's bytes where the desktop moves.
+    /// predictor over green, red less green and blue less green. Decoded by this
+    /// page's own module, the one that composes an RDP host's pipeline. Offered
+    /// and chosen as its tiles with motion are: for a LAN, many times the video's
+    /// bytes where the desktop moves.
     WlshareTilesLossless,
 }
 
@@ -486,7 +470,6 @@ impl Passthrough {
             Self::WlshareVideo => "wlshare-video",
             Self::Wlshare444 => "wlshare-444",
             Self::WlshareTilesMotion => "wlshare-tiles-motion",
-            Self::WlshareTilesProgressive => "wlshare-tiles-progressive",
             Self::WlshareTilesLossless => "wlshare-tiles-lossless",
         }
     }
@@ -494,7 +477,7 @@ impl Passthrough {
     /// Whether a session passes it only where it was chosen at the picker. A High
     /// Performance Mac's HEVC and its H.264 are a choice of one from two, either
     /// passed in every session, a Standard Mac's Adaptive picture is a choice
-    /// against the tiles coded here, and wlshare's video at 4:4:4 and its three tiles against its video; an RDP
+    /// against the tiles coded here, and wlshare's video at 4:4:4 and its two tiles against its video; an RDP
     /// host's pipeline is the only one, as the gateway composes none, and wlshare's
     /// video is the picture of every session that chose no other.
     pub fn chosen(self) -> bool {
@@ -505,7 +488,6 @@ impl Passthrough {
             | Self::AppleAdaptive
             | Self::Wlshare444
             | Self::WlshareTilesMotion
-            | Self::WlshareTilesProgressive
             | Self::WlshareTilesLossless => true,
         }
     }
@@ -523,7 +505,6 @@ impl Passthrough {
             | Self::WlshareVideo
             | Self::Wlshare444
             | Self::WlshareTilesMotion
-            | Self::WlshareTilesProgressive
             | Self::WlshareTilesLossless => true,
         }
     }
@@ -538,7 +519,6 @@ impl Passthrough {
             Self::WlshareVideo => "wlshare's H.264 video",
             Self::Wlshare444 => "wlshare's video at 4:4:4",
             Self::WlshareTilesMotion => "wlshare's tiles with motion",
-            Self::WlshareTilesProgressive => "wlshare's progressive tiles",
             Self::WlshareTilesLossless => "wlshare's lossless tiles",
         }
     }
@@ -943,9 +923,7 @@ impl Decoders {
             // The page decodes it in WebAssembly, which every page that starts has.
             Passthrough::AppleAdaptive => true,
             // Decoded by the module that composes the pipeline, on its threads.
-            Passthrough::RdpGraphics
-            | Passthrough::WlshareTilesProgressive
-            | Passthrough::WlshareTilesLossless => self.rdp_graphics,
+            Passthrough::RdpGraphics | Passthrough::WlshareTilesLossless => self.rdp_graphics,
         }
     }
 }
@@ -1000,7 +978,6 @@ impl RenderPlan {
     pub fn describe(&self) -> String {
         if let Some(tiles) = self.wlshare_tiles {
             return match tiles {
-                WlshareTiles::Progressive => "progressive tiles",
                 WlshareTiles::Motion => "tiles with motion",
                 WlshareTiles::Lossless => "lossless tiles",
             }
@@ -1398,8 +1375,8 @@ impl TargetConfig {
                 microphone: false,
             },
             // Its picture is wlshare's own, passed: its H.264 video, the picture of a
-            // session that names none, or that video at 4:4:4, its progressive
-            // tiles, its tiles with motion or its lossless tiles, chosen
+            // session that names none, or that video at 4:4:4, its tiles with
+            // motion or its lossless tiles, chosen
             // at the picker, in that order. Its camera and microphone extensions take
             // the browser's.
             (Protocol::Vnc, Some(Subtype::Wlshare)) => Offers {
@@ -1408,7 +1385,6 @@ impl TargetConfig {
                 passthrough: &[
                     Passthrough::WlshareVideo,
                     Passthrough::Wlshare444,
-                    Passthrough::WlshareTilesProgressive,
                     Passthrough::WlshareTilesMotion,
                     Passthrough::WlshareTilesLossless,
                 ],
@@ -1580,9 +1556,8 @@ impl TargetConfig {
                 .describe()
             };
             return format!(
-                "{plan}, or {}, or {}, or {}, or {}",
+                "{plan}, or {}, or {}, or {}",
                 other(Passthrough::Wlshare444),
-                other(Passthrough::WlshareTilesProgressive),
                 other(Passthrough::WlshareTilesMotion),
                 other(Passthrough::WlshareTilesLossless)
             );
@@ -4211,7 +4186,7 @@ mod tests {
             .remove(0);
         assert_eq!(
             wlshare.render_summary(),
-            "H.264 video, or video at 4:4:4, or progressive tiles, or tiles with motion, or lossless tiles"
+            "H.264 video, or video at 4:4:4, or tiles with motion, or lossless tiles"
         );
         assert_eq!(
             wlshare
@@ -5946,9 +5921,9 @@ vnc_password_ref = \"x\"",
         }
     }
 
-    /// wlshare's three tiles are chosen at the picker, against its video: a session
-    /// started with one asks wlshare for those tiles, the progressive and the
-    /// lossless ones decoded by the page's module; one that names its video, or
+    /// wlshare's two tiles are chosen at the picker, against its video: a session
+    /// started with one asks wlshare for those tiles, the lossless ones decoded
+    /// by the page's module; one that names its video, or
     /// nothing, is sent the video.
     #[cfg(feature = "wlshare")]
     #[test]
@@ -5965,17 +5940,11 @@ vnc_password_ref = \"x\"",
             &[
                 Passthrough::WlshareVideo,
                 Passthrough::Wlshare444,
-                Passthrough::WlshareTilesProgressive,
                 Passthrough::WlshareTilesMotion,
                 Passthrough::WlshareTilesLossless
             ]
         );
         for (passthrough, kind, describe) in [
-            (
-                Passthrough::WlshareTilesProgressive,
-                WlshareTiles::Progressive,
-                "progressive tiles",
-            ),
             (
                 Passthrough::WlshareTilesMotion,
                 WlshareTiles::Motion,
@@ -6015,9 +5984,8 @@ vnc_password_ref = \"x\"",
             assert_eq!(plan.describe(), describe);
             assert_eq!(plan.passthrough(), Some(passthrough));
         }
-        // The progressive and the lossless tiles are decoded by the module that
-        // composes an RDP host's pipeline: a browser without it is beyond them, and
-        // no other.
+        // The lossless tiles are decoded by the module that composes an RDP
+        // host's pipeline: a browser without it is beyond them, and no other.
         let moduleless = Decoders {
             apple_media: false,
             wlshare_hevc: false,
@@ -6026,17 +5994,15 @@ vnc_password_ref = \"x\"",
             rdp_video: false,
             tight_memory: false,
         };
-        for passthrough in [
-            Passthrough::WlshareTilesProgressive,
-            Passthrough::WlshareTilesLossless,
-        ] {
-            let tiles = Choices {
-                passthrough: Some(passthrough),
-                ..Choices::default()
-            };
-            assert_eq!(target.beyond(tiles, moduleless), Some(passthrough));
-            assert_eq!(target.beyond(tiles, Decoders::ALL), None);
-        }
+        let lossless = Choices {
+            passthrough: Some(Passthrough::WlshareTilesLossless),
+            ..Choices::default()
+        };
+        assert_eq!(
+            target.beyond(lossless, moduleless),
+            Some(Passthrough::WlshareTilesLossless)
+        );
+        assert_eq!(target.beyond(lossless, Decoders::ALL), None);
         assert_eq!(
             target.beyond(
                 Choices {
@@ -6092,7 +6058,6 @@ vnc_password_ref = \"x\"",
             for passthrough in [
                 Passthrough::WlshareVideo,
                 Passthrough::Wlshare444,
-                Passthrough::WlshareTilesProgressive,
                 Passthrough::WlshareTilesMotion,
                 Passthrough::WlshareTilesLossless,
             ] {

@@ -31,17 +31,16 @@
 //   no passthrough: see `pictureOptions`. The Adaptive one until the other is
 //   chosen, and neither greyed. Combined Display is the tiles of every screen, so
 //   the Adaptive picture is greyed under it.
-// - A `wlshare` target's picture is one of five, all wlshare's own and passed
+// - A `wlshare` target's picture is one of four, all wlshare's own and passed
 //   through, which their labels leave unsaid, chosen in two kinds: adaptive, its
-//   H.264 of the whole desktop, that video at 4:4:4, or its progressive tiles,
-//   all paced to the link;
+//   H.264 of the whole desktop or that video at 4:4:4, both paced to the link;
 //   or lossless, its tiles with motion, which settle to lossless, for Wi-Fi or
 //   better, or its lossless tiles, exact throughout, for a wired connection,
 //   neither for a phone or tablet: see
 //   `pictureOptions` and `PICTURE_KINDS`. The video until another is chosen, each
 //   greyed in a browser that cannot decode it: the video and the tiles' H.264
 //   where there is no `VideoDecoder`, the video at 4:4:4, three planes of
-//   H.264, where there is no such decoder or no WebGL 2 to put them together on, the progressive and lossless tiles where the
+//   H.264, where there is no such decoder or no WebGL 2 to put them together on, the lossless tiles where the
 //   page cannot compose an RDP host's pipeline.
 // - Sound is ticked or not where the target offers it, and a ticked one is Opus
 //   or lossless: see `soundRow`. Ticking takes Opus. A browser with no audio
@@ -80,7 +79,6 @@ export type Passthrough =
   | "wlshare-video"
   | "wlshare-444"
   | "wlshare-tiles-motion"
-  | "wlshare-tiles-progressive"
   | "wlshare-tiles-lossless";
 
 /** One entry of GET /api/targets. */
@@ -386,9 +384,8 @@ function rdpGraphics(): PassedNote & { blocked: string } {
 
 // The reasons a choice is greyed or a target cannot start are the `choice.no…`
 // texts: a way of drawing the pipeline that this browser would compose
-// (`noComposing`); wlshare's progressive tiles (`noProgressive`), which the
-// module that composes an RDP host's pipeline decodes, where this page cannot
-// run it, and its lossless tiles (`noLossless`), which the same module decodes;
+// (`noComposing`); wlshare's lossless tiles (`noLossless`), which the module
+// that composes an RDP host's pipeline decodes, where this page cannot run it;
 // a `wlshare` target (`noWlsharePicture`) and a High Performance Mac
 // (`noApplePicture`) in a browser that takes none of their pictures.
 
@@ -405,8 +402,8 @@ function noHevc(target: TargetInfo): string {
  * The ways a Mac's or a wlshare desktop's picture can reach this browser, in the
  * order the picker shows them: a High Performance Mac's HEVC passed through, and
  * its H.264; a Standard Mac's Adaptive picture passed through, and the gateway's
- * tiles of its Full quality; wlshare's video, that video at 4:4:4, its
- * progressive tiles, its tiles with motion and its lossless tiles, all passed
+ * tiles of its Full quality; wlshare's video, that video at 4:4:4, its tiles
+ * with motion and its lossless tiles, all passed
  * through and labelled without saying so.
  *
  * - The HEVC is greyed in a browser whose own decoder does not take it, unless
@@ -421,7 +418,7 @@ function noHevc(target: TargetInfo): string {
  *   greyed in a browser with no `VideoDecoder`, as the Mac's H.264 is; its
  *   video at 4:4:4, three planes of H.264, in one with no `VideoDecoder` for
  *   its H.264 or no WebGL 2 to put them together on; its
- *   progressive and lossless tiles in one that cannot compose an RDP host's
+ *   lossless tiles in one that cannot compose an RDP host's
  *   pipeline, whose module decodes them.
  */
 function pictureOptions(
@@ -466,14 +463,6 @@ function pictureOptions(
         : t("choice.wlshare444.none"),
       disabled: !abilities.wlshare444,
     },
-    "wlshare-tiles-progressive": {
-      value: "wlshare-tiles-progressive",
-      label: t("choice.wlshareProgressive"),
-      note: abilities.rdpGraphics
-        ? t("choice.wlshareProgressive.note")
-        : t("choice.noProgressive"),
-      disabled: !abilities.rdpGraphics,
-    },
     "wlshare-tiles-motion": {
       value: "wlshare-tiles-motion",
       label: t("choice.wlshareMotion"),
@@ -511,7 +500,7 @@ const PICTURE_KINDS: {
   {
     label: "choice.kind.adaptive",
     note: "choice.kind.adaptive.note",
-    pictures: ["wlshare-video", "wlshare-444", "wlshare-tiles-progressive"],
+    pictures: ["wlshare-video", "wlshare-444"],
   },
   {
     label: "choice.kind.lossless",

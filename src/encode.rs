@@ -585,7 +585,7 @@ struct Shared {
     rounds: AtomicU64,
     refreshes: AtomicU64,
     coarse: AtomicU64,
-    /// Rectangles of tiles sent as JPEG, as PNG, as wlshare's WebP stills, as progressive tile blocks and as
+    /// Rectangles of tiles sent as JPEG, as PNG, as wlshare's WebP stills and as
     /// wlshare's lossless tiles, planar bitmaps in its still stream where the
     /// desktop is still or a median predictor's residuals where it moves, and their
     /// bytes.
@@ -595,8 +595,6 @@ struct Shared {
     png_bytes: AtomicU64,
     webp: AtomicU64,
     webp_bytes: AtomicU64,
-    progressive: AtomicU64,
-    progressive_bytes: AtomicU64,
     lossless: AtomicU64,
     lossless_bytes: AtomicU64,
     /// Rectangles of wlshare's tiles drawn from what the browser holds.
@@ -642,7 +640,6 @@ impl Shared {
             Format::Jpeg => (&self.jpeg, &self.jpeg_bytes),
             Format::Png => (&self.png, &self.png_bytes),
             Format::Webp => (&self.webp, &self.webp_bytes),
-            Format::Progressive => (&self.progressive, &self.progressive_bytes),
             Format::Still | Format::Median => (&self.lossless, &self.lossless_bytes),
         }
     }
@@ -685,8 +682,6 @@ impl Shared {
             png_bytes: AtomicU64::new(0),
             webp: AtomicU64::new(0),
             webp_bytes: AtomicU64::new(0),
-            progressive: AtomicU64::new(0),
-            progressive_bytes: AtomicU64::new(0),
             lossless: AtomicU64::new(0),
             lossless_bytes: AtomicU64::new(0),
             copies: AtomicU64::new(0),
@@ -1202,9 +1197,8 @@ impl VideoSink {
     }
 
     /// Queue a still of a rectangle of the desktop in wlshare's tiles as the next
-    /// record, untouched: a lossless WebP of the desktop's pixels there, one
-    /// progressive tile's block, a first pass or an upgrade against what the page
-    /// holds of the tile, or a lossless planar bitmap of the pixels there in the
+    /// record, untouched: a lossless WebP of the desktop's pixels there, or a
+    /// lossless planar bitmap of the pixels there in the
     /// still stream or a median predictor's residuals of them; `format` says which.
     ///
     /// wlshare's tiles are a passed picture, as its video is ([`Self::pass`]): wlshare
@@ -2038,8 +2032,6 @@ struct Totals {
     png_bytes: u64,
     webp: u64,
     webp_bytes: u64,
-    progressive: u64,
-    progressive_bytes: u64,
     lossless: u64,
     lossless_bytes: u64,
     copies: u64,
@@ -2070,8 +2062,6 @@ impl Totals {
             png_bytes: load(&shared.png_bytes),
             webp: load(&shared.webp),
             webp_bytes: load(&shared.webp_bytes),
-            progressive: load(&shared.progressive),
-            progressive_bytes: load(&shared.progressive_bytes),
             lossless: load(&shared.lossless),
             lossless_bytes: load(&shared.lossless_bytes),
             copies: load(&shared.copies),
@@ -2089,7 +2079,7 @@ impl fmt::Display for Totals {
             f,
             "{} passed unit(s) / {} bytes, {} keyframe(s) / {} bytes, \
              {} graphics run(s) / {} bytes passed, \
-             {} round(s) of tiles, {} of them refreshes and {} coarse: {} JPEG / {} bytes, {} PNG / {} bytes, {} WebP / {} bytes, {} progressive / {} bytes and {} lossless / {} bytes, {} copied, {} cached, \
+             {} round(s) of tiles, {} of them refreshes and {} coarse: {} JPEG / {} bytes, {} PNG / {} bytes, {} WebP / {} bytes and {} lossless / {} bytes, {} copied, {} cached, \
              {}µs coding in {}µs of waiting, engine stalled {}µs",
             self.units,
             self.passed_bytes,
@@ -2106,8 +2096,6 @@ impl fmt::Display for Totals {
             self.png_bytes,
             self.webp,
             self.webp_bytes,
-            self.progressive,
-            self.progressive_bytes,
             self.lossless,
             self.lossless_bytes,
             self.copies,
@@ -2675,7 +2663,7 @@ mod tests {
         sink.pass_region_mark(0, (70, 70, 300, 180), crate::protocol::RegionWhy::Moving)
             .await
             .unwrap();
-        sink.pass_tile(64, 64, 64, 64, Format::Progressive, vec![0xC6, 0xCC])
+        sink.pass_tile(64, 64, 64, 64, Format::Median, vec![0xC6, 0xCC])
             .await
             .unwrap();
         sink.pass_copy(0, 40, 0, 0, 1280, 600).await.unwrap();
@@ -2736,7 +2724,7 @@ mod tests {
         let records = run(&out[5]);
         assert_eq!(records.len(), 4, "the end was said twice: {records:?}");
         assert!(
-            matches!(&records[0], ServerMsg::Tile(unit) if unit.format == Format::Progressive && unit.data == [0xC6, 0xCC]),
+            matches!(&records[0], ServerMsg::Tile(unit) if unit.format == Format::Median && unit.data == [0xC6, 0xCC]),
             "{:?}",
             records[0]
         );
@@ -2844,7 +2832,7 @@ mod tests {
     async fn wlshares_tiles_go_as_one_run_an_update() {
         let (sink, mut frame_rx) = video_sink(1280, 800).await;
         for x in (0..1280).step_by(64) {
-            sink.pass_tile(x, 0, 64, 64, Format::Progressive, vec![0xC6; 100])
+            sink.pass_tile(x, 0, 64, 64, Format::Median, vec![0xC6; 100])
                 .await
                 .unwrap();
         }
@@ -2871,7 +2859,7 @@ mod tests {
 
         let half = MAX_BATCH_BYTES / 2;
         for x in [0, 64, 128] {
-            sink.pass_tile(x, 0, 64, 64, Format::Progressive, vec![0xC6; half])
+            sink.pass_tile(x, 0, 64, 64, Format::Median, vec![0xC6; half])
                 .await
                 .unwrap();
         }
@@ -2916,7 +2904,7 @@ mod tests {
             .await
             .unwrap();
         for x in [0, 64] {
-            sink.pass_tile(x, 0, 64, 64, Format::Progressive, vec![0xC6; 100])
+            sink.pass_tile(x, 0, 64, 64, Format::Median, vec![0xC6; 100])
                 .await
                 .unwrap();
         }
@@ -2937,14 +2925,14 @@ mod tests {
         assert!(frame_rx.try_recv().is_err());
 
         let half = MAX_BATCH_BYTES / 2;
-        sink.pass_tile(0, 0, 64, 64, Format::Progressive, vec![0xC6; half])
+        sink.pass_tile(0, 0, 64, 64, Format::Median, vec![0xC6; half])
             .await
             .unwrap();
         sink.pass_region_mark(0, (80, 80, 200, 100), crate::protocol::RegionWhy::Moving)
             .await
             .unwrap();
         for x in [64, 128] {
-            sink.pass_tile(x, 0, 64, 64, Format::Progressive, vec![0xC6; half])
+            sink.pass_tile(x, 0, 64, 64, Format::Median, vec![0xC6; half])
                 .await
                 .unwrap();
         }
