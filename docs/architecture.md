@@ -2639,7 +2639,7 @@ and `GET /api/targets` carries it:
   under Combined Display, which is the gateway's tiles. A `wlshare` target's
   video and its tiles with motion, whose moving regions are H.264, are
   greyed in a browser with no `VideoDecoder`, as the Mac's H.264 is; its
-  progressive and lossless tiles in a page that cannot compose an RDP host's
+  lossless tiles in a page that cannot compose an RDP host's
   pipeline, whose module decodes them; a browser that takes none of them cannot start the
   target. `/api/targets` says which streams a target can pass, as
   `passthroughs`; on `rdp`, `wlshare` and `ard-high-performance` the picture is

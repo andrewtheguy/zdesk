@@ -273,7 +273,7 @@ site_passwd_hash = ""
 # with motion, both greyed for a browser without `VideoDecoder`, that video at
 # 4:4:4 (alpha), H.264 in three planes, greyed for a browser without
 # `VideoDecoder` or WebGL 2, or its
-# progressive tiles; an "ard" Mac's Adaptive picture; or an "rdp" host's graphics
+# lossless tiles; an "ard" Mac's Adaptive picture; or an "rdp" host's graphics
 # pipeline, which is no choice: with `egfx` on every session passes it, composed
 # by the page or, under H.264 full screen, played as video, and a browser that
 # can do neither cannot start the target. Each is described with its target below. An owning browser that comes
@@ -622,8 +622,7 @@ password_ref = "example"
 # browser paints them, and a change the link would take too long to carry comes
 # first as a coarse JPEG that sharpens to the lossless picture once it is still. A
 # `wlshare` target's picture is wlshare's own, passed through: its H.264 video,
-# that video at 4:4:4, its
-# progressive tiles, its tiles with motion or
+# that video at 4:4:4, its tiles with motion or
 # its lossless tiles, chosen at the picker, each
 # coded and paced by wlshare. A passed Mac media stream or RDP graphics pipeline
 # keeps the remote's own quality.
