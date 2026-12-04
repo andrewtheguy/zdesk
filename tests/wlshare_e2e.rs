@@ -136,8 +136,8 @@ struct Size {
 /// By the pixel and not by the 64×64 tile, as [`common::Coverage`] counts the
 /// gateway's own: a WebP, a still or a median rectangle of wlshare's is whatever
 /// rectangle of the desktop changed, the part of each tile a window covers
-/// among them, and only its progressive tiles, and the tiles the gateway codes
-/// of a plain target, lie on the grid.
+/// among them, and only the tiles the gateway codes of a plain target lie on the
+/// grid.
 struct Drawn {
     w: u16,
     h: u16,
@@ -874,8 +874,8 @@ async fn wlshares_marks_of_its_regions_reach_the_page() {
 /// its size, its pixels as `R, G, B`, the formats its tiles came in, and whether
 /// its tiles covered the whole desktop, without which pixels no tile drew are
 /// still the zeros the picture started as. Every tile
-/// is drawn as the page draws it — a WebP by its decoder, a progressive tile by the
-/// page's RemoteFX Progressive decoder in its turn, a copy from the picture — and
+/// is drawn as the page draws it — a WebP by its decoder, a still and a median
+/// tile by the page's readers, a copy from the picture — and
 /// every batch acknowledged, so wlshare keeps sending what it owes.
 async fn picture_of(
     addr: SocketAddr,
@@ -894,9 +894,7 @@ async fn picture_of(
     let (mut size, mut picture, mut formats) =
         ((0u16, 0u16), Vec::new(), std::collections::BTreeSet::new());
     let mut coverage: Option<Drawn> = None;
-    let mut decoder = zdesk_rdp_graphics::proto::progressive::Progressive::new();
     let mut still: Option<ruzstd_decompress::decoding::FrameDecoder> = None;
-    let mut frame_no = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
     while let Ok(Some(msg)) = tokio::time::timeout_at(deadline, ws.next()).await {
         match msg.expect("websocket receive") {
@@ -960,35 +958,6 @@ async fn picture_of(
                                 usize::from(tile.w) * step,
                                 step,
                             );
-                        }
-                        batch::TILE_PROGRESSIVE => {
-                            frame_no += 1;
-                            let stream = wlshare_proto::progressive::stream(
-                                frame_no,
-                                &[(tile.x, tile.y, tile.w, tile.h)],
-                                &[&tile.image],
-                            );
-                            decoder.start_frame();
-                            decoder
-                                .decompress(
-                                    1,
-                                    u32::from(size.0),
-                                    u32::from(size.1),
-                                    &stream,
-                                    usize::MAX,
-                                    |rect, rows, stride| {
-                                        let w = usize::from(rect.right - rect.left);
-                                        put(
-                                            rect.left,
-                                            rect.top,
-                                            w,
-                                            &rows[..stride * usize::from(rect.bottom - rect.top)],
-                                            stride,
-                                            4,
-                                        );
-                                    },
-                                )
-                                .expect("the page's decoder reads wlshare's progressive tile");
                         }
                         batch::TILE_STILL => {
                             let mut source = &tile.image[..];
@@ -1065,7 +1034,7 @@ async fn picture_of(
                             put(tile.x, tile.y, w, &rgba, w * 4, 4);
                         }
                         other => panic!(
-                            "a tile of format {other:#x} in a test that draws WebP, progressive, still and median tiles"
+                            "a tile of format {other:#x} in a test that draws WebP, still and median tiles"
                         ),
                     }
                 }
@@ -1078,53 +1047,6 @@ async fn picture_of(
     }
     let whole = coverage.as_ref().is_some_and(Drawn::whole);
     (size.0, size.1, picture, formats, whole)
-}
-
-/// A session started with wlshare's progressive tiles is sent them alone, passed:
-/// `TILE` records of their own format, every one a tile block, which the page's
-/// RemoteFX Progressive decoder reads into the desktop wlshare's lossless tiles show,
-/// once wlshare has refined them; and wlshare was asked for progressive tiles.
-#[tokio::test]
-#[ignore = "requires Docker or Podman"]
-async fn a_session_started_with_progressive_tiles_is_sent_wlshares_progressive_tiles() {
-    common::init_logging();
-    let (container, vnc_port) = start_wlshare().await;
-    let addr = spawn_app(vnc_port).await;
-    let (w, h, lossless, formats, whole) = picture_of(addr, "wlshare-tiles-motion", 4).await;
-    assert_eq!(
-        formats,
-        [zdesk::protocol::batch::TILE_WEBP].into(),
-        "tiles with motion are lossless WebP while nothing moves"
-    );
-    assert!(whole, "the tiles with motion covered the whole desktop");
-    let (pw, ph, progressive, formats, whole) =
-        picture_of(addr, "wlshare-tiles-progressive", 6).await;
-    assert_eq!((pw, ph), (w, h), "the same desktop");
-    assert!(whole, "the progressive tiles covered the whole desktop");
-    assert_eq!(
-        formats,
-        [zdesk::protocol::batch::TILE_PROGRESSIVE].into(),
-        "progressive tiles alone"
-    );
-    let se: f64 = lossless
-        .iter()
-        .zip(&progressive)
-        .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
-        .sum();
-    let psnr = if se == 0.0 {
-        f64::INFINITY
-    } else {
-        10.0 * (255.0f64.powi(2) * lossless.len() as f64 / se).log10()
-    };
-    assert!(
-        psnr > 40.0,
-        "the progressive picture is {psnr:.1} dB from the lossless one"
-    );
-    let logs = container.logs();
-    assert!(
-        logs.contains("asked for progressive tiles up to quality"),
-        "wlshare was not asked for its progressive tiles:\n{logs}"
-    );
 }
 
 /// A session started with wlshare's lossless tiles is sent them alone, passed:
@@ -1217,67 +1139,6 @@ async fn play_video(container: &Arc<common::Container>, pattern: &str) {
         "kill -0 \"$(cat /tmp/video.pid)\" || { cat /tmp/video.log >&2; exit 1; }".to_owned(),
     )
     .await;
-}
-
-/// A desktop playing a video is sent wlshare's progressive tiles a batch to an
-/// update, each batch acknowledged as soon as it lands, as the fastest page would:
-/// a batch to a tile or two, as the tiles were passed once, was thousands of
-/// acknowledgments a second from the browser. Held by the records a batch carries,
-/// which a batch to an update makes the many tiles of an update over most of the
-/// desktop, whatever rate the machine plays and codes it at.
-#[tokio::test]
-#[ignore = "requires Docker or Podman"]
-async fn a_moving_desktops_progressive_tiles_go_a_batch_to_an_update() {
-    common::init_logging();
-    let (container, vnc_port) = start_wlshare().await;
-    play_video(&container, "snow").await;
-    let addr = spawn_app(vnc_port).await;
-    let cookie = common::login(addr).await;
-    let token = common::claim_session(addr, &cookie).await;
-    let mut ws = common::connect_ws(addr, &token, &cookie).await;
-    ws.send(Message::text(format!(
-        r#"{{"type":"connect","target":"{TARGET}","display":{{"w":1280,"h":800,"scale":100}},"choices":{{"size":"target","passthrough":"wlshare-tiles-progressive"}}}}"#
-    )))
-    .await
-    .unwrap();
-    let (mut batches, mut records, mut bytes, mut acks) = (0u64, 0u64, 0u64, 0u64);
-    let secs = 10.0;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(secs);
-    while let Ok(Some(msg)) = tokio::time::timeout_at(deadline, ws.next()).await {
-        match msg.expect("websocket receive") {
-            Message::Text(text) => assert!(
-                !text.contains(r#""type":"error""#),
-                "session failed: {text}"
-            ),
-            Message::Binary(frame) => {
-                batches += 1;
-                records += common::batch_records(&frame).len() as u64;
-                bytes += frame.len() as u64;
-                let ack = common::paint_ack(&frame);
-                // On the wire: two bytes of header, four of mask, and the text.
-                acks += 6 + ack.len() as u64;
-                ws.send(Message::text(ack))
-                    .await
-                    .expect("acknowledge a batch");
-            }
-            _ => {}
-        }
-    }
-    let mbit = |bytes: u64| bytes as f64 * 8.0 / secs / 1e6;
-    eprintln!(
-        "{batches} batches of {records} records, {:.1} a batch: {:.1} Mbit/s down, {:.3} Mbit/s of acknowledgments up",
-        records as f64 / batches.max(1) as f64,
-        mbit(bytes),
-        mbit(acks)
-    );
-    assert!(
-        records as f64 / secs > 100.0,
-        "the desktop hardly moved: {records} records in {secs} s"
-    );
-    assert!(
-        records >= 32 * batches,
-        "{records} records in {batches} batches: not a batch to an update"
-    );
 }
 
 /// How long the desktop's application records the microphone.

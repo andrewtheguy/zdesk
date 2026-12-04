@@ -2412,7 +2412,6 @@ fn stream_name(passthrough: crate::config::Passthrough) -> String {
         Passthrough::WlshareVideo => "tui.stream.wlshare_video",
         Passthrough::Wlshare444 => "tui.stream.wlshare_444",
         Passthrough::WlshareTilesMotion => "tui.stream.wlshare_tiles_motion",
-        Passthrough::WlshareTilesProgressive => "tui.stream.wlshare_tiles_progressive",
         Passthrough::WlshareTilesLossless => "tui.stream.wlshare_tiles_lossless",
     };
     rust_i18n::t!(key).into_owned()
@@ -4523,7 +4522,7 @@ mod tests {
             "what a session's starter chooses is the type's to offer, and the pipeline is passed unasked: {page}"
         );
         assert!(
-            page.contains(&spec("picker", "offers resize, sound, camera, microphone, wlshare's H.264 video passed through, wlshare's video at 4:4:4 passed through, wlshare's progressive tiles passed through, wlshare's tiles with motion passed through")),
+            page.contains(&spec("picker", "offers resize, sound, camera, microphone, wlshare's H.264 video passed through, wlshare's video at 4:4:4 passed through, wlshare's tiles with motion passed through")),
             "a wlshare target's picture is one of its own, the video where none is named: {page}"
         );
 

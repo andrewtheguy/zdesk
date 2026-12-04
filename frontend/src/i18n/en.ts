@@ -244,12 +244,10 @@ export const en = {
     "This browser can neither compose the host's graphics pipeline, which this target always passes, nor play its H.264 full screen: composing needs WebGL 2 and a cross-origin isolated page, and full screen a VideoDecoder that takes the host's H.264. Use a browser that can, or a target with egfx disabled.",
   "choice.noComposing":
     "This browser cannot compose the host's graphics pipeline: that needs WebGL 2 and a cross-origin isolated page.",
-  "choice.noProgressive":
-    "This page cannot decode wlshare's progressive tiles: that needs WebGL 2 and a cross-origin isolated page.",
   "choice.noLossless":
     "This page cannot decode wlshare's lossless tiles: that needs WebGL 2 and a cross-origin isolated page.",
   "choice.noWlsharePicture":
-    "This browser decodes none of wlshare's pictures: its H.264 video, at 4:2:0 or at 4:4:4, its progressive or lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.",
+    "This browser decodes none of wlshare's pictures: its H.264 video, at 4:2:0 or at 4:4:4, its lossless tiles, which need WebGL 2 and a cross-origin isolated page, or the H.264 of its tiles with motion. Use a browser that does, or a plain vnc target for the same server, which is sent tiles.",
   "choice.noApplePicture":
     "This browser decodes neither of the Mac's pictures, its HEVC or its H.264, which are all this target sends. Use a browser that does, or the Mac's Screen Sharing Standard.",
   "choice.noHevc.page":
@@ -277,9 +275,6 @@ export const en = {
     "wlshare's video at 4:4:4, a colour sample for every pixel, fitted to this browser's link as the video is: a slower link gets a coarser picture, then fewer frames, and the picture is refined once the desktop stops. Crisper text than the video. Where wlshare's encoding agent runs on a Mac and this browser decodes HEVC at 4:4:4, natively or in this page, it is one HEVC stream from the Mac's hardware, decoded by one decoder; Safari, and every browser on an iPhone or iPad, gets the H.264 instead, since its decoder halves HEVC's colour. Otherwise it is three H.264 streams, one for each of the picture's planes, by the host's hardware H.264 encoder where it has one and libx264 otherwise, only the luma's sent where only black and white change, decoded by three of this browser's video decoders and put together with WebGL 2. Never lossless.",
   "choice.wlshare444.none":
     "This browser cannot show wlshare's video at 4:4:4: that needs a video decoder for its H.264, and WebGL 2.",
-  "choice.wlshareProgressive": "Tiles (alpha)",
-  "choice.wlshareProgressive.note":
-    "wlshare's tiles as a Windows host draws without H.264: every tile coarse first and refined once still, what moves sent as the change from what this page holds, a slower link getting coarser first passes, then fewer frames. Crisper text than the video, for more of the host's processor, coded in software. For a link that is not always wide. Decoded by this page, with no video decoder; never lossless.",
   "choice.wlshareMotion": "Settles to lossless",
   "choice.wlshareMotion.note":
     "wlshare's own tiles: lossless WebP where the desktop is still, H.264 only where it moves (by the host's hardware encoder where it has one and libx264 otherwise), lossless again once it stops. A picture that ends lossless, for several times the video's bytes: Wi-Fi or better is recommended, and it is not recommended on a phone or tablet.",
@@ -290,7 +285,7 @@ export const en = {
     "wlshare's tiles, every tile exact, still or moving, with no video: what is still in RDP's planar codec, as a Windows host draws under its Lossless policy, and what moves coded by a median predictor, a slower link getting fewer frames. Many times the video's bytes: a wired connection is recommended, and it is not recommended on a phone or tablet. Decoded by this page, with no video decoder.",
   "choice.kind.adaptive": "Adaptive",
   "choice.kind.adaptive.note":
-    "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, at 4:2:0 or at 4:4:4, or its tiles. Never lossless.",
+    "Fitted to this browser's link, a slower link getting a coarser picture and then fewer frames: wlshare's video, at 4:2:0 or at 4:4:4. Never lossless.",
   "choice.kind.lossless": "Lossless (requires high bandwidth)",
   "choice.kind.lossless.note":
     "Exact once the desktop is still, or throughout, for many times the adaptive pictures' bytes. Wi-Fi or better is recommended for the picture that settles to lossless, and a wired connection for the fully lossless one; not recommended on a phone or tablet.",

@@ -347,8 +347,8 @@ pub struct BatchUnit {
 }
 
 /// One `TILE` record parsed out of a batch frame: a rectangle of the desktop in the
-/// tiles the gateway codes, its image a JPEG or a PNG; or in wlshare's tiles a WebP
-/// or a progressive tile's block.
+/// tiles the gateway codes, its image a JPEG or a PNG; or in wlshare's tiles a WebP,
+/// a still or a median predictor's residuals.
 #[allow(dead_code)]
 pub struct BatchTile {
     pub format: u8,
@@ -478,8 +478,6 @@ pub fn batch_records(frame: &[u8]) -> Vec<BatchRecord> {
                     batch::TILE_WEBP => {
                         image.starts_with(b"RIFF") && image.get(8..12) == Some(b"WEBP")
                     }
-                    // A first pass's block or an upgrade's: 0xCCC6 or 0xCCC7, little-endian.
-                    batch::TILE_PROGRESSIVE => matches!(image.get(..2), Some([0xC6 | 0xC7, 0xCC])),
                     // The still stream's next bytes, a zstd frame's start or not.
                     batch::TILE_STILL => true,
                     // Three zstd frames, of a median predictor's residuals.

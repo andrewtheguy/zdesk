@@ -867,11 +867,6 @@ en = "wlshare's tiles with motion"
 zh-CN = "wlshare 的带运动的图块"
 zh-TW = "wlshare 的含移動的圖塊"
 
-["tui.stream.wlshare_tiles_progressive"]
-en = "wlshare's progressive tiles"
-zh-CN = "wlshare 的渐进式图块"
-zh-TW = "wlshare 的漸進式圖塊"
-
 ["tui.stream.wlshare_tiles_lossless"]
 en = "wlshare's lossless tiles"
 zh-CN = "wlshare 的无损图块"

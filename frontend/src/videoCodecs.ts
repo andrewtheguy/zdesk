@@ -9,7 +9,7 @@
 // H.264 is too unlikely to grey for, so having one is the answer, and a decoder
 // that refuses the stream says so in the session. wlshare's is asked, since its
 // video is the target's default picture and a browser whose decoder refuses it
-// would show nothing where the progressive tiles would draw: the profile
+// would show nothing where its lossless tiles would draw: the profile
 // wlshare codes, as a doubt reads as no, a missing `VideoDecoder` among them.
 //
 // An RDP host's is asked too, and the gateway is told (`rdp_video`): it is what
@@ -19,7 +19,7 @@
 //
 // A browser without a `VideoDecoder` at all starts like any other: everything it
 // cannot decode is greyed at the picker with the reason, and what it can — the
-// gateway's tiles, a Standard Mac's Adaptive picture, wlshare's progressive tiles
+// gateway's tiles, a Standard Mac's Adaptive picture, wlshare's lossless tiles
 // and an RDP host's pipeline without H.264, each decoded by the page — still
 // starts. So the answers say no for it, and the picker greys by them
 // (targetChoices.ts): the Mac's H.264, and wlshare's video, at 4:2:0 and at

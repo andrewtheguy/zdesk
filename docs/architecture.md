@@ -511,7 +511,7 @@ decoder does not take it finds out from that decoder, in the session.
 wlshare's is asked, at High profile, which wlshare codes in hardware and in
 software alike, since its video is that target's default picture: a browser
 whose decoder doubts it has the video and the tiles with motion greyed,
-leaving the progressive tiles. Its video at 4:4:4, three planes of H.264, is
+leaving the lossless tiles. Its video at 4:4:4, three planes of H.264, is
 that High profile's three times, so it is
 greyed where the video is, and where the page has no WebGL 2 canvas off the
 page to put the planes together on (`presentsPlanesView`). Nor is a question asked about a Standard Mac's Adaptive
@@ -526,7 +526,7 @@ does not take the host's H.264 for H.264 full screen. The page's own decoder
 checks, which the socket does not state, leave two more unstartable: a High
 Performance Mac for a browser with neither an HEVC path nor `VideoDecoder`, and
 a `wlshare` target for one with neither a decoder of wlshare's H.264 nor the
-module that decodes its progressive tiles. Do not grow the answers into
+module that decodes its lossless tiles. Do not grow the answers into
 a wider capability negotiation, and do not let either rebuild a session with
 choices nobody made.
 Preserve the announced configuration and color-space behavior in
@@ -580,10 +580,9 @@ since neither end keeps an older layout. That version is also what
 leaves the extensions alone is no reason to move the pin; one that changes
 them is a new version and a new tag.
 
-A `wlshare` target lists one of wlshare's five pictures for every browser,
+A `wlshare` target lists one of wlshare's four pictures for every browser,
 whichever the session was started with, chosen at the picker's Picture group
 (`Passthrough::WlshareVideo`, `Passthrough::Wlshare444`,
-`Passthrough::WlshareTilesProgressive`,
 `Passthrough::WlshareTilesMotion`, `Passthrough::WlshareTilesLossless`), and
 passes its frames untouched. Its video,
 *Video* under the picker's Adaptive, an H.264 stream of the whole desktop at 4:2:0, by the host's
@@ -592,24 +591,8 @@ session that names none, listed alone. *Video 4:4:4 (alpha)* is that video
 at 4:4:4, listed with `WLS4` beside it, which names no codec: wlshare codes
 it as three H.264 streams, one a plane, or, for a browser that decodes HEVC
 at 4:4:4 and where wlshare's encoding agent on a Mac codes it, as HEVC
-([wlshare's video at 4:4:4](#wlshares-video-at-444)). Its progressive tiles are its tiles'
-encoding, `WLST`, listed alone, so that wlshare walks it on the browser's link,
-for a link that is not always wide: every tile, still or moving, one RemoteFX
-Progressive tile block, as a Windows host draws its desktop where it has no
-H.264 — a coarse first pass refined in place once it is still, a changed tile
-the difference from what the page holds — and no stream, never lossless. Each is
-checked to be one 64×64 tile on the grid, cut by the desktop's edge, whose block
-names that tile, and passed as a `TILE` record of its own format
-(`TILE_PROGRESSIVE`). The page decodes them in wire order with the module that
-composes an RDP host's pipeline, its RemoteFX Progressive decoder over the
-desktop, each block put in a stream of its own with the protocol's tables
-(`wlshare_proto::progressive`), which never cross the link: so they need no
-video decoder, and a page that cannot compose the pipeline cannot take them
-either. Each block is coded against what the decoder holds of its tile, so one
-that does not decode, or a batch dropped with blocks in it, leaves the decoder
-holding what wlshare's next blocks are not coded against: it is given back, the
-whole picture is asked for, and no block is decoded until that picture starts.
-Its lossless tiles (experimental) are `WLST` with `WLSL` beside it, for a wired
+([wlshare's video at 4:4:4](#wlshares-video-at-444)).
+Its lossless tiles (experimental) are its tiles' encoding, `WLST`, with `WLSL` beside it, for a wired
 connection:
 every tile that changed exact, still or moving, and no H.264 stream, the
 browser's lag slowing wlshare's updates and never what a tile shows. Where the
@@ -627,8 +610,10 @@ green, red less green and blue less green, each carried as its residuals from
 JPEG-LS's median predictor and framed in zstd alone, the three frames one after
 another. Each is a rectangle inside the desktop of any size, passed as a `TILE`
 record of its own format (`TILE_STILL` streamed, `TILE_MEDIAN` framed), and the
-page decodes a batch's together, at the first one's turn, and draws each in wire
-order with the progressive ones. Its zstd is read by ruzstd-decompress, a zstd
+page decodes a batch's together, at the first one's turn, with the module
+that composes an RDP host's pipeline, so they need no video decoder and a page
+that cannot compose the pipeline cannot take them either, and draws each in
+wire order. Its zstd is read by ruzstd-decompress, a zstd
 decoder in Rust — the fork of ruzstd that hands out every byte as soon as its
 block is decoded, the still stream's newest among them, which ruzstd keeps back
 while a frame goes on: the still bodies in order, fed a block at a time, each
@@ -640,9 +625,11 @@ host's lossless pipeline, and every moving run's planes have their samples taken
 from their residuals (`frontend/wasm/egfx/src/median.rs`), all side by side. In
 Chrome a full-screen video's update at 1920×1080 takes the page 7 to 10 ms
 ([measured](https://github.com/andrewtheguy/wlshare/blob/main/docs/tiles-performance.md#the-median-predictor)).
-A batch that does not decode asks for the whole picture as a progressive tile
-does, and so starts the still stream over.
-Its tiles with motion are the same encoding listed with `WLSD`: lossless WebP tiles
+A batch that does not decode, or one dropped with tiles in it, leaves the
+still stream short of what wlshare's next bodies follow: the decoder is given
+back, the whole picture is asked for, which starts the still stream over, and
+no tile is decoded until that picture starts.
+Its tiles with motion are the same encoding listed alone: lossless WebP tiles
 where the desktop is still and a 4:2:0 H.264 stream of its own for each region
 that moves, by the video's encoder, every region held at wlshare's dial and
 every still lossless — wlshare's picture for a link with room to spare, Wi-Fi
@@ -994,7 +981,7 @@ remote's own. Which passed streams follow the browser's link, and how, is in
 [A passed stream and the browser's link](#a-passed-stream-and-the-browsers-link).
 
 The engines never see the config. The target and the session's choices collapse
-to one `RenderPlan` (`wlshare`, `wlshare_tiles`, `wlshare_codec`, `progressive`,
+to one `RenderPlan` (`wlshare`, `wlshare_tiles`, `wlshare_codec`,
 `apple_media`, `apple_h264`, `hevc_instead`, `apple_standard`, `apple_combined`,
 `rdp_graphics`, `rdp_h264`, `rdp_video`) at the config boundary in
 `TargetConfig::render_plan`, which reaches the coder through the engine-agnostic
@@ -1313,33 +1300,30 @@ frame is read (`VideoSink::pass_planes`, `planes::Planes`):
 #### wlshare's tiles with motion, passed through
 
 wlshare has a second picture encoding, `WLST` (`0x574c5354`), which a `wlshare`
-session started with its tiles, chosen at the picker against its video (*Tiles*,
-*Settles to lossless* or *Fully lossless*), lists in place of `WLSV`. Its tiles with
+session started with its tiles, chosen at the picker against its video
+(*Settles to lossless* or *Fully lossless*), lists in place of `WLSV`. Its tiles with
 motion are a video stream of its own, 4:2:0, for each region that moves, at
 most four at once — H.264, by the wlshare host's hardware encoder where it has
 one and libx264 otherwise — and lossless WebP stills where the desktop is still,
 every tile a stream carried sent again as WebP once it is still, so the picture
-ends lossless. Its progressive tiles are every tile a RemoteFX Progressive tile
-block instead, and its lossless tiles every tile exact, a planar bitmap where
+ends lossless. Its lossless tiles are every tile exact instead, a planar bitmap where
 it is still and a median predictor's residuals where it moves, and no stream
 (above). The tiles with motion are Motion, which this gateway removed because here
 it sat between a native protocol and the page, done where the compositor's
 pixels are coded once; its rules and measurements are wlshare's
 ([The tiles encoding](https://github.com/andrewtheguy/wlshare/blob/main/docs/architecture.md#the-tiles-encoding)).
-Every rectangle of an update is one of ten kinds: a PNG of it, a region
+Every rectangle of an update is one of nine kinds: a WebP of it, a region
 stream's first frame, its next, its end, a copy of what the page holds
 elsewhere, a scroll or a window moved, a tile of it kept in the page's cache
 of tiles, a tile drawn from that cache, a window switched back to or a page
-scrolled back, a progressive tile, the still stream's next planar bitmap, or a
+scrolled back, the still stream's next planar bitmap, or a
 median predictor's residuals.
 Nothing is coded here.
 
 - **Listed with which tiles beside it.** `WLST` goes at the head of the list.
-  For its tiles with motion `WLSD` beside it holds every region's stream at
-  wlshare's dial and every still is lossless; for its progressive tiles, listed
-  alone, wlshare walks its dial down on the browser's lag, the first passes
-  following it, and refines every tile once the link has room; for its
-  lossless tiles, `WLSL` beside it, wlshare sends every tile exact and the lag
+  For its tiles with motion, listed alone, wlshare holds every region's stream
+  at its dial and every still is lossless; for its lossless tiles, `WLSL`
+  beside it, wlshare sends every tile exact and the lag
   slows its updates alone. Every region is H.264, 4:2:0, which wlshare codes with its host's
   hardware encoder where it found one at its startup, the GPU's fixed-function
   block, and with libx264 otherwise; a wlshare with neither does not start, and
@@ -2353,8 +2337,7 @@ at 4:4:4 in another:
 | Passed stream | Who adapts it | What it hears of the browser's link |
 |---|---|---|
 | wlshare's video, at 4:2:0 or at 4:4:4 (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: each frame's quality, then frame rate | Each fence echo is held for the queue ahead of the frame on the browser's link (`VideoSink::fence_hold`) |
-| wlshare's tiles with motion (`wlshare` subtype, passed where chosen) | No one: its moving regions are held at wlshare's dial (`WLSD`) | Each fence echo is held as the video's is, and nothing adapts to it |
-| wlshare's progressive tiles (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: the stage of each first pass, then frame rate | Each fence echo is held as the video's is |
+| wlshare's tiles with motion (`wlshare` subtype, passed where chosen) | No one: its moving regions are held at wlshare's dial | Each fence echo is held as the video's is, and nothing adapts to it |
 | wlshare's lossless tiles (`wlshare` subtype, passed where chosen) | wlshare's `QualityWalk`: frame rate alone, every tile exact | Each fence echo is held as the video's is |
 | An RDP host's graphics pipeline (passed whenever it is on) | The Windows host: frame rate by acknowledgements; under either H.264 choice, its H.264's rate control by its network detection, and its Progressive quality by its socket | Frames are acknowledged once the page has composed them; under either H.264 choice, the detection is answered at the page's pace, and while two large frames wait the host's socket goes unread through a small receive buffer; with High quality, nothing more |
 | A High Performance Mac's HEVC or H.264 (beta), always passed | The Mac's rate controller, a target of 20–60 Mbit/s that a still screen comes far under | Nothing: the delay in its rate reports ends at the gateway |
@@ -2363,8 +2346,7 @@ at 4:4:4 in another:
 - **wlshare** walks its video's quality: each frame is coded coarser as the
   link falls behind, and once the quality is on its floor fewer of them go,
   the frames coming back before the quality as it clears, and a desktop that
-  stops is refined; its progressive tiles walk their first passes' stage, then
-  the frame rate, and its lossless tiles the frame rate alone. See
+  stops is refined; its lossless tiles walk the frame rate alone. See
   [wlshare's stream, passed through](#wlshares-stream-passed-through).
 - **A Windows host** has no quality dial for a client to turn, but it has its
   own network detection. Every session with the pipeline takes part in it, and
@@ -2584,7 +2566,7 @@ and `GET /api/targets` carries it:
 | `rdp` | yes | shown | said, not offered: the graphics pipeline, always passed | shown: high quality, H.264 full screen or H.264 region | shown |
 | `rdp` with `egfx = false` | no | shown | hidden | hidden | shown |
 | `vnc` | no | hidden | hidden | hidden | hidden |
-| `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video at 4:4:4 (alpha), its progressive tiles (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
+| `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video at 4:4:4 (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
 | `vnc`, `ard` | no | hidden | shown, as Picture: the Mac's Adaptive picture, passed (beta), greyed under Combined Display, or the gateway's tiles of its Full quality; and as Displays: one at a time (beta) or Combined (alpha) | hidden | hidden |
 | `vnc`, `ard` with `virtual_display` | yes | hidden | shown, as Picture only, as for `ard`: a virtual display is one screen, so there is no Displays row | hidden | hidden |
 | `vnc`, `ard-high-performance` | yes | hidden: always carried | shown, as Picture: the Mac's HEVC or its H.264 (beta), always passed | hidden | hidden |
@@ -2640,13 +2622,12 @@ and `GET /api/targets` carries it:
   first, its pictures shown under the chosen kind. Adaptive, paced to the link,
   is Video, wlshare's H.264 of the whole desktop, which `connect` names as
   `wlshare-video` and which a session that names none is sent, taken first,
-  Video 4:4:4 (alpha), that video at 4:4:4, `wlshare-444`, and
-  Tiles (alpha), `wlshare-tiles-progressive`. Lossless, for a link with room
+  and Video 4:4:4 (alpha), that video at 4:4:4, `wlshare-444`. Lossless, for a link with room
   and not meant for a phone, a tablet or a page of tight memory
   ([The client and its bundle](#the-client-and-its-bundle)), is Settles to lossless,
   `wlshare-tiles-motion`, for which the picker recommends Wi-Fi or better, and
   Fully lossless (experimental), `wlshare-tiles-lossless`, for which it
-  recommends a wired connection. All six are passed, so no label says so.
+  recommends a wired connection. All four are passed, so no label says so.
 - **Offered but unavailable is greyed, with the reason.** The Mac's HEVC
   is greyed wherever the browser cannot take it: one that does not decode the
   Mac's HEVC, or a gateway with no HEVC decoder archive to serve a browser that
@@ -2811,7 +2792,7 @@ its batch, since a batch is shown once, and so does the last record of one
 FramebufferUpdate of wlshare's tiles. The engine gathers an update's records and
 hands them on together, cutting them at a batch's 256 KiB. Handed on as they
 were read, they went one or two to a batch on a link that kept up, and every
-batch is acknowledged: a picture of small progressive tiles cost thousands of
+batch is acknowledged: a picture of many small tiles cost thousands of
 acknowledgments a second, megabits a second from the browser. An update cut so
 is shown whole: every batch of it but its last has the frame flag `0x01`,
 continued, and the paint worker holds a continued batch, acknowledging it at
@@ -2819,7 +2800,7 @@ once, as the rest of its update is behind that acknowledgment, and draws it
 with the next batch that is not, or ahead of whatever command comes first.
 The canvas is shown whenever the worker's task ends, so an update drawn a
 batch at a time was shown part one frame and part the last: a moving picture
-of lossless or progressive tiles torn along its runs' rows. Receivers reject
+of lossless tiles torn along its runs' rows. Receivers reject
 unknown operations and truncated records, and reject any other frame flag. A `VIDEO` record's own flags byte
 is `0x01` for a keyframe, and for a unit that is one strip of the picture
 ([in strips](#apples-media-stream-passed-through)) `0x02`, with the strip's
