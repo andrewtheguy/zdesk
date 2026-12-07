@@ -864,7 +864,10 @@ subtype (on `remoteOs` because a display's own tab hears it and not `connected`)
   and rotation (clockwise) count from the gesture's start, and no wheel beside
   them. It sends a page nothing for the double-tap.
 - Firefox sends a pinch as Ctrl-wheel events with no end; the page ends one after
-  300 ms without another.
+  300 ms without another. Its deltaY is linear, -100 times the magnification,
+  which the page reads with Chromium's inverse, so a Firefox pinch zooms the Mac
+  a little further than the fingers did (a deltaY of -30 is sent as 0.35, not
+  0.30).
 
 So a smart zoom passes from Chromium, a rotation from Safari, and a pinch from
 either.

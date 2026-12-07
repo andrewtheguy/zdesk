@@ -392,7 +392,8 @@ impl Backlog {
 ///   whichever side of the glide's sum keeps the later of the two last: a
 ///   swipe held with its coasting lifts after its glide, and a coasting held
 ///   with the next touch ends before it. A touch, coasting and touch again are
-///   one touch after the coasting.
+///   one touch after the coasting. A wheel's notch sheds a coasting held
+///   before it.
 #[derive(Default)]
 struct HeldMotion {
     pointer: Option<(i32, i32)>,
@@ -434,8 +435,12 @@ impl HeldMotion {
                 self.coast_last = true;
             }
             ClientMsg::Wheel { dx, dy, unit } => {
+                // A wheel's notch interrupts the coasting held before it, which
+                // is shed rather than started after it.
                 if unit == WheelUnit::Pixel {
                     self.coast_last = false;
+                } else {
+                    self.coast = (0.0, 0.0);
                 }
                 // Held under the cap a single event is spent under, so what is
                 // shed is shed here rather than carried as a number that only grows.
@@ -3917,6 +3922,9 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
     let mut held = HeldMotion::default();
     // The pointer is between Combined Display's screens, where it was last moved.
     let mut off_screen = false;
+    // Whether the open pinch and rotation began on a screen, and so go on
+    // wherever the pointer is.
+    let mut admitted = (false, false);
 
     let result = loop {
         let gesture_ends = wheel.gesture_ends();
@@ -4177,18 +4185,32 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     other => other,
                 };
                 // Between Combined Display's screens a press, a wheel or a
-                // gesture has no screen to act on. A release and a gesture's end
-                // still go, so a drag or a pinch that ends in a gap leaves nothing
-                // held on the Mac.
-                if off_screen
+                // gesture has no screen to act on. A release still goes, so a drag
+                // that ends in a gap leaves no button held on the Mac. A pinch or
+                // a rotation goes whole or not at all, by where it began.
+                let gesture = match &input {
+                    ClientMsg::Magnify { phase, .. } => Some((&mut admitted.0, *phase)),
+                    ClientMsg::Rotate { phase, .. } => Some((&mut admitted.1, *phase)),
+                    _ => None,
+                };
+                if let Some((admitted, phase)) = gesture {
+                    if phase == GesturePhase::Began {
+                        *admitted = !off_screen;
+                    }
+                    let goes = *admitted;
+                    if phase == GesturePhase::Ended {
+                        *admitted = false;
+                    }
+                    if !goes {
+                        continue;
+                    }
+                } else if off_screen
                     && matches!(
                         input,
                         ClientMsg::MouseButton { pressed: true, .. }
                             | ClientMsg::Wheel { .. }
                             | ClientMsg::Coast { .. }
                             | ClientMsg::SmartZoom
-                            | ClientMsg::Magnify { phase: GesturePhase::Began | GesturePhase::Changed, .. }
-                            | ClientMsg::Rotate { phase: GesturePhase::Began | GesturePhase::Changed, .. }
                     )
                 {
                     continue;
@@ -15943,6 +15965,18 @@ mod tests {
         held.hold(ClientMsg::Coast { dx: 0.0, dy: 5.0 });
         held.hold(glide(10.0));
         assert_eq!(kinds(&mut held), ["coast", "glide"], "the last touch last");
+        held.hold(glide(10.0));
+        held.hold(ClientMsg::Coast { dx: 0.0, dy: 5.0 });
+        held.hold(ClientMsg::Wheel {
+            dx: 0.0,
+            dy: 1.0,
+            unit: WheelUnit::Notch,
+        });
+        assert_eq!(
+            kinds(&mut held),
+            ["glide", "glide"],
+            "a notch sheds the coasting"
+        );
     }
 
     /// What waits behind a slow uplink is where the pointer is and how far the

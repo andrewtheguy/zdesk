@@ -9,7 +9,10 @@
 //     Ctrl-wheel of no distance in its place. It sends a pinch as Ctrl-wheels whose
 //     deltaY is -100 ln(scale), and ends the pinch with one more of no distance.
 //     It gives a rotation no angle at all. Firefox sends a pinch as Ctrl-wheels
-//     too, with no end, which the idle gap below ends.
+//     too, with no end, which the idle gap below ends. Its deltaY is linear,
+//     -100 times the magnification, which the Chromium inverse here reads a
+//     little large (a deltaY of -30, a magnification of 0.30, is sent as 0.35):
+//     a Firefox pinch zooms the Mac a little further than the fingers did.
 //   - Safari sends a pinch and a rotation as WebKit's `gesture*` events, whose
 //     scale and rotation count from the gesture's start, and no wheel alongside.
 //     It sends a page nothing for the double-tap.
@@ -38,8 +41,12 @@ export interface WebKitGesture {
 }
 
 export interface MacGestures {
-  /** Spend a WheelEvent that is a gesture, and say whether it was one. */
-  wheel(e: WheelGesture): boolean;
+  /**
+   * Spend a WheelEvent that is a gesture, and say whether it was one. A browser
+   * marks a pinch with ctrlKey; `control` says the Control key is physically
+   * held, which makes a Ctrl-wheel the wheel it is.
+   */
+  wheel(e: WheelGesture, control?: boolean): boolean;
   /** Spend one of WebKit's `gesturestart`/`gesturechange`/`gestureend`. */
   webkit(e: WebKitGesture): void;
   /** End whatever gesture is still open. */
@@ -70,11 +77,8 @@ export function macGestures(
     }
   };
 
-  // A pinch of Ctrl-wheels, and the timer that ends it. `lapsed` is a pinch
-  // the timer ended, whose own end Chromium may still send: fingers held still
-  // past the pause, then lifted. That end is no smart zoom.
+  // A pinch of Ctrl-wheels, and the timer that ends it.
   let pinch = false;
-  let lapsed = false;
   let idle: unknown = null;
   const endPinch = () => {
     if (idle !== null) {
@@ -104,10 +108,9 @@ export function macGestures(
   };
 
   return {
-    wheel(e) {
-      if (!e.ctrlKey) {
+    wheel(e, control = false) {
+      if (!e.ctrlKey || control) {
         endPinch();
-        lapsed = false;
         return false;
       }
       // WebKit's gesture carries the pinch.
@@ -117,14 +120,12 @@ export function macGestures(
       if (e.deltaX === 0 && e.deltaY === 0) {
         if (pinch) {
           endPinch();
-        } else if (!lapsed) {
+        } else {
           send({ type: "smartZoom" });
         }
-        lapsed = false;
         return true;
       }
       pinch = true;
-      lapsed = false;
       step("magnify", Math.exp(-e.deltaY / 100) - 1);
       if (idle !== null) {
         timers.clear(idle);
@@ -132,7 +133,6 @@ export function macGestures(
       idle = timers.set(() => {
         idle = null;
         endPinch();
-        lapsed = true;
       }, PINCH_IDLE_MS);
       return true;
     },
@@ -166,7 +166,8 @@ export function macGestures(
 // smoothly, each no larger than the last and a few percent smaller. So a glide
 // coasts from the sixth step in a row that is no larger than the one before and
 // at least four fifths of it, the six a tenth smaller over all, until a step jumps
-// past the last (the fingers are back) or the steps stop. A steady glide's equal
+// past the last or turns to another axis or direction (the fingers are back),
+// or the steps stop. A steady glide's equal
 // steps never shrink a tenth; a hand slowing smoothly before it lifts is taken
 // for coasting a little early, which ends its gesture before the last few
 // points. On a flick measured in Chrome the coasting was found 50 ms after the
@@ -184,13 +185,23 @@ export interface GlideStep {
 /** Say of each of a glide's wheel events whether it is the coasting. */
 export function coastReader(): (e: GlideStep) => boolean {
   let coasting = false;
-  let last: { step: number; at: number } | null = null;
+  // The step's size, and its way: the axis it moves more on and the sign.
+  let last: { step: number; way: number; at: number } | null = null;
   // The run of steps that shrink smoothly: how many, and the step it began at.
   let run = 0;
   let from = 0;
   return (e) => {
     const step = Math.max(Math.abs(e.deltaX), Math.abs(e.deltaY));
-    if (last === null || e.timeStamp - last.at > COAST_GAP_MS) {
+    const way =
+      Math.abs(e.deltaX) > Math.abs(e.deltaY)
+        ? 2 * Math.sign(e.deltaX)
+        : Math.sign(e.deltaY);
+    // Another axis or direction is the fingers on a new glide.
+    if (
+      last === null ||
+      e.timeStamp - last.at > COAST_GAP_MS ||
+      (way !== 0 && last.way !== 0 && way !== last.way)
+    ) {
       coasting = false;
       run = 0;
       from = step;
@@ -205,7 +216,7 @@ export function coastReader(): (e: GlideStep) => boolean {
       run = 0;
       from = step;
     }
-    last = { step, at: e.timeStamp };
+    last = { step, way, at: e.timeStamp };
     return coasting;
   };
 }

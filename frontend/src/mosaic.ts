@@ -119,8 +119,9 @@ export function mosaicToFramebuffer(
  * its framebuffer's pixels. Without a composition everything passes through.
  *
  * Between screens Apple's viewer sends nothing, and a press, a wheel or a
- * gesture there has no screen to act on either. A release and a gesture's end
- * still go, so a drag or a pinch that ends in a gap leaves nothing held on the Mac.
+ * gesture there has no screen to act on either. A release still goes, so a
+ * drag that ends in a gap leaves no button held on the Mac. A pinch or a
+ * rotation goes whole or not at all, by where it began.
  */
 export function mosaicSender(
   send: (msg: ClientMsg) => void,
@@ -131,9 +132,20 @@ export function mosaicSender(
     (msg.type === "mouseButton" && msg.pressed) ||
     msg.type === "wheel" ||
     msg.type === "coast" ||
-    msg.type === "smartZoom" ||
-    ((msg.type === "magnify" || msg.type === "rotate") &&
-      msg.phase !== "ended");
+    msg.type === "smartZoom";
+  // Each gesture that began on a screen, which goes on wherever the pointer is.
+  const admitted = { magnify: false, rotate: false };
+  const gesture = (msg: ClientMsg & { type: "magnify" | "rotate" }) => {
+    if (msg.phase === "began") {
+      admitted[msg.type] = !offScreen;
+    }
+    if (admitted[msg.type]) {
+      send(msg);
+    }
+    if (msg.phase === "ended") {
+      admitted[msg.type] = false;
+    }
+  };
   return (msg) => {
     const view = currentView();
     if (!view) {
@@ -145,6 +157,8 @@ export function mosaicSender(
       if (at) {
         send({ ...msg, ...at });
       }
+    } else if (msg.type === "magnify" || msg.type === "rotate") {
+      gesture(msg);
     } else if (!(offScreen && blocked(msg))) {
       send(msg);
     }

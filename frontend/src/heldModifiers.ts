@@ -85,6 +85,16 @@ export class HeldModifiers {
     return lapsed;
   }
 
+  /// Whether a key of `family` is physically down.
+  holds(family: Family): boolean {
+    for (const held of this.held.values()) {
+      if (held === family) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Forget everything held, for a caller that has released it all itself.
   clear(): void {
     this.held.clear();

@@ -18,7 +18,7 @@ use crate::config::{
 };
 use crate::feedback::LinkFeedback;
 use crate::mic::{MicBridge, MicSignal};
-use crate::protocol::{ClientMsg, HostDisplay, MouseButton, ServerMsg};
+use crate::protocol::{ClientMsg, GesturePhase, HostDisplay, MouseButton, ServerMsg};
 use crate::{rdp, vnc};
 
 /// Capacity of the engine→client frame channels. Bounded so a slow browser
@@ -431,13 +431,15 @@ impl EngineSlot {
     }
 }
 
-/// Keys and buttons an engine has been told are down, as the
-/// inputs that would release them. Followed from the input as it is forwarded,
+/// Keys, buttons and a trackpad's pinch and rotation an engine has been told
+/// are down or open, as the inputs that would release or end them. Followed from the input as it is forwarded,
 /// so it is exactly what the remote was told, whichever browser told it.
 #[derive(Default)]
 struct HeldInput {
     keys: std::collections::BTreeSet<String>,
     buttons: Vec<MouseButton>,
+    /// Whether a pinch and a rotation are open.
+    gestures: (bool, bool),
 }
 
 impl HeldInput {
@@ -473,6 +475,8 @@ impl HeldInput {
             } => {
                 self.buttons.retain(|held| held != button);
             }
+            ClientMsg::Magnify { phase, .. } => self.gestures.0 = *phase != GesturePhase::Ended,
+            ClientMsg::Rotate { phase, .. } => self.gestures.1 = *phase != GesturePhase::Ended,
             _ => {}
         }
     }
@@ -495,7 +499,24 @@ impl HeldInput {
                     pressed: false,
                     clicks: 1,
                 });
-        keys.chain(buttons).collect()
+        let (magnify, rotate) = std::mem::take(&mut self.gestures);
+        let ended = |open: bool, msg: ClientMsg| open.then_some(msg);
+        keys.chain(buttons)
+            .chain(ended(
+                magnify,
+                ClientMsg::Magnify {
+                    by: 0.0,
+                    phase: GesturePhase::Ended,
+                },
+            ))
+            .chain(ended(
+                rotate,
+                ClientMsg::Rotate {
+                    by: 0.0,
+                    phase: GesturePhase::Ended,
+                },
+            ))
+            .collect()
     }
 }
 
@@ -4626,12 +4647,26 @@ mod tests {
                 clicks: 1,
             },
         );
+        // A pinch open, and a rotation already ended.
+        for (by, phase) in [(0.1, GesturePhase::Began), (0.1, GesturePhase::Changed)] {
+            mgr.forward_input(att.id, ClientMsg::Magnify { by, phase });
+        }
+        for phase in [GesturePhase::Began, GesturePhase::Ended] {
+            mgr.forward_input(att.id, ClientMsg::Rotate { by: 0.0, phase });
+        }
         drain(&mut input_rx);
 
-        // The socket drops with Control and the button still down: the browser
-        // can no longer let go of them, so the gateway does.
+        // The socket drops with Control and the button still down and the pinch
+        // open: the browser can no longer let go of them, so the gateway does.
         mgr.detach(att.id);
-        assert_eq!(drain(&mut input_rx), ["ControlLeft false", "Left false"]);
+        assert_eq!(
+            drain(&mut input_rx),
+            [
+                "ControlLeft false",
+                "Left false",
+                "Magnify { by: 0.0, phase: Ended }"
+            ]
+        );
 
         // The reattach resumes the engine with nothing left to release, and its
         // repaint waits for the page's display socket.

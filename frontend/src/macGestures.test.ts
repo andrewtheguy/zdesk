@@ -62,15 +62,16 @@ test("a pinch that never says it ended ends after a pause, or at a plain scroll"
   assert.deepEqual(sent.at(-1), { type: "magnify", by: 0, phase: "ended" });
 });
 
-test("a paused pinch's late end is no smart zoom, and the next double-tap is", () => {
+test("a smart zoom after a paused pinch is one, and a held Control's wheel a wheel", () => {
   const { sent, gestures, lapse } = rig();
   gestures.wheel(ctrl(5));
   lapse();
   sent.length = 0;
   assert.equal(gestures.wheel(ctrl(0)), true);
-  assert.deepEqual(sent, []);
-  gestures.wheel(ctrl(0));
   assert.deepEqual(sent, [{ type: "smartZoom" }]);
+  sent.length = 0;
+  assert.equal(gestures.wheel(ctrl(100), true), false);
+  assert.deepEqual(sent, []);
 });
 
 test("WebKit's gesture is a pinch and a rotation, each from the last event", () => {
@@ -172,6 +173,17 @@ test("a steady glide never coasts, and fingers back end a coasting", () => {
   );
   assert.equal(read.at(-1), true);
   assert.equal(again({ deltaX: 60, deltaY: 0, timeStamp: 60 }), false);
+  // A new glide on another axis, or the other way, within the gap.
+  const turn = coastReader();
+  for (const [i, dy] of decay.entries()) {
+    turn({ deltaX: 0, deltaY: dy, timeStamp: i * 8 });
+  }
+  assert.equal(turn({ deltaX: 20, deltaY: 0, timeStamp: 56 }), false);
+  const back = coastReader();
+  for (const [i, dy] of decay.entries()) {
+    back({ deltaX: 0, deltaY: dy, timeStamp: i * 8 });
+  }
+  assert.equal(back({ deltaX: 0, deltaY: -30, timeStamp: 56 }), false);
   // A pause past the gap starts over.
   assert.equal(again({ deltaX: 30, deltaY: 0, timeStamp: 300 }), false);
 });

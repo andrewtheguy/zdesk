@@ -3142,7 +3142,10 @@ export function useRemoteDesktop(
       releaseLiftedButtons(e);
       releaseLapsedPointer(e);
       moveTo(e);
-      if (takesGesturesRef.current && trackpad.wheel(e)) {
+      if (
+        takesGesturesRef.current &&
+        trackpad.wheel(e, heldModifiers.holds("control"))
+      ) {
         return;
       }
       const wheel = wheelFromEvent(e);
