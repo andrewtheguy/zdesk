@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type MosaicView,
   mosaicDensity,
   mosaicSender,
   mosaicToFramebuffer,
@@ -103,6 +104,28 @@ test("a pointer between screens sends nothing, and neither do its presses", () =
     { type: "rotate", by: 5, phase: "began" },
     { type: "rotate", by: 5, phase: "changed" },
     { type: "rotate", by: 0, phase: "ended" },
+  ]);
+});
+
+test("a pinch keeps its admission when the composition comes or goes", () => {
+  const sent: ClientMsg[] = [];
+  let view: MosaicView | null = null;
+  const send = mosaicSender(
+    (msg) => sent.push(msg),
+    () => view,
+  );
+  // Begun with the gateway composing, it goes on once the page does.
+  send({ type: "magnify", by: 0.1, phase: "began" });
+  view = mosaicView(regions, 1);
+  send({ type: "mouseMove", x: 100, y: 850 });
+  send({ type: "magnify", by: 0, phase: "ended" });
+  // Begun in the page's gap, it stays dropped once the gateway composes.
+  send({ type: "magnify", by: 0.1, phase: "began" });
+  view = null;
+  send({ type: "magnify", by: 0, phase: "ended" });
+  assert.deepEqual(sent, [
+    { type: "magnify", by: 0.1, phase: "began" },
+    { type: "magnify", by: 0, phase: "ended" },
   ]);
 });
 

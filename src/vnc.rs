@@ -4086,12 +4086,15 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                         };
                         let open = tab.lock().unwrap().as_ref().is_some_and(|tab| tab.display == on);
                         match (*made, leg.filter(|_| open)) {
-                            // A release from a tab already gone — the session
-                            // lets go of what its socket left held — still
-                            // reaches the Mac, which would otherwise keep it down.
+                            // A release or a gesture's end from a tab already
+                            // gone — the session lets go of what its socket left
+                            // held — still reaches the Mac, which would otherwise
+                            // keep it down or open.
                             (
                                 made @ (ClientMsg::Key { pressed: false, .. }
-                                | ClientMsg::MouseButton { pressed: false, .. }),
+                                | ClientMsg::MouseButton { pressed: false, .. }
+                                | ClientMsg::Magnify { phase: GesturePhase::Ended, .. }
+                                | ClientMsg::Rotate { phase: GesturePhase::Ended, .. }),
                                 None,
                             ) => (made, None),
                             (_, None) => continue,

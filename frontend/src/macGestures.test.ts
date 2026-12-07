@@ -27,27 +27,25 @@ function rig() {
 
 const ctrl = (deltaY: number) => ({ deltaX: 0, deltaY, ctrlKey: true });
 
-test("Chromium's Ctrl-wheel of no distance is a smart zoom unless it ends a pinch", () => {
+test("Chromium's Ctrl-wheel of no distance is a smart zoom, even in a pinch", () => {
   const { sent, gestures } = rig();
   assert.equal(gestures.wheel(ctrl(0)), true);
   assert.deepEqual(sent, [{ type: "smartZoom" }]);
 
+  // Blink never hands a page the pinch's own end, so one of no distance within
+  // the pause is a double-tap, which ends the pinch first.
   sent.length = 0;
   assert.equal(gestures.wheel(ctrl(-10)), true);
   assert.equal(gestures.wheel(ctrl(-10)), true);
   assert.equal(gestures.wheel(ctrl(0)), true);
   assert.deepEqual(
     sent.map((m) => (m.type === "magnify" ? m.phase : m.type)),
-    ["began", "changed", "ended"],
+    ["began", "changed", "ended", "smartZoom"],
   );
   // Chromium's deltaY is -100 ln(scale).
   const first = sent[0];
   assert.ok(first.type === "magnify");
   assert.ok(Math.abs(first.by - (Math.exp(0.1) - 1)) < 1e-9);
-
-  sent.length = 0;
-  gestures.wheel(ctrl(0));
-  assert.deepEqual(sent, [{ type: "smartZoom" }]);
 });
 
 test("a pinch that never says it ended ends after a pause, or at a plain scroll", () => {
@@ -184,6 +182,22 @@ test("a steady glide never coasts, and fingers back end a coasting", () => {
     back({ deltaX: 0, deltaY: dy, timeStamp: i * 8 });
   }
   assert.equal(back({ deltaX: 0, deltaY: -30, timeStamp: 56 }), false);
+  // A diagonal coasting whose larger axis wobbles still coasts.
+  const diagonal = coastReader();
+  const slant = [
+    [24, 23],
+    [23, 22],
+    [22, 21],
+    [21, 20],
+    [20, 19],
+    [19, 19],
+    [18, 19],
+    [18, 17],
+  ];
+  const slid = slant.map(([dx, dy], i) =>
+    diagonal({ deltaX: dx, deltaY: dy, timeStamp: i * 8 }),
+  );
+  assert.deepEqual(slid.slice(5), [true, true, true]);
   // A pause past the gap starts over.
   assert.equal(again({ deltaX: 30, deltaY: 0, timeStamp: 300 }), false);
 });

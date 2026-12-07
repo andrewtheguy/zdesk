@@ -7,8 +7,9 @@
 //
 //   - Chromium takes a two-finger double-tap for itself and gives the page a single
 //     Ctrl-wheel of no distance in its place. It sends a pinch as Ctrl-wheels whose
-//     deltaY is -100 ln(scale), and ends the pinch with one more of no distance.
-//     It gives a rotation no angle at all. Firefox sends a pinch as Ctrl-wheels
+//     deltaY is -100 ln(scale). The pinch's own end, a wheel of no distance
+//     marked ended, Blink drops before a page sees it, so the idle gap below
+//     ends a pinch. It gives a rotation no angle at all. Firefox sends a pinch as Ctrl-wheels
 //     too, with no end, which the idle gap below ends. Its deltaY is linear,
 //     -100 times the magnification, which the Chromium inverse here reads a
 //     little large (a deltaY of -30, a magnification of 0.30, is sent as 0.35):
@@ -118,11 +119,8 @@ export function macGestures(
         return true;
       }
       if (e.deltaX === 0 && e.deltaY === 0) {
-        if (pinch) {
-          endPinch();
-        } else {
-          send({ type: "smartZoom" });
-        }
+        endPinch();
+        send({ type: "smartZoom" });
         return true;
       }
       pinch = true;
@@ -185,22 +183,26 @@ export interface GlideStep {
 /** Say of each of a glide's wheel events whether it is the coasting. */
 export function coastReader(): (e: GlideStep) => boolean {
   let coasting = false;
-  // The step's size, and its way: the axis it moves more on and the sign.
-  let last: { step: number; way: number; at: number } | null = null;
+  // The last step's size and its way: the unit vector of the axis it moved
+  // more on, signed.
+  let last: { step: number; way: [number, number]; at: number } | null = null;
   // The run of steps that shrink smoothly: how many, and the step it began at.
   let run = 0;
   let from = 0;
   return (e) => {
     const step = Math.max(Math.abs(e.deltaX), Math.abs(e.deltaY));
-    const way =
+    const way: [number, number] =
       Math.abs(e.deltaX) > Math.abs(e.deltaY)
-        ? 2 * Math.sign(e.deltaX)
-        : Math.sign(e.deltaY);
-    // Another axis or direction is the fingers on a new glide.
+        ? [Math.sign(e.deltaX), 0]
+        : [0, Math.sign(e.deltaY)];
+    // A step that moves less than half its size the last step's way turns to
+    // another axis or reverses: the fingers on a new glide. A diagonal's
+    // wobble between its axes keeps more than that.
+    const along = last ? e.deltaX * last.way[0] + e.deltaY * last.way[1] : 0;
     if (
       last === null ||
       e.timeStamp - last.at > COAST_GAP_MS ||
-      (way !== 0 && last.way !== 0 && way !== last.way)
+      (step > 0 && along < step / 2)
     ) {
       coasting = false;
       run = 0;

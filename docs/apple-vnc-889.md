@@ -857,9 +857,10 @@ subtype (on `remoteOs` because a display's own tab hears it and not `connected`)
 
 - Chromium takes a two-finger double-tap for itself and gives the page a single
   Ctrl-wheel event with no distance in its place. It sends a pinch as Ctrl-wheel
-  events whose distance is −100 ln(scale), ending it with one more of no
-  distance, so a Ctrl-wheel of no distance is a smart zoom unless it ends a
-  pinch. It gives a rotation no angle: at most a sliver of pinch.
+  events whose distance is −100 ln(scale). Its own end, one more of no distance
+  marked ended, Blink drops before the page, so a Ctrl-wheel of no distance is
+  always a smart zoom and the page ends a pinch after 300 ms without another.
+  It gives a rotation no angle: at most a sliver of pinch.
 - Safari sends a pinch and a rotation as WebKit's `gesture…` events, whose scale
   and rotation (clockwise) count from the gesture's start, and no wheel beside
   them. It sends a page nothing for the double-tap.

@@ -150,6 +150,13 @@ export function mosaicSender(
     const view = currentView();
     if (!view) {
       offScreen = false;
+    }
+    // Followed with no composition too, so a gesture keeps its admission
+    // when the page takes the composition over, or gives it to the gateway,
+    // mid-pinch: the gateway follows its own the same way.
+    if (msg.type === "magnify" || msg.type === "rotate") {
+      gesture(msg);
+    } else if (!view) {
       send(msg);
     } else if (msg.type === "mouseMove") {
       const at = mosaicToFramebuffer(view, msg.x, msg.y);
@@ -157,8 +164,6 @@ export function mosaicSender(
       if (at) {
         send({ ...msg, ...at });
       }
-    } else if (msg.type === "magnify" || msg.type === "rotate") {
-      gesture(msg);
     } else if (!(offScreen && blocked(msg))) {
       send(msg);
     }
