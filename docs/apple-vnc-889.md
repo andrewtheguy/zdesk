@@ -852,8 +852,8 @@ one the Mac gives a version 1 message, which has neither. Each gesture ends a
 glide's open gesture before it, as a click does.
 
 The page learns of them only as each browser reports them, and sends them only
-to a session whose `connected` says `gestures`, which is a Mac's on either Apple
-subtype; any other session is sent a pinch as the wheel it came as.
+to a session whose `remoteOs` says `gestures`, which is a Mac's on either Apple
+subtype (on `remoteOs` because a display's own tab hears it and not `connected`); any other session is sent a pinch as the wheel it came as.
 
 - Chromium takes a two-finger double-tap for itself and gives the page a single
   Ctrl-wheel event with no distance in its place. It sends a pinch as Ctrl-wheel

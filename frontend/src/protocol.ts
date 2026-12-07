@@ -42,8 +42,8 @@ export type ClientMsg =
       clicks: number;
     }
   | { type: "wheel"; dx: number; dy: number; unit: WheelUnit }
-  // A trackpad's gestures at the pointer, sent only to a session whose
-  // `connected` says `gestures`: see macGestures.ts. A smart zoom is a
+  // A trackpad's gestures at the pointer, sent only to a remote whose
+  // `remoteOs` says `gestures`: see macGestures.ts. A smart zoom is a
   // two-finger double-tap; a pinch's `by` is how much larger since the last, a
   // rotation's degrees since the last, counterclockwise positive.
   | { type: "smartZoom" }
@@ -260,9 +260,6 @@ export type ControlMsg =
       subtype: string | null;
       resize: boolean;
       audio: boolean;
-      // Whether this session takes a trackpad's gestures as a Mac's own: a
-      // Mac's, on either Apple subtype. See macGestures.ts.
-      gestures: boolean;
       // The remote's own stream this session passes untouched — "rdp-graphics",
       // "apple-media", "apple-h264", "apple-adaptive", "wlshare-video",
       // "wlshare-444", "wlshare-tiles-motion" or
@@ -388,7 +385,10 @@ export type ControlMsg =
   // Whether the remote runs macOS, discovered by the engine as it connects.
   // The browser uses it to decide whether selected local Command shortcuts stay
   // Command or become remote Control.
-  | { type: "remoteOs"; macos: boolean }
+  // `gestures`: whether the remote takes a trackpad's gestures as a Mac's own,
+  // a Mac's on either Apple subtype. Here rather than on `connected` because a
+  // display's own tab hears this and not that. See macGestures.ts.
+  | { type: "remoteOs"; macos: boolean; gestures: boolean }
   // What an RDP host's graphics pipeline has drawn with so far, by codec, and
   // whether all of it is lossless: a Windows host draws losslessly
   // only when its image quality policy is set to Lossless, and nothing

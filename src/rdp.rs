@@ -292,7 +292,10 @@ async fn session(
     }
     // No RDP server ships for macOS, so a Mac never answers here.
     if sink
-        .msg(ServerMsg::RemoteOs { macos: false })
+        .msg(ServerMsg::RemoteOs {
+            macos: false,
+            gestures: false,
+        })
         .await
         .is_err()
     {
@@ -1326,7 +1329,11 @@ impl Tab {
             scale: density.scale(),
         })
         .await;
-        self.msg(ServerMsg::RemoteOs { macos: false }).await;
+        self.msg(ServerMsg::RemoteOs {
+            macos: false,
+            gestures: false,
+        })
+        .await;
         self.msg(pointer).await;
         if composes {
             self.msg(graphics_view(view.column_rect(self.column())))
@@ -2273,7 +2280,10 @@ async fn active_loop(
                     }
                     let (w, h) = view.size();
                     sink.msg(ServerMsg::Resize { w, h, scale: applied.of(view.active).scale() }).await?;
-                    sink.msg(ServerMsg::RemoteOs { macos: false }).await?;
+                    sink.msg(ServerMsg::RemoteOs {
+            macos: false,
+            gestures: false,
+        }).await?;
                     if let Some(msg) = &host_picture {
                         sink.msg(msg.clone()).await?;
                     }

@@ -119,8 +119,8 @@ export function mosaicToFramebuffer(
  * its framebuffer's pixels. Without a composition everything passes through.
  *
  * Between screens Apple's viewer sends nothing, and a press, a wheel or a
- * gesture there has no screen to act on either. A release still goes, so a drag that ends in
- * a gap does not leave a button held on the Mac.
+ * gesture there has no screen to act on either. A release and a gesture's end
+ * still go, so a drag or a pinch that ends in a gap leaves nothing held on the Mac.
  */
 export function mosaicSender(
   send: (msg: ClientMsg) => void,
@@ -132,8 +132,8 @@ export function mosaicSender(
     msg.type === "wheel" ||
     msg.type === "coast" ||
     msg.type === "smartZoom" ||
-    msg.type === "magnify" ||
-    msg.type === "rotate";
+    ((msg.type === "magnify" || msg.type === "rotate") &&
+      msg.phase !== "ended");
   return (msg) => {
     const view = currentView();
     if (!view) {

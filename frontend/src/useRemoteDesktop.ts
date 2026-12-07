@@ -912,8 +912,8 @@ export function useRemoteDesktop(
   // `connected` and this client obeys. A ref because the viewport sender lives
   // inside the connection effect and must not re-subscribe when it changes.
   const followWindowRef = useRef(false);
-  // Whether this session takes a trackpad's gestures as a Mac's own, from
-  // `connected`. A ref for the same reason: the input listeners read it.
+  // Whether the remote takes a trackpad's gestures as a Mac's own, from
+  // `remoteOs`, which a display's own tab hears too. A ref for the same reason: the input listeners read it.
   const takesGesturesRef = useRef(false);
 
   // Open and close the audio socket from outside the connection effect, which is
@@ -2265,7 +2265,6 @@ export function useRemoteDesktop(
       setRenderPlan(msg.render);
       setOversize(null);
       setConnection(connectionLabel(msg.protocol, msg.subtype));
-      takesGesturesRef.current = msg.gestures;
       lastViewport = null;
       if (CAN_PINCH_ZOOM) {
         // Mobile has one rule and it does not vary by protocol: ask once, here,
@@ -2329,6 +2328,7 @@ export function useRemoteDesktop(
       // next one may not report at all, and inheriting "the remote is a Mac"
       // would silently stop translating Command for a Windows guest.
       setRemoteIsMac(false);
+      takesGesturesRef.current = false;
       unavailableSeq += 1;
       setRemoteResizing(false);
       setScreenUnavailable(false);
@@ -2552,6 +2552,7 @@ export function useRemoteDesktop(
           // Command or become remote Control. Only meaningful on a Mac host, and
           // only for the Command chords in macKeys.ts.
           setRemoteIsMac(msg.macos);
+          takesGesturesRef.current = msg.gestures;
           break;
         case "resizing":
           setRemoteResizing(msg.active);
@@ -3202,6 +3203,8 @@ export function useRemoteDesktop(
       }
       pressedButtons.clear();
       gestures?.release();
+      // A WebKit gesture whose end went elsewhere, as when the window loses focus.
+      trackpad.release();
     };
     // Every key goes through the Command translator, which is a pass-through
     // unless this is a Mac host driving a non-Mac guest. `pressedKeys` follows what
@@ -3306,7 +3309,6 @@ export function useRemoteDesktop(
       // have released it are still here: opening the menu is one of the ways
       // this teardown runs, and a key held into it would stick on the guest.
       releaseAll();
-      trackpad.release();
       gestures?.detach();
       releaseKeysRef.current = null;
       localShortcutRef.current = null;

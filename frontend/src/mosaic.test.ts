@@ -84,11 +84,15 @@ test("a pointer between screens sends nothing, and neither do its presses", () =
   send({ type: "mouseButton", button: "left", pressed: false, clicks: 1 });
   send({ type: "mouseButton", button: "left", pressed: true, clicks: 1 });
   send({ type: "wheel", dx: 0, dy: 10, unit: "pixel" });
+  send({ type: "magnify", by: 0.1, phase: "changed" });
+  send({ type: "magnify", by: 0, phase: "ended" });
   assert.deepEqual(sent, [
     { type: "mouseMove", x: 2720, y: 900 },
     { type: "mouseButton", button: "left", pressed: true, clicks: 1 },
-    // The release after the drag left the screen, and nothing else.
+    // The release after the drag left the screen, a gesture's end, and
+    // nothing else.
     { type: "mouseButton", button: "left", pressed: false, clicks: 1 },
+    { type: "magnify", by: 0, phase: "ended" },
   ]);
 });
 

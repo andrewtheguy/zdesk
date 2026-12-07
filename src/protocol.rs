@@ -1691,13 +1691,6 @@ pub enum ServerMsg {
         subtype: Option<&'static str>,
         resize: bool,
         audio: bool,
-        /// Whether this session takes a trackpad's gestures — a pinch, a
-        /// rotation, a smart zoom — as [`ClientMsg::Magnify`],
-        /// [`ClientMsg::Rotate`] and [`ClientMsg::SmartZoom`]: a Mac's on either
-        /// Apple subtype, which connects only a Mac that takes Apple's second
-        /// event message. A client sends any other session a pinch as the wheel
-        /// it came as.
-        gestures: bool,
         /// The remote's own stream this session passes untouched, by
         /// [`crate::config::Passthrough::name`], or `None` for a desktop encoded
         /// here.
@@ -1758,7 +1751,15 @@ pub enum ServerMsg {
     /// Command shortcuts remain Command or become remote Control. It is one bit
     /// discovered from the connection rather than an OS name someone has to keep
     /// correct in the config file.
-    RemoteOs { macos: bool },
+    ///
+    /// `gestures` says whether the remote takes a trackpad's gestures — a pinch,
+    /// a rotation, a smart zoom, a glide's coasting — as [`ClientMsg::Magnify`],
+    /// [`ClientMsg::Rotate`], [`ClientMsg::SmartZoom`] and [`ClientMsg::Coast`]:
+    /// a Mac's on either Apple subtype, which connects only a Mac that takes
+    /// Apple's second event message. It rides here rather than on `connected`
+    /// because a display's own tab hears this and not that. A client sends any
+    /// other remote a pinch and a coasting as the wheels they came as.
+    RemoteOs { macos: bool, gestures: bool },
     /// What an RDP host's graphics pipeline has drawn with so far, by codec, and
     /// whether that is lossless — which a Windows host's image
     /// quality policy decides and nothing in the protocol says
@@ -2028,7 +2029,6 @@ enum ControlMsg<'a> {
         subtype: Option<&'a str>,
         resize: bool,
         audio: bool,
-        gestures: bool,
         passthrough: Option<&'a str>,
         camera: bool,
         microphone: bool,
@@ -2036,6 +2036,7 @@ enum ControlMsg<'a> {
     },
     RemoteOs {
         macos: bool,
+        gestures: bool,
     },
     HostPicture {
         lossless: bool,
@@ -2269,7 +2270,6 @@ impl ServerMsg {
                 subtype,
                 resize,
                 audio,
-                gestures,
                 passthrough,
                 camera,
                 microphone,
@@ -2280,7 +2280,6 @@ impl ServerMsg {
                 subtype: *subtype,
                 resize: *resize,
                 audio: *audio,
-                gestures: *gestures,
                 passthrough: *passthrough,
                 camera: *camera,
                 microphone: *microphone,
@@ -2312,7 +2311,10 @@ impl ServerMsg {
                 colour: *colour,
                 engine: *engine,
             }),
-            ServerMsg::RemoteOs { macos } => control(&ControlMsg::RemoteOs { macos: *macos }),
+            ServerMsg::RemoteOs { macos, gestures } => control(&ControlMsg::RemoteOs {
+                macos: *macos,
+                gestures: *gestures,
+            }),
             ServerMsg::HostPicture { lossless, codecs } => control(&ControlMsg::HostPicture {
                 lossless: *lossless,
                 codecs,
@@ -2820,7 +2822,6 @@ mod tests {
             subtype: Some("ard"),
             resize: false,
             audio: false,
-            gestures: true,
             passthrough: None,
             camera: false,
             microphone: false,
@@ -2830,7 +2831,7 @@ mod tests {
         {
             Some(json) => assert_eq!(
                 json,
-                r#"{"type":"connected","name":"mac","protocol":"vnc","subtype":"ard","resize":false,"audio":false,"gestures":true,"passthrough":null,"camera":false,"microphone":false,"render":"tiles"}"#
+                r#"{"type":"connected","name":"mac","protocol":"vnc","subtype":"ard","resize":false,"audio":false,"passthrough":null,"camera":false,"microphone":false,"render":"tiles"}"#
             ),
             None => panic!("connected must be a text frame"),
         }
@@ -2842,7 +2843,6 @@ mod tests {
             subtype: None,
             resize: true,
             audio: false,
-            gestures: false,
             passthrough: Some("rdp-graphics"),
             camera: false,
             microphone: false,
@@ -2987,9 +2987,12 @@ mod tests {
             }
             None => panic!("displays must be a text frame"),
         }
-        for macos in [false, true] {
-            match (ServerMsg::RemoteOs { macos }).text_frame() {
-                Some(json) => assert_eq!(json, format!(r#"{{"type":"remoteOs","macos":{macos}}}"#)),
+        for (macos, gestures) in [(false, false), (true, false), (true, true)] {
+            match (ServerMsg::RemoteOs { macos, gestures }).text_frame() {
+                Some(json) => assert_eq!(
+                    json,
+                    format!(r#"{{"type":"remoteOs","macos":{macos},"gestures":{gestures}}}"#)
+                ),
                 None => panic!("remoteOs must be a text frame"),
             }
         }

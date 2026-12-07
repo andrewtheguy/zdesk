@@ -4008,7 +4008,8 @@ lets an application go back or forward a page on a sideways swipe; the page
 tells the coasting after the fingers lift apart from the glide and sends it as
 `coast`, which the Mac is sent as momentum after the gesture ends. A Mac also
 takes a trackpad's smart zoom, pinch and rotation as its own gestures,
-and `connected` says `gestures` for a session that does: a Mac's on either Apple
+and `remoteOs` says `gestures` for a session that does, to a display's own tab
+too: a Mac's on either Apple
 subtype. The page reads each from what its browser gives (Chromium's Ctrl-wheel
 events, WebKit's `gesture…` events, `frontend/src/macGestures.ts`) and sends any
 other session a pinch as the wheel it came as. See

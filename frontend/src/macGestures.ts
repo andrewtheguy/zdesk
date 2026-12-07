@@ -70,8 +70,11 @@ export function macGestures(
     }
   };
 
-  // A pinch of Ctrl-wheels, and the timer that ends it.
+  // A pinch of Ctrl-wheels, and the timer that ends it. `lapsed` is a pinch
+  // the timer ended, whose own end Chromium may still send: fingers held still
+  // past the pause, then lifted. That end is no smart zoom.
   let pinch = false;
+  let lapsed = false;
   let idle: unknown = null;
   const endPinch = () => {
     if (idle !== null) {
@@ -104,6 +107,7 @@ export function macGestures(
     wheel(e) {
       if (!e.ctrlKey) {
         endPinch();
+        lapsed = false;
         return false;
       }
       // WebKit's gesture carries the pinch.
@@ -113,12 +117,14 @@ export function macGestures(
       if (e.deltaX === 0 && e.deltaY === 0) {
         if (pinch) {
           endPinch();
-        } else {
+        } else if (!lapsed) {
           send({ type: "smartZoom" });
         }
+        lapsed = false;
         return true;
       }
       pinch = true;
+      lapsed = false;
       step("magnify", Math.exp(-e.deltaY / 100) - 1);
       if (idle !== null) {
         timers.clear(idle);
@@ -126,6 +132,7 @@ export function macGestures(
       idle = timers.set(() => {
         idle = null;
         endPinch();
+        lapsed = true;
       }, PINCH_IDLE_MS);
       return true;
     },

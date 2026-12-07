@@ -388,9 +388,11 @@ impl Backlog {
 /// - A gesture goes idle by when its scrolls go out, not when they came, so a
 ///   swipe held past [`Wheel::GESTURE_IDLE`] goes on as a second gesture,
 ///   whose axis its held sum chooses.
-/// - A trackpad's coasting is held as a sum of its own and goes out after the
-///   glide's, so a swipe whose coasting and next touch are both held lifts
-///   that next touch rather than the coasting.
+/// - A trackpad's coasting is held as a sum of its own, and goes out on
+///   whichever side of the glide's sum keeps the later of the two last: a
+///   swipe held with its coasting lifts after its glide, and a coasting held
+///   with the next touch ends before it. A touch, coasting and touch again are
+///   one touch after the coasting.
 #[derive(Default)]
 struct HeldMotion {
     pointer: Option<(i32, i32)>,
@@ -399,6 +401,8 @@ struct HeldMotion {
     wheel: [(f32, f32); 3],
     /// A trackpad's coasting, in pixels, under [`Wheel::MAX_PX`] on each axis.
     coast: (f32, f32),
+    /// Whether the coasting came after the glide's last pixels, or before.
+    coast_last: bool,
 }
 
 impl HeldMotion {
@@ -427,8 +431,12 @@ impl HeldMotion {
                     }
                 };
                 self.coast = (add(self.coast.0, dx), add(self.coast.1, dy));
+                self.coast_last = true;
             }
             ClientMsg::Wheel { dx, dy, unit } => {
+                if unit == WheelUnit::Pixel {
+                    self.coast_last = false;
+                }
                 // Held under the cap a single event is spent under, so what is
                 // shed is shed here rather than carried as a number that only grows.
                 let (slot, scale) = match unit {
@@ -472,6 +480,7 @@ impl HeldMotion {
             pointer,
             wheel,
             coast,
+            coast_last,
         } = std::mem::take(self);
         let pointer = pointer.map(|(x, y)| ClientMsg::MouseMove { x, y });
         let wheel = wheel
@@ -483,7 +492,12 @@ impl HeldMotion {
             dx: coast.0,
             dy: coast.1,
         });
-        pointer.into_iter().chain(wheel).chain(coast)
+        let (before, after) = if coast_last {
+            (None, coast)
+        } else {
+            (coast, None)
+        };
+        pointer.into_iter().chain(before).chain(wheel).chain(after)
     }
 }
 
@@ -2609,7 +2623,14 @@ async fn session(
     {
         return; // browser already gone
     }
-    if sink.msg(ServerMsg::RemoteOs { macos }).await.is_err() {
+    if sink
+        .msg(ServerMsg::RemoteOs {
+            macos,
+            gestures: apple,
+        })
+        .await
+        .is_err()
+    {
         return; // browser already gone
     }
     // Ahead of the Mac's first rectangle, which nothing has been asked for yet.
@@ -4067,7 +4088,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                             ) => (made, None),
                             (_, None) => continue,
                             (ClientMsg::Refresh, Some(_)) => {
-                                tab_repaint(&shared_here, macos).await;
+                                tab_repaint(&shared_here, macos, apple).await;
                                 continue;
                             }
                             // The tab's window: the second display's size, in
@@ -4156,9 +4177,20 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     other => other,
                 };
                 // Between Combined Display's screens a press, a wheel or a
-                // gesture has no screen to act on. A release still goes, so a drag that ends in a
-                // gap leaves no button held on the Mac.
-                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. } | ClientMsg::Coast { .. } | ClientMsg::SmartZoom | ClientMsg::Magnify { .. } | ClientMsg::Rotate { .. }) {
+                // gesture has no screen to act on. A release and a gesture's end
+                // still go, so a drag or a pinch that ends in a gap leaves nothing
+                // held on the Mac.
+                if off_screen
+                    && matches!(
+                        input,
+                        ClientMsg::MouseButton { pressed: true, .. }
+                            | ClientMsg::Wheel { .. }
+                            | ClientMsg::Coast { .. }
+                            | ClientMsg::SmartZoom
+                            | ClientMsg::Magnify { phase: GesturePhase::Began | GesturePhase::Changed, .. }
+                            | ClientMsg::Rotate { phase: GesturePhase::Began | GesturePhase::Changed, .. }
+                    )
+                {
                     continue;
                 }
                 // Motion waits while the uplink is behind — see [`HeldMotion`].
@@ -4301,7 +4333,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     if let Err(e) = sink.msg(resize_msg).await {
                         break Err(e);
                     }
-                    if let Err(e) = sink.msg(ServerMsg::RemoteOs { macos }).await {
+                    if let Err(e) = sink.msg(ServerMsg::RemoteOs { macos, gestures: apple }).await {
                         break Err(e);
                     }
                     // The pointer shape is not part of a repaint — the server
@@ -7713,7 +7745,7 @@ async fn tab_laid_out(shared: &Shared, virtuals: &[Virtual]) {
 /// Everything a tab socket holding nothing is owed: its display's size, the
 /// remote's system, the pointer, and the display's picture, an IDR the Mac is
 /// asked for.
-async fn tab_repaint(shared: &Shared, macos: bool) {
+async fn tab_repaint(shared: &Shared, macos: bool, gestures: bool) {
     let Some(sink) = tab_sink(&shared.tab) else {
         return;
     };
@@ -7738,7 +7770,7 @@ async fn tab_repaint(shared: &Shared, macos: bool) {
             h: shown.size.1,
             scale: shown.scale,
         },
-        ServerMsg::RemoteOs { macos },
+        ServerMsg::RemoteOs { macos, gestures },
     ];
     msgs.extend(cursor_msg(&shared.cursor));
     // No picture until the stream's next of the display.
@@ -7818,7 +7850,8 @@ async fn hp_tab_shown(
         covered: true,
         withheld: false,
     });
-    tab_repaint(shared, macos).await;
+    // Only a Mac in High Performance has a display in a tab of its own.
+    tab_repaint(shared, macos, true).await;
 }
 
 /// Take the picker's choice between a High Performance session's two virtual
@@ -15875,6 +15908,43 @@ mod tests {
         );
     }
 
+    /// A coasting held with a glide goes out where it came against it.
+    #[test]
+    fn a_held_coast_keeps_its_place_against_the_glide() {
+        let glide = |dy| ClientMsg::Wheel {
+            dx: 0.0,
+            dy,
+            unit: WheelUnit::Pixel,
+        };
+        let kinds = |held: &mut HeldMotion| -> Vec<&'static str> {
+            held.take()
+                .map(|msg| match msg {
+                    ClientMsg::Coast { .. } => "coast",
+                    _ => "glide",
+                })
+                .collect()
+        };
+        let mut held = HeldMotion::default();
+        held.hold(glide(10.0));
+        held.hold(ClientMsg::Coast { dx: 0.0, dy: 5.0 });
+        assert_eq!(
+            kinds(&mut held),
+            ["glide", "coast"],
+            "the lift after the swipe"
+        );
+        held.hold(ClientMsg::Coast { dx: 0.0, dy: 5.0 });
+        held.hold(glide(10.0));
+        assert_eq!(
+            kinds(&mut held),
+            ["coast", "glide"],
+            "the fingers back after it"
+        );
+        held.hold(glide(10.0));
+        held.hold(ClientMsg::Coast { dx: 0.0, dy: 5.0 });
+        held.hold(glide(10.0));
+        assert_eq!(kinds(&mut held), ["coast", "glide"], "the last touch last");
+    }
+
     /// What waits behind a slow uplink is where the pointer is and how far the
     /// scroll got, not the history of either.
     #[test]
@@ -17841,7 +17911,10 @@ mod tests {
         ));
         assert!(matches!(
             tab_rx.try_recv(),
-            Ok(ServerMsg::RemoteOs { macos: true })
+            Ok(ServerMsg::RemoteOs {
+                macos: true,
+                gestures: true
+            })
         ));
         assert!(matches!(
             tab_rx.try_recv(),

@@ -62,6 +62,17 @@ test("a pinch that never says it ended ends after a pause, or at a plain scroll"
   assert.deepEqual(sent.at(-1), { type: "magnify", by: 0, phase: "ended" });
 });
 
+test("a paused pinch's late end is no smart zoom, and the next double-tap is", () => {
+  const { sent, gestures, lapse } = rig();
+  gestures.wheel(ctrl(5));
+  lapse();
+  sent.length = 0;
+  assert.equal(gestures.wheel(ctrl(0)), true);
+  assert.deepEqual(sent, []);
+  gestures.wheel(ctrl(0));
+  assert.deepEqual(sent, [{ type: "smartZoom" }]);
+});
+
 test("WebKit's gesture is a pinch and a rotation, each from the last event", () => {
   const { sent, gestures } = rig();
   gestures.webkit({ type: "gesturestart", scale: 1, rotation: 0 });
