@@ -795,8 +795,8 @@ after it, 4 for its end, which carries no distance, and 0 for a scroll in no
 gesture. Apple's viewer copies its trackpad's phases into the message, and the Mac
 posts them as they come, so an application reads them as its own trackpad's.
 A browser's wheel events carry no phase, so zDesk sends a glide's scrolls, those
-measured in pixels, as a gesture of its own making. Its first scroll opens one,
-and the gesture ends once no scroll has come for 150 ms, or before a wheel's
+measured in pixels, as a gesture of its own making. The first of its scrolls to
+make a whole point opens one, and the gesture ends once no scroll has come for 150 ms, or before a wheel's
 scroll or a click. A wheel's scroll, in notches, lines or pages, goes with no
 phase. The momentum phase and the scroll count stay 0: a browser's own glide
 after the fingers lift reaches the page as more of the same scrolls. While the Mac

@@ -8329,8 +8329,14 @@ enum Wheel {
     /// One pulse per event, whatever the delta.
     Notch,
     /// The distance itself, in whole points, holding the remainder per axis
-    /// between events. A glide's scrolls go in a gesture, open from its first
-    /// scroll until [`Self::GESTURE_IDLE`] without one.
+    /// between events. A glide's scrolls go in a gesture, open from the first
+    /// of them to make a whole point until [`Self::GESTURE_IDLE`] without one.
+    ///
+    /// The remainder, under a point on each axis, is one for a glide and a
+    /// wheel alike, and only an open gesture's end clears it. So what a glide
+    /// that never opened a gesture left, or a wheel's fraction, can tip the
+    /// next scroll over a point: by under a point, and onto a gesture's axis
+    /// only when that gesture's first scroll is tiny and leans the same way.
     Apple {
         pending: (f32, f32),
         gesture: Option<Gesture>,
