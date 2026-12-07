@@ -129,8 +129,14 @@ export function macGestures(
         send({ type: "smartZoom" });
         return true;
       }
+      // A pinch update coalesced to a scale of 1 moves nothing: it keeps a
+      // pinch open going, and opens none.
+      if (e.deltaY !== 0) {
+        step("magnify", Math.exp(-e.deltaY / 100) - 1);
+      } else if (!pinch) {
+        return true;
+      }
       pinch = true;
-      step("magnify", Math.exp(-e.deltaY / 100) - 1);
       if (idle !== null) {
         timers.clear(idle);
       }

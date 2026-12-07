@@ -69,10 +69,15 @@ test("a smart zoom after a paused pinch is one, and a held Control's wheel a whe
   assert.deepEqual(sent, [{ type: "smartZoom" }]);
   // A pinch update coalesced to a scale of 1 carries a tick and no distance.
   sent.length = 0;
-  gestures.wheel({ ...ctrl(0), wheelDeltaY: -120 });
+  // It opens no pinch, and keeps an open one going.
+  assert.equal(gestures.wheel({ ...ctrl(0), wheelDeltaY: -120 }), true);
+  assert.equal(sent.length, 0);
+  gestures.wheel(ctrl(-10));
+  gestures.wheel({ ...ctrl(0), wheelDeltaY: 120 });
+  gestures.wheel(ctrl(-10));
   assert.deepEqual(
     sent.map((m) => (m.type === "magnify" ? m.phase : m.type)),
-    ["began"],
+    ["began", "changed"],
   );
   gestures.wheel({ deltaX: 0, deltaY: 1, ctrlKey: false });
   sent.length = 0;

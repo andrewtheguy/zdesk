@@ -3147,19 +3147,19 @@ export function useRemoteDesktop(
       ) {
         return;
       }
-      const wheel = wheelFromEvent(e);
       // Chrome 151 and later mark a trackpad's coasting after the fingers lift
       // `momentum`; no other browser says where they lifted, and there the
-      // coasting goes as more of the glide.
+      // coasting goes as more of the glide. Read ahead of the notch test: a
+      // coasting is never a wheel's notch, whatever its legacy delta says.
       const momentum = (e as WheelEvent & { momentum?: boolean }).momentum;
       if (
-        wheel.unit === "pixel" &&
         momentum === true &&
+        e.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
         takesGesturesRef.current
       ) {
-        send({ type: "coast", dx: wheel.dx, dy: wheel.dy });
+        send({ type: "coast", dx: e.deltaX, dy: e.deltaY });
       } else {
-        send({ type: "wheel", ...wheel });
+        send({ type: "wheel", ...wheelFromEvent(e) });
       }
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
