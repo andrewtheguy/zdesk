@@ -374,6 +374,12 @@ impl Backlog {
 /// outran the link can afford to lose. Nothing else is ever held: a click or a key
 /// is content, not motion, and goes out at once behind whatever was held, because
 /// it means what it means only where the pointer was.
+///
+/// What is held goes out a glide's pixels first, whatever order the units
+/// came in. On an Apple target a glide held behind a wheel's scroll therefore
+/// goes out in the gesture that scroll would have ended, unless that gesture
+/// has gone idle meanwhile, which a hand moving from the wheel back to the
+/// touchpad takes longer than.
 #[derive(Default)]
 struct HeldMotion {
     pointer: Option<(i32, i32)>,
@@ -387,7 +393,11 @@ impl HeldMotion {
     const UNITS: [WheelUnit; 3] = [WheelUnit::Pixel, WheelUnit::Line, WheelUnit::Notch];
 
     fn is_empty(&self) -> bool {
-        self.pointer.is_none() && self.wheel == [(0.0, 0.0); 3]
+        self.pointer.is_none() && !self.holds_scroll()
+    }
+
+    fn holds_scroll(&self) -> bool {
+        self.wheel != [(0.0, 0.0); 3]
     }
 
     /// Take `input` if it is motion, or hand it back.
@@ -3866,10 +3876,10 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
             res = &mut write_task => {
                 break res.map_err(|e| anyhow::anyhow!("write task failed: {e}")).and_then(|r| r);
             }
-            // A glide's scrolls have stopped. Not while a scroll is held, which
-            // goes out in the gesture first.
+            // A glide's scrolls have stopped. Not while a scroll is held: when
+            // it goes out, it ends the gesture first if the gesture has lapsed.
             () = tokio::time::sleep_until(gesture_ends.unwrap_or_else(tokio::time::Instant::now)),
-                if gesture_ends.is_some() && held.is_empty() =>
+                if gesture_ends.is_some() && !held.holds_scroll() =>
             {
                 if let Some(ended) = wheel.end_gesture(last_pos)
                     && let Err(e) = send_all(&uplink, &[ended]).await
@@ -8369,9 +8379,15 @@ impl Wheel {
     /// and finds none open. A browser's wheel events say nothing of fingers on
     /// a touchpad, so a gesture is the run of a glide's events with no gap of
     /// [`Self::GESTURE_IDLE`] between them. It opens on the axis its first
-    /// scroll moves more on, the vertical on a tie, and [`Self::pulses`] spends
-    /// only that axis while it is open.
-    fn glide(&mut self, (px, py): (i32, i32)) -> Option<((i32, i32), vnc_apple::ScrollPhase)> {
+    /// scroll moves more on, by `(dx, dy)` as it came rather than the whole
+    /// points `(px, py)` it was spent as, the vertical on a tie; it opens only
+    /// if that axis sends something. [`Self::pulses`] spends only that axis
+    /// while it is open.
+    fn glide(
+        &mut self,
+        (dx, dy): (f32, f32),
+        (px, py): (i32, i32),
+    ) -> Option<((i32, i32), vnc_apple::ScrollPhase)> {
         let Self::Apple { pending, gesture } = self else {
             return None;
         };
@@ -8380,18 +8396,17 @@ impl Wheel {
             open.last = now;
             return Some(((px, py), vnc_apple::ScrollPhase::Changed));
         }
-        if (px, py) == (0, 0) {
+        let horizontal = dx.abs() > dy.abs();
+        let kept = if horizontal { (px, 0) } else { (0, py) };
+        if kept == (0, 0) {
             return None;
         }
-        let horizontal = px.abs() > py.abs();
         // The other axis' fraction goes with it: it is no part of this gesture.
-        let kept = if horizontal {
+        if horizontal {
             pending.1 = 0.0;
-            (px, 0)
         } else {
             pending.0 = 0.0;
-            (0, py)
-        };
+        }
         *gesture = Some(Gesture {
             last: now,
             horizontal,
@@ -8408,6 +8423,16 @@ impl Wheel {
             } => Some(open.last + Self::GESTURE_IDLE),
             _ => None,
         }
+    }
+
+    /// The scroll that ends the open gesture, at `at`, if it has gone
+    /// [`Self::GESTURE_IDLE`] without a scroll. A scroll held while the uplink
+    /// was behind reaches here after the idle timer would have ended it.
+    fn end_lapsed_gesture(&mut self, at: (u16, u16)) -> Option<Vec<u8>> {
+        if self.gesture_ends()? > tokio::time::Instant::now() {
+            return None;
+        }
+        self.end_gesture(at)
     }
 
     /// The scroll that ends the open gesture, at `at`, if one is open.
@@ -8635,6 +8660,7 @@ fn translate_input(
             // 4 = up, 5 = down, 6 = left, 7 = right. How many of them this delta
             // is worth is [`Wheel`]'s business — the magnitude has nowhere else
             // to go on this wire.
+            let lapsed = wheel.end_lapsed_gesture(*last_pos);
             let (px, py) = wheel.pulses(dx, dy, unit);
             // Debug rather than trace: what a client actually reports per notch
             // is the input to every constant above, and it varies by browser,
@@ -8656,11 +8682,12 @@ fn translate_input(
             // distance".
             // A glide's scrolls go in a gesture, which a wheel's ends.
             if matches!(wheel, Wheel::Apple { .. }) {
-                let (mut out, sent) = if unit == WheelUnit::Pixel {
-                    (Vec::new(), wheel.glide((px, py)))
+                let mut out: Vec<_> = lapsed.into_iter().collect();
+                let sent = if unit == WheelUnit::Pixel {
+                    wheel.glide((dx, dy), (px, py))
                 } else {
-                    let ended = wheel.end_gesture(*last_pos).into_iter().collect();
-                    (ended, Some(((px, py), vnc_apple::ScrollPhase::None)))
+                    out.extend(wheel.end_gesture(*last_pos));
+                    Some(((px, py), vnc_apple::ScrollPhase::None))
                 };
                 if let Some((delta, phase)) = sent.filter(|(delta, _)| *delta != (0, 0)) {
                     out.push(vnc_apple::scroll_wheel(delta, *last_pos, phase));
@@ -12109,6 +12136,97 @@ mod tests {
         assert_eq!(sent.len(), 2);
         assert_eq!(phases(&sent[..1]), [4]);
         assert_eq!(wheel.end_gesture((0, 0)), None);
+    }
+
+    /// A scroll held while the uplink was behind, after a gap the idle timer
+    /// would have ended the gesture in, ends it before it goes and opens its
+    /// own: a sideways gesture does not swallow a vertical swipe. A held
+    /// pointer move alone holds no scroll back from the timer.
+    #[test]
+    fn a_held_scroll_after_the_idle_gap_opens_its_own_gesture() {
+        let mut wheel = Wheel::new(true);
+        let mut pos = (10, 20);
+        let swipe = |dx, dy| ClientMsg::Wheel {
+            dx,
+            dy,
+            unit: WheelUnit::Pixel,
+        };
+        let opened = translate_input(
+            swipe(8.0, 1.0),
+            &Buttons::Apple,
+            &mut 0,
+            &mut pos,
+            &mut HashMap::new(),
+            &mut wheel,
+            true,
+        );
+        assert_eq!(phases(&opened), [1]);
+        let Wheel::Apple {
+            gesture: Some(open),
+            ..
+        } = &mut wheel
+        else {
+            panic!("a gesture is open");
+        };
+        open.last -= Wheel::GESTURE_IDLE;
+
+        let mut held = HeldMotion::default();
+        assert!(held.hold(ClientMsg::MouseMove { x: 30, y: 40 }).is_none());
+        assert!(!held.holds_scroll());
+        assert!(held.hold(swipe(1.0, 6.0)).is_none());
+        assert!(held.holds_scroll());
+        let sent = held_messages(
+            &mut held,
+            &Buttons::Apple,
+            &mut 0,
+            &mut pos,
+            &mut HashMap::new(),
+            &mut wheel,
+            true,
+        );
+        let scrolls: Vec<_> = sent.into_iter().filter(|msg| msg[0] == 0x17).collect();
+        assert_eq!(phases(&scrolls), [4, 1]);
+        let vertical = i32::from_be_bytes(scrolls[1][30..34].try_into().unwrap());
+        let sideways = i32::from_be_bytes(scrolls[1][26..30].try_into().unwrap());
+        assert_eq!((sideways, vertical), (0, -6));
+    }
+
+    /// A gesture's axis is the one its first scroll moves more on as it came,
+    /// not as the whole points it was spent as: 1.9 sideways and 1.1 down is
+    /// a point on each, and sideways.
+    #[test]
+    fn a_gesture_picks_its_axis_before_rounding() {
+        let mut wheel = Wheel::new(true);
+        let sent = translate_input(
+            ClientMsg::Wheel {
+                dx: 1.9,
+                dy: 1.1,
+                unit: WheelUnit::Pixel,
+            },
+            &Buttons::Apple,
+            &mut 0,
+            &mut (10, 20),
+            &mut HashMap::new(),
+            &mut wheel,
+            true,
+        );
+        assert_eq!(phases(&sent), [1]);
+        let sideways = -i32::from_be_bytes(sent[0][26..30].try_into().unwrap());
+        let vertical = -i32::from_be_bytes(sent[0][30..34].try_into().unwrap());
+        assert_eq!((sideways, vertical), (1, 0));
+        assert!(
+            matches!(
+                wheel,
+                Wheel::Apple {
+                    gesture: Some(Gesture {
+                        horizontal: true,
+                        ..
+                    }),
+                    ..
+                }
+            ),
+            "the gesture is sideways"
+        );
     }
 
     #[test]

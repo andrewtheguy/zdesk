@@ -369,8 +369,8 @@ pub fn auto_framebuffer_update(interval_us: u32, (w, h): (u16, u16)) -> Vec<u8> 
 }
 
 /// Where a scroll stands in a trackpad's gesture, as the scroll phase of
-/// [`scroll_wheel`], in macOS's own values. An application holds a scroll to
-/// the axis it began on only within a gesture.
+/// [`scroll_wheel`], in macOS's own values, which the Mac posts as they come.
+/// An application does not hold a gesture to one axis; the gateway does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollPhase {
     /// No gesture: a wheel's scroll.
