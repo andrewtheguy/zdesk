@@ -828,6 +828,107 @@ Apple's viewer sends this message only to a Mac whose ServerInit lists `0x17`
 wheel bits otherwise. zDesk has no such fallback: an Apple subtype refuses the
 session on a Mac that does not list it.
 
+### A trackpad's gestures
+
+A trackpad's smart zoom, pinch and rotation are further kinds of the same second
+event message, each at a point in framebuffer pixels like the scroll's. The Mac
+posts each as the gesture's own event, the one its own trackpad makes. Apple's
+viewer sends one for each such event its window receives, only to a Mac that lists
+`0x17`.
+
+```text
+smart zoom  0x17 flags:u8 size:u16=8  version:u16=1 kind:u16=4  x:u16 y:u16
+pinch       0x17 flags:u8 size:u16=32 version:u16=2 kind:u16=3  by:f64 x:u16 y:u16 phase:u64 mask:u64
+rotation    0x17 flags:u8 size:u16=32 version:u16=2 kind:u16=5  by:f64 x:u16 y:u16 phase:u64 mask:u64
+```
+
+A smart zoom is a two-finger double-tap and carries nothing else. A pinch's `by`
+is how much larger since the last event, as AppKit's magnification counts it
+(0.1 a tenth larger, negative smaller); a rotation's is degrees since the last,
+counterclockwise positive. Their `phase` takes the scroll's values (1 began,
+2 changed, 4 ended), which reach an application as AppKit's own. Apple's viewer
+copies the phase and the mask from its trackpad's event; zDesk sends mask 4, the
+one the Mac gives a version 1 message, which has neither. Each gesture ends a
+glide's open gesture before it, as a click does.
+
+The page learns of them only as each browser reports them, and sends them only
+to a session whose `remoteOs` says `gestures`, which is a Mac's on either Apple
+subtype (on `remoteOs` because a display's own tab hears it and not `connected`); any other session is sent a pinch as the wheel it came as.
+
+- Chromium takes a two-finger double-tap for itself and gives the page a single
+  Ctrl-wheel event with no distance in its place. It sends a pinch as Ctrl-wheel
+  events whose distance is −100 ln(scale). Its own end, one more of no distance
+  marked ended, Blink drops before the page, so a Ctrl-wheel of no distance is
+  always a smart zoom and the page ends a pinch after 300 ms without another.
+  It gives a rotation no angle: at most a sliver of pinch.
+- Safari sends a pinch and a rotation as WebKit's `gesture…` events, whose scale
+  and rotation (clockwise) count from the gesture's start, and no wheel beside
+  them. It sends a page nothing for the double-tap.
+- Firefox sends a pinch as Ctrl-wheel events with no end; the page ends one after
+  300 ms without another. Its deltaY is linear, -100 times the magnification,
+  which the page reads with Chromium's inverse, so a Firefox pinch zooms the Mac
+  a little further than the fingers did (a deltaY of -30 is sent as 0.35, not
+  0.30).
+
+So a smart zoom passes from Chromium, a rotation from Safari, and a pinch from
+either.
+
+Checked on macOS 26.7.1 (25G241) in a Standard session, against a window holding
+a scroll view that allows magnification and logging the events it receives. Each
+smart zoom arrived as a smart magnify at the point it was sent. A pinch arrived in
+AppKit's began, changed and ended phases and zoomed the view; a rotation arrived
+in the same phases. Sent while a glide was open, a gesture arrived after that
+glide's end.
+
+"Swipe between pages" is no message of its own: an application builds it from a
+sideways scroll's gesture through AppKit's swipe tracking, which follows the
+scroll by the trackpad's own gesture events beside it. A trackpad's scroll is
+both: a series of gesture events (a start and an end, kind 1 and 2, naming the
+series' type, 6 for a scroll) and, inside it, a gesture scroll (kind 8) beside each
+scroll. Apple's viewer forwards both as its trackpad makes them.
+
+```text
+series start 0x17 flags:u8 size:u16=12 version:u16=1 kind:u16=1 type:u32 x:u16 y:u16
+series end   0x17 flags:u8 size:u16=12 version:u16=1 kind:u16=2 type:u32 x:u16 y:u16
+gesture scroll 0x17 flags:u8 size:u16=32 version:u16=1 kind:u16=8
+             dx:f32 dy:f32 dz:f32 natural:u32 phase:u32 mask:u32 x:u16 y:u16
+```
+
+zDesk sends a glide's gesture the same way: the series' start before its first
+scroll, a gesture scroll of the same distance before each scroll, in the same
+phase, and the series' end after the last. A wheel's scroll, which has no
+gesture, goes alone. Offered to the swipe tracking, a sideways glide with only its
+scrolls was cancelled at its first one; inside the series the tracking followed
+it, and a swipe of 800 points went back a page, or forward, in either direction.
+A vertical glide arrived as the same scrolls as without the series.
+
+A trackpad's gesture ends when the fingers lift, and the coasting after it is
+the Mac's momentum: scrolls in no gesture, with momentum phases (1 began, 2
+changed, 3 ended) in the message's momentum field. Ended any later, a swipe's
+gesture keeps Chrome's back and forward arrow on the Mac up through the
+coasting, which runs a second or more after a flick. Chrome 151 and later mark
+the coasting's wheel events `momentum`, and the page sends those as `coast`.
+The gateway then ends the glide's gesture series, keeps its axis, and sends the
+rest as momentum until the coasting stops for 150 ms or the fingers are back.
+Safari and Firefox say nothing of where the fingers lifted and send the
+coasting as more of the glide, so there a swipe's gesture ends 150 ms after the
+coasting does, and Chrome on the Mac keeps its arrow up that long. Telling the
+coasting apart by its smoothly shrinking steps was tried and dropped: each
+guess at where a glide turns or ends had cases it got wrong.
+
+No browser says either when fingers that stopped are still on the touchpad: the
+wheel events stop as they do at a lift, and Chromium's own event at the lift,
+marked ended, Blink drops before the page. So fingers held still mid-swipe end
+the gesture 150 ms after they stop. Under Apple's viewer, or locally, Chrome's
+back arrow stays put while they rest; through zDesk it slides back slowly, the
+swipe cancelling, with the fingers still down. A longer idle would keep it up
+longer, and keep it up that much longer after every slow swipe that lifts as
+well, which is the common case.
+
+Checked on the same Mac: a sideways flick's swipe ended at the lift and still
+went back a page, and a vertical flick's coasting arrived as momentum, began,
+changed and ended, after its gesture's end.
+
 ### Keys
 
 - **Modifiers follow the keysym.** An uppercase letter brings Shift with it, and a

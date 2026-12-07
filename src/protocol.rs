@@ -208,6 +208,16 @@ pub enum WheelUnit {
     Notch,
 }
 
+/// Where a [`ClientMsg::Magnify`] or [`ClientMsg::Rotate`] stands in its
+/// gesture: the first carries `Began`, the last `Ended` and no amount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GesturePhase {
+    Began,
+    Changed,
+    Ended,
+}
+
 /// Browser -> server: input events captured over the remote canvas.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -231,6 +241,24 @@ pub enum ClientMsg {
     /// notches; generic VNC gets one notch per event and leaves the scaling to
     /// the guest.
     Wheel { dx: f32, dy: f32, unit: WheelUnit },
+    /// A trackpad's coasting after the fingers lift, in pixels as a glide's
+    /// [`Self::Wheel`], which Chrome 151 and later mark as wheel `momentum`; a
+    /// browser that does not sends it as more of the glide. Sent only to a
+    /// session that takes gestures, as [`Self::Magnify`] is, which ends the
+    /// fingers' gesture on it and sends it as the Mac's momentum.
+    Coast { dx: f32, dy: f32 },
+    /// A trackpad's smart zoom, a two-finger double-tap, at the pointer. An
+    /// Apple VNC target is sent it as the Mac's own gesture; every other engine
+    /// has none and drops it.
+    SmartZoom,
+    /// A trackpad's pinch at the pointer: `by` is how much it grew since the
+    /// last, 0.1 a tenth larger and negative smaller. Sent only to an Apple VNC
+    /// target, as the Mac's own gesture; every other engine drops it, and a
+    /// client sends those a pinch as the wheel it came as.
+    Magnify { by: f32, phase: GesturePhase },
+    /// A trackpad's rotation at the pointer: `by` is degrees since the last,
+    /// counterclockwise positive. Sent and dropped as [`Self::Magnify`] is.
+    Rotate { by: f32, phase: GesturePhase },
     /// A key was pressed or released. `code` is the DOM `KeyboardEvent.code`.
     /// `caps` is the browser's authoritative CapsLock lock state at the moment
     /// of the event (`KeyboardEvent.getModifierState("CapsLock")`), so the
@@ -1723,7 +1751,15 @@ pub enum ServerMsg {
     /// Command shortcuts remain Command or become remote Control. It is one bit
     /// discovered from the connection rather than an OS name someone has to keep
     /// correct in the config file.
-    RemoteOs { macos: bool },
+    ///
+    /// `gestures` says whether the remote takes a trackpad's gestures — a pinch,
+    /// a rotation, a smart zoom, a glide's coasting — as [`ClientMsg::Magnify`],
+    /// [`ClientMsg::Rotate`], [`ClientMsg::SmartZoom`] and [`ClientMsg::Coast`]:
+    /// a Mac's on either Apple subtype, which connects only a Mac that takes
+    /// Apple's second event message. It rides here rather than on `connected`
+    /// because a display's own tab hears this and not that. A client sends any
+    /// other remote a pinch and a coasting as the wheels they came as.
+    RemoteOs { macos: bool, gestures: bool },
     /// What an RDP host's graphics pipeline has drawn with so far, by codec, and
     /// whether that is lossless — which a Windows host's image
     /// quality policy decides and nothing in the protocol says
@@ -2000,6 +2036,7 @@ enum ControlMsg<'a> {
     },
     RemoteOs {
         macos: bool,
+        gestures: bool,
     },
     HostPicture {
         lossless: bool,
@@ -2274,7 +2311,10 @@ impl ServerMsg {
                 colour: *colour,
                 engine: *engine,
             }),
-            ServerMsg::RemoteOs { macos } => control(&ControlMsg::RemoteOs { macos: *macos }),
+            ServerMsg::RemoteOs { macos, gestures } => control(&ControlMsg::RemoteOs {
+                macos: *macos,
+                gestures: *gestures,
+            }),
             ServerMsg::HostPicture { lossless, codecs } => control(&ControlMsg::HostPicture {
                 lossless: *lossless,
                 codecs,
@@ -2377,6 +2417,20 @@ mod tests {
             )
             .unwrap(),
             ClientMsg::Wheel { dy, unit, .. } if dy == -2.5 && unit == WheelUnit::Pixel
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"smartZoom"}"#).unwrap(),
+            ClientMsg::SmartZoom
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"magnify","by":0.25,"phase":"began"}"#)
+                .unwrap(),
+            ClientMsg::Magnify { by, phase: GesturePhase::Began } if by == 0.25
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"rotate","by":-3.0,"phase":"ended"}"#)
+                .unwrap(),
+            ClientMsg::Rotate { by, phase: GesturePhase::Ended } if by == -3.0
         ));
         // The side buttons a five-button mouse has, which no engine acts on
         // today.
@@ -2933,9 +2987,12 @@ mod tests {
             }
             None => panic!("displays must be a text frame"),
         }
-        for macos in [false, true] {
-            match (ServerMsg::RemoteOs { macos }).text_frame() {
-                Some(json) => assert_eq!(json, format!(r#"{{"type":"remoteOs","macos":{macos}}}"#)),
+        for (macos, gestures) in [(false, false), (true, false), (true, true)] {
+            match (ServerMsg::RemoteOs { macos, gestures }).text_frame() {
+                Some(json) => assert_eq!(
+                    json,
+                    format!(r#"{{"type":"remoteOs","macos":{macos},"gestures":{gestures}}}"#)
+                ),
                 None => panic!("remoteOs must be a text frame"),
             }
         }

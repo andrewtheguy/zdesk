@@ -4048,9 +4048,12 @@ mod tests {
             .await
             .unwrap();
         sink.frame().await.unwrap();
-        sink.msg(ServerMsg::RemoteOs { macos: false })
-            .await
-            .unwrap();
+        sink.msg(ServerMsg::RemoteOs {
+            macos: false,
+            gestures: false,
+        })
+        .await
+        .unwrap();
         sink.flush().await;
 
         let out = drain(&mut frame_rx, 3).await;
@@ -4073,12 +4076,18 @@ mod tests {
         let sink = VideoSink::new("test", frame_tx, feedback(), Oversize::Refuse);
         drop(frame_rx);
 
-        sink.msg(ServerMsg::RemoteOs { macos: false })
-            .await
-            .unwrap();
+        sink.msg(ServerMsg::RemoteOs {
+            macos: false,
+            gestures: false,
+        })
+        .await
+        .unwrap();
         sink.flush().await; // the order task discovers it has nowhere to forward to
         let error = sink
-            .msg(ServerMsg::RemoteOs { macos: false })
+            .msg(ServerMsg::RemoteOs {
+                macos: false,
+                gestures: false,
+            })
             .await
             .expect_err("the sink accepted work with nowhere to put it");
         // Nothing failed to code, so this is the plain closed-channel message.

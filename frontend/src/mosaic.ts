@@ -118,9 +118,10 @@ export function mosaicToFramebuffer(
  * Wrap `send` so pointer input taken on a composed canvas reaches the Mac in
  * its framebuffer's pixels. Without a composition everything passes through.
  *
- * Between screens Apple's viewer sends nothing, and a press or a wheel there
- * has no screen to act on either. A release still goes, so a drag that ends in
- * a gap does not leave a button held on the Mac.
+ * Between screens Apple's viewer sends nothing, and a press, a wheel or a
+ * gesture there has no screen to act on either. A release still goes, so a
+ * drag that ends in a gap leaves no button held on the Mac. A pinch or a
+ * rotation goes whole or not at all, by where it began.
  */
 export function mosaicSender(
   send: (msg: ClientMsg) => void,
@@ -128,11 +129,34 @@ export function mosaicSender(
 ): (msg: ClientMsg) => void {
   let offScreen = false;
   const blocked = (msg: ClientMsg) =>
-    (msg.type === "mouseButton" && msg.pressed) || msg.type === "wheel";
+    (msg.type === "mouseButton" && msg.pressed) ||
+    msg.type === "wheel" ||
+    msg.type === "coast" ||
+    msg.type === "smartZoom";
+  // Each gesture that began on a screen, which goes on wherever the pointer is.
+  const admitted = { magnify: false, rotate: false };
+  const gesture = (msg: ClientMsg & { type: "magnify" | "rotate" }) => {
+    if (msg.phase === "began") {
+      admitted[msg.type] = !offScreen;
+    }
+    if (admitted[msg.type]) {
+      send(msg);
+    }
+    if (msg.phase === "ended") {
+      admitted[msg.type] = false;
+    }
+  };
   return (msg) => {
     const view = currentView();
     if (!view) {
       offScreen = false;
+    }
+    // Followed with no composition too, so a gesture keeps its admission
+    // when the page takes the composition over, or gives it to the gateway,
+    // mid-pinch: the gateway follows its own the same way.
+    if (msg.type === "magnify" || msg.type === "rotate") {
+      gesture(msg);
+    } else if (!view) {
       send(msg);
     } else if (msg.type === "mouseMove") {
       const at = mosaicToFramebuffer(view, msg.x, msg.y);

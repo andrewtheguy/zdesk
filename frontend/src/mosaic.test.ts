@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type MosaicView,
   mosaicDensity,
   mosaicSender,
   mosaicToFramebuffer,
@@ -84,11 +85,47 @@ test("a pointer between screens sends nothing, and neither do its presses", () =
   send({ type: "mouseButton", button: "left", pressed: false, clicks: 1 });
   send({ type: "mouseButton", button: "left", pressed: true, clicks: 1 });
   send({ type: "wheel", dx: 0, dy: 10, unit: "pixel" });
+  // A pinch begun in the gap goes nowhere, even onto a screen.
+  send({ type: "magnify", by: 0.1, phase: "began" });
+  send({ type: "mouseMove", x: 2000, y: 450 });
+  send({ type: "magnify", by: 0.1, phase: "changed" });
+  send({ type: "magnify", by: 0, phase: "ended" });
+  // One begun on a screen goes whole, into the gap too.
+  send({ type: "rotate", by: 5, phase: "began" });
+  send({ type: "mouseMove", x: 100, y: 850 });
+  send({ type: "rotate", by: 5, phase: "changed" });
+  send({ type: "rotate", by: 0, phase: "ended" });
   assert.deepEqual(sent, [
     { type: "mouseMove", x: 2720, y: 900 },
     { type: "mouseButton", button: "left", pressed: true, clicks: 1 },
     // The release after the drag left the screen, and nothing else.
     { type: "mouseButton", button: "left", pressed: false, clicks: 1 },
+    { type: "mouseMove", x: 2720, y: 900 },
+    { type: "rotate", by: 5, phase: "began" },
+    { type: "rotate", by: 5, phase: "changed" },
+    { type: "rotate", by: 0, phase: "ended" },
+  ]);
+});
+
+test("a pinch keeps its admission when the composition comes or goes", () => {
+  const sent: ClientMsg[] = [];
+  let view: MosaicView | null = null;
+  const send = mosaicSender(
+    (msg) => sent.push(msg),
+    () => view,
+  );
+  // Begun with the gateway composing, it goes on once the page does.
+  send({ type: "magnify", by: 0.1, phase: "began" });
+  view = mosaicView(regions, 1);
+  send({ type: "mouseMove", x: 100, y: 850 });
+  send({ type: "magnify", by: 0, phase: "ended" });
+  // Begun in the page's gap, it stays dropped once the gateway composes.
+  send({ type: "magnify", by: 0.1, phase: "began" });
+  view = null;
+  send({ type: "magnify", by: 0, phase: "ended" });
+  assert.deepEqual(sent, [
+    { type: "magnify", by: 0.1, phase: "began" },
+    { type: "magnify", by: 0, phase: "ended" },
   ]);
 });
 

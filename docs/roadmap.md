@@ -243,6 +243,21 @@ one-way delay and nothing dropped. Two things would take it past QA:
   would bring encryption and a place for the authentication. It would cost a
   QUIC library and certificates, and the RFB code reads a `TcpStream` directly.
 
+### A mouse wheel told from a trackpad on a zoomed page
+
+Chromium and WebKit report a mouse wheel in pixels, as the distance a notch is
+worth locally, and the page sends it as the notches it was by its legacy
+`wheelDelta`: a wheel's is whole notches of 120, a trackpad's three times its
+pixels on macOS (`wheelFromEvent` in `frontend/src/protocol.ts`). On a page the
+browser has zoomed, Chromium scales the pixels with the zoom and leaves the
+legacy delta as it was, so a trackpad's event can come out as whole notches of
+120 that are not three times its pixels, and is sent as a wheel's notch: a
+discrete step where the glide moved a few pixels. It touches every target's
+glide, on wlshare and plain VNC its coasting too; on a Mac, Chrome's marked
+coasting is read ahead of the test and is spared. What is to be found out is a
+test that holds at any zoom: whether the zoom can be read back out of the
+pixels, or whether something else in the event tells a notch apart.
+
 ## Not planned
 
 ### Decoding an RDP host's H.264 at the gateway

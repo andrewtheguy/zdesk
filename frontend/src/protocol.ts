@@ -21,6 +21,9 @@ export type MouseButton = "left" | "middle" | "right" | "back" | "forward";
 // distance as a distance scrolls a notch's ~100 pixels several steps too far.
 export type WheelUnit = "pixel" | "line" | "page" | "notch";
 
+// Where a magnify or rotate message stands in its gesture.
+export type GesturePhase = "began" | "changed" | "ended";
+
 // Browser -> server: input events captured over the remote canvas, plus
 // viewport reports (the desired remote desktop size, in points: the room the
 // browser has, in CSS pixels — the engine renders them at its own density, so
@@ -39,6 +42,16 @@ export type ClientMsg =
       clicks: number;
     }
   | { type: "wheel"; dx: number; dy: number; unit: WheelUnit }
+  // A trackpad's gestures at the pointer, sent only to a remote whose
+  // `remoteOs` says `gestures`: see macGestures.ts. A smart zoom is a
+  // two-finger double-tap; a pinch's `by` is how much larger since the last, a
+  // rotation's degrees since the last, counterclockwise positive.
+  | { type: "smartZoom" }
+  // A glide's coasting after the fingers lift, in pixels, which Chromium marks
+  // as wheel `momentum`. Sent only to a remote whose `remoteOs` says `gestures`.
+  | { type: "coast"; dx: number; dy: number }
+  | { type: "magnify"; by: number; phase: GesturePhase }
+  | { type: "rotate"; by: number; phase: GesturePhase }
   // `caps` carries KeyboardEvent.getModifierState("CapsLock") so the backend
   // knows the lock state authoritatively (it can't otherwise tell CapsLock is
   // already on at connect time). Synthetic sends without a real event pass
@@ -373,7 +386,10 @@ export type ControlMsg =
   // Whether the remote runs macOS, discovered by the engine as it connects.
   // The browser uses it to decide whether selected local Command shortcuts stay
   // Command or become remote Control.
-  | { type: "remoteOs"; macos: boolean }
+  // `gestures`: whether the remote takes a trackpad's gestures as a Mac's own,
+  // a Mac's on either Apple subtype. Here rather than on `connected` because a
+  // display's own tab hears this and not that. See macGestures.ts.
+  | { type: "remoteOs"; macos: boolean; gestures: boolean }
   // What an RDP host's graphics pipeline has drawn with so far, by codec, and
   // whether all of it is lossless: a Windows host draws losslessly
   // only when its image quality policy is set to Lossless, and nothing

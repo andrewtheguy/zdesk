@@ -41,6 +41,7 @@ import {
   decodesAppleSound,
   WEBKIT,
 } from "./appleMedia.ts";
+import { macGestures } from "./macGestures.ts";
 import {
   isMacHost,
   MacKeyboardTranslator,
@@ -911,6 +912,9 @@ export function useRemoteDesktop(
   // `connected` and this client obeys. A ref because the viewport sender lives
   // inside the connection effect and must not re-subscribe when it changes.
   const followWindowRef = useRef(false);
+  // Whether the remote takes a trackpad's gestures as a Mac's own, from
+  // `remoteOs`, which a display's own tab hears too. A ref for the same reason: the input listeners read it.
+  const takesGesturesRef = useRef(false);
 
   // Open and close the audio socket from outside the connection effect, which is
   // where the toggle lives. A ref rather than state for the same reason `startRef` is
@@ -2324,6 +2328,7 @@ export function useRemoteDesktop(
       // next one may not report at all, and inheriting "the remote is a Mac"
       // would silently stop translating Command for a Windows guest.
       setRemoteIsMac(false);
+      takesGesturesRef.current = false;
       unavailableSeq += 1;
       setRemoteResizing(false);
       setScreenUnavailable(false);
@@ -2547,6 +2552,7 @@ export function useRemoteDesktop(
           // Command or become remote Control. Only meaningful on a Mac host, and
           // only for the Command chords in macKeys.ts.
           setRemoteIsMac(msg.macos);
+          takesGesturesRef.current = msg.gestures;
           break;
         case "resizing":
           setRemoteResizing(msg.active);
@@ -3129,12 +3135,32 @@ export function useRemoteDesktop(
         clicks: clickCount(e.detail),
       });
     };
+    const trackpad = macGestures(send);
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       releaseLiftedButtons(e);
       releaseLapsedPointer(e);
       moveTo(e);
-      send({ type: "wheel", ...wheelFromEvent(e) });
+      if (
+        takesGesturesRef.current &&
+        trackpad.wheel(e, heldModifiers.holds("control"))
+      ) {
+        return;
+      }
+      // Chrome 151 and later mark a trackpad's coasting after the fingers lift
+      // `momentum`; no other browser says where they lifted, and there the
+      // coasting goes as more of the glide. Read ahead of the notch test: a
+      // coasting is never a wheel's notch, whatever its legacy delta says.
+      const momentum = (e as WheelEvent & { momentum?: boolean }).momentum;
+      if (
+        momentum === true &&
+        e.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
+        takesGesturesRef.current
+      ) {
+        send({ type: "coast", dx: e.deltaX, dy: e.deltaY });
+      } else {
+        send({ type: "wheel", ...wheelFromEvent(e) });
+      }
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     // WebKit's page zoom, which it fires as non-standard `gesture*` events that
@@ -3143,7 +3169,15 @@ export function useRemoteDesktop(
     // own, and everywhere else the browser's is the way back out of iOS's
     // focus zoom. These are separate from the touch events the gesture layer
     // reads, so refusing them costs its pinch nothing.
-    const onGesture = (e: Event) => e.preventDefault();
+    //
+    // On a Mac, where no touch makes them, they are a trackpad's pinch and
+    // rotation, which a session that takes gestures is sent.
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+      if (takesGesturesRef.current && navigator.maxTouchPoints === 0) {
+        trackpad.webkit(e as Event & { scale?: number; rotation?: number });
+      }
+    };
     // A finger takes keyboard focus exactly as a mouse press does. It cannot
     // arrive through the compatibility mouse events: the gesture layer
     // preventDefaults every touch, so the browser never synthesises them, and
@@ -3179,6 +3213,8 @@ export function useRemoteDesktop(
       }
       pressedButtons.clear();
       gestures?.release();
+      // A WebKit gesture whose end went elsewhere, as when the window loses focus.
+      trackpad.release();
     };
     // Every key goes through the Command translator, which is a pass-through
     // unless this is a Mac host driving a non-Mac guest. `pressedKeys` follows what
