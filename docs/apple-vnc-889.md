@@ -916,6 +916,15 @@ coasting does, and Chrome on the Mac keeps its arrow up that long. Telling the
 coasting apart by its smoothly shrinking steps was tried and dropped: each
 guess at where a glide turns or ends had cases it got wrong.
 
+No browser says either when fingers that stopped are still on the touchpad: the
+wheel events stop as they do at a lift, and Chromium's own event at the lift,
+marked ended, Blink drops before the page. So fingers held still mid-swipe end
+the gesture 150 ms after they stop. Under Apple's viewer, or locally, Chrome's
+back arrow stays put while they rest; through zDesk it slides back slowly, the
+swipe cancelling, with the fingers still down. A longer idle would keep it up
+longer, and keep it up that much longer after every slow swipe that lifts as
+well, which is the common case.
+
 Checked on the same Mac: a sideways flick's swipe ended at the lift and still
 went back a page, and a vertical flick's coasting arrived as momentum, began,
 changed and ended, after its gesture's end.
