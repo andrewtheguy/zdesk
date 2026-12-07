@@ -799,7 +799,12 @@ measured in pixels, as a gesture of its own making. Its first scroll opens one,
 and the gesture ends once no scroll has come for 150 ms, or before a wheel's
 scroll or a click. A wheel's scroll, in notches, lines or pages, goes with no
 phase. The momentum phase and the scroll count stay 0: a browser's own glide
-after the fingers lift reaches the page as more of the same scrolls.
+after the fingers lift reaches the page as more of the same scrolls. While the Mac
+is not reading as fast as scrolls come, the gateway holds them back as one sum per
+unit and sends it when the Mac catches up. Its gesture then goes by when that sum is
+sent rather than when the scrolls came: a swipe held past 150 ms goes on as a
+second gesture, a held glide's axis is that of its sum rather than of its first
+scroll, and a glide held behind a wheel's scroll goes out first.
 
 A gesture does not hold a scroll to one axis on a Mac. A scroll view that keeps to
 the predominant axis, as AppKit's do by default, keeps to it event by event: each
@@ -807,9 +812,10 @@ scroll moves only on the axis it moves more on, inside a gesture or not. A
 touchpad's swipe as a browser reports it is rarely straight. On a Windows
 precision touchpad most of a swipe's events move on both axes, the smaller one
 now and then outweighing the larger, so a sideways swipe stalls sideways and steps
-up and down. zDesk therefore holds each gesture to the axis its first scroll moves
-more on (the vertical one on a tie) and sends nothing on the other until the
-gesture ends. This also takes a diagonal scroll away from the views that allow
+up and down. zDesk therefore holds each gesture to one axis and sends nothing on
+the other until the gesture ends. Until a gesture opens, each scroll is spent on
+the axis it moves more on (the vertical one on a tie), and the gesture opens on the
+axis of the first scroll that makes a whole point. This also takes a diagonal scroll away from the views that allow
 one. Checked on macOS 26.7.1 (25G241) in a Standard session, against a window
 logging its scroll events and its scroll view's position. The phases arrived as
 sent, as AppKit's own phase values, in both directions. A sideways swipe whose

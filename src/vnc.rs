@@ -8386,16 +8386,11 @@ impl Wheel {
     /// which this opens or keeps open: `None` for a glide that sends nothing
     /// and finds none open. A browser's wheel events say nothing of fingers on
     /// a touchpad, so a gesture is the run of a glide's events with no gap of
-    /// [`Self::GESTURE_IDLE`] between them. It opens on the axis its first
-    /// scroll moves more on, by `(dx, dy)` as it came rather than the whole
-    /// points `(px, py)` it was spent as, the vertical on a tie; it opens only
-    /// if that axis sends something. [`Self::pulses`] spends only that axis
-    /// while it is open.
-    fn glide(
-        &mut self,
-        (dx, dy): (f32, f32),
-        (px, py): (i32, i32),
-    ) -> Option<((i32, i32), vnc_apple::ScrollPhase)> {
+    /// [`Self::GESTURE_IDLE`] between them. Until one opens, [`Self::pulses`]
+    /// spends a glide's scroll on the axis it moves more on alone, and the
+    /// gesture opens on the axis of the first scroll that makes a point;
+    /// while it is open, `pulses` spends that axis alone.
+    fn glide(&mut self, (px, py): (i32, i32)) -> Option<((i32, i32), vnc_apple::ScrollPhase)> {
         let Self::Apple { pending, gesture } = self else {
             return None;
         };
@@ -8404,16 +8399,10 @@ impl Wheel {
             open.last = now;
             return Some(((px, py), vnc_apple::ScrollPhase::Changed));
         }
-        let horizontal = dx.abs() > dy.abs();
-        let kept = if horizontal { (px, 0) } else { (0, py) };
-        if kept == (0, 0) {
-            // A point the other axis made waits for the gesture's axis to be
-            // chosen, or a slow glide that leans one way and then the other
-            // would spend every point it makes on the axis it is not taking.
-            pending.0 += px as f32;
-            pending.1 += py as f32;
+        if (px, py) == (0, 0) {
             return None;
         }
+        let horizontal = px != 0;
         // The other axis' fraction goes with it: it is no part of this gesture.
         if horizontal {
             pending.1 = 0.0;
@@ -8424,7 +8413,7 @@ impl Wheel {
             last: now,
             horizontal,
         });
-        Some((kept, vnc_apple::ScrollPhase::Began))
+        Some(((px, py), vnc_apple::ScrollPhase::Began))
     }
 
     /// When the open gesture ends if no scroll comes first.
@@ -8499,10 +8488,17 @@ impl Wheel {
         match self {
             Self::Notch => (notch(dx), notch(dy)),
             Self::Apple { pending, gesture } => {
-                // A glide's gesture moves on its own axis alone.
-                let (dx, dy) = match gesture {
-                    Some(open) if unit == WheelUnit::Pixel && open.horizontal => (dx, 0.0),
-                    Some(_) if unit == WheelUnit::Pixel => (0.0, dy),
+                // A glide moves on one axis: its gesture's, or until one opens,
+                // the one this scroll moves more on, the vertical on a tie. So
+                // nothing builds up on the other axis while a gesture waits for
+                // its first point.
+                let horizontal = match gesture {
+                    Some(open) => open.horizontal,
+                    None => dx.abs() > dy.abs(),
+                };
+                let (dx, dy) = match unit {
+                    WheelUnit::Pixel if horizontal => (dx, 0.0),
+                    WheelUnit::Pixel => (0.0, dy),
                     _ => (dx, dy),
                 };
                 (
@@ -8677,6 +8673,13 @@ fn translate_input(
             // is worth is [`Wheel`]'s business — the magnitude has nowhere else
             // to go on this wire.
             let lapsed = wheel.end_lapsed_gesture(*last_pos);
+            // A wheel's scroll ends a glide's gesture before it is spent, so it
+            // spends nothing the glide left.
+            let ended = if unit == WheelUnit::Pixel {
+                None
+            } else {
+                wheel.end_gesture(*last_pos)
+            };
             let (px, py) = wheel.pulses(dx, dy, unit);
             // Debug rather than trace: what a client actually reports per notch
             // is the input to every constant above, and it varies by browser,
@@ -8698,11 +8701,10 @@ fn translate_input(
             // distance".
             // A glide's scrolls go in a gesture, which a wheel's ends.
             if matches!(wheel, Wheel::Apple { .. }) {
-                let mut out: Vec<_> = lapsed.into_iter().collect();
+                let mut out: Vec<_> = lapsed.into_iter().chain(ended).collect();
                 let sent = if unit == WheelUnit::Pixel {
-                    wheel.glide((dx, dy), (px, py))
+                    wheel.glide((px, py))
                 } else {
-                    out.extend(wheel.end_gesture(*last_pos));
                     Some(((px, py), vnc_apple::ScrollPhase::None))
                 };
                 if let Some((delta, phase)) = sent.filter(|(delta, _)| *delta != (0, 0)) {
@@ -12210,11 +12212,12 @@ mod tests {
     /// A gesture's axis is the one its first scroll moves more on as it came,
     /// not as the whole points it was spent as: 1.9 sideways and 1.1 down is
     /// a point on each, and sideways.
-    /// A slow glide whose scrolls lean one way and then the other keeps the
-    /// points it makes until its gesture's axis has one, and a gesture's
-    /// leftover fraction is not the next one's.
+    /// Until a glide's gesture opens, each scroll is spent on the axis it moves
+    /// more on alone: a slow glide leaning one way and then the other still
+    /// opens one, and a glide that never does banks nothing on the other axis.
+    /// A gesture's leftover fraction is not the next one's.
     #[test]
-    fn a_slow_glide_opens_its_gesture_with_the_points_it_made() {
+    fn a_slow_glide_opens_its_gesture_on_its_first_point() {
         let mut wheel = Wheel::new(true);
         let send = |wheel: &mut Wheel, dx, dy| {
             translate_input(
@@ -12242,6 +12245,42 @@ mod tests {
         assert!(wheel.end_gesture((0, 0)).is_some());
         assert!(send(&mut wheel, 0.125, 0.25).is_empty());
         assert_eq!(wheel.gesture_ends(), None);
+
+        // Sideways back and forth, a little down each time: no point, and none
+        // owed to the vertical axis once a scroll moves more on it.
+        let mut wheel = Wheel::new(true);
+        for _ in 0..100 {
+            assert!(send(&mut wheel, 0.75, 0.5).is_empty());
+            assert!(send(&mut wheel, -0.75, 0.5).is_empty());
+        }
+        let sent = send(&mut wheel, 0.0, 1.0);
+        assert_eq!(phases(&sent), [1]);
+        assert_eq!(i32::from_be_bytes(sent[0][30..34].try_into().unwrap()), -1);
+    }
+
+    /// A wheel's scroll ends a glide's gesture before it is spent: it spends
+    /// nothing the glide left, and keeps its own fraction for the next.
+    #[test]
+    fn a_wheel_after_a_glide_spends_its_own_distance() {
+        let mut wheel = Wheel::new(true);
+        let mut send = |dy: f32, unit| {
+            translate_input(
+                ClientMsg::Wheel { dx: 0.0, dy, unit },
+                &Buttons::Apple,
+                &mut 0,
+                &mut (10, 20),
+                &mut HashMap::new(),
+                &mut wheel,
+                true,
+            )
+        };
+        assert_eq!(phases(&send(1.75, WheelUnit::Pixel)), [1]);
+        // Half a point, in lines: the gesture ends and nothing moves yet.
+        let half = 0.5 / Wheel::LINE_PX;
+        assert_eq!(phases(&send(half, WheelUnit::Line)), [4]);
+        let sent = send(half, WheelUnit::Line);
+        assert_eq!(phases(&sent), [0]);
+        assert_eq!(i32::from_be_bytes(sent[0][30..34].try_into().unwrap()), -1);
     }
 
     #[test]
