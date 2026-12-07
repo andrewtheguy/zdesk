@@ -828,6 +828,34 @@ Apple's viewer sends this message only to a Mac whose ServerInit lists `0x17`
 wheel bits otherwise. zDesk has no such fallback: an Apple subtype refuses the
 session on a Mac that does not list it.
 
+### Smart zoom
+
+A trackpad's smart zoom, a two-finger double-tap, is another kind of the same
+second event message: kind 4, with nothing but where it was made.
+
+```text
+0x17 flags:u8 size:u16=8 version:u16=1 kind:u16=4  x:u16 y:u16
+```
+
+The point is in framebuffer pixels, like the scroll's. The Mac posts it there as
+the gesture's own event, which an application takes as a smart magnify, the same
+event the Mac's own trackpad makes. Apple's viewer sends one for each smart
+magnify its window receives, only to a Mac that lists `0x17`, and sends no
+gesture begin or end around it. zDesk does the same, and ends a glide's open
+gesture before it, as a click does.
+
+The page sends it only when it learns of the tap. Chromium takes a two-finger
+double-tap for itself and gives the page a single Ctrl-wheel event with no
+distance in its place. It sends a pinch as Ctrl-wheel events with a distance,
+and ends the pinch with one more Ctrl-wheel of no distance. So the page reads a
+Ctrl-wheel of no distance as a smart zoom unless it ends a pinch. Safari and
+Firefox send a page nothing for the tap, so neither passes it on.
+
+Checked on macOS 26.7.1 (25G241) in a Standard session, against a window logging
+the events it receives. Each smart zoom arrived as a smart magnify at the point
+it was sent, and the window's own smart magnify handler ran. Sent while a glide
+was still open, it arrived after that gesture's end.
+
 ### Keys
 
 - **Modifiers follow the keysym.** An uppercase letter brings Shift with it, and a

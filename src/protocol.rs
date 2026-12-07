@@ -231,6 +231,10 @@ pub enum ClientMsg {
     /// notches; generic VNC gets one notch per event and leaves the scaling to
     /// the guest.
     Wheel { dx: f32, dy: f32, unit: WheelUnit },
+    /// A trackpad's smart zoom, a two-finger double-tap, at the pointer. An
+    /// Apple VNC target is sent it as the Mac's own gesture; every other engine
+    /// has none and drops it.
+    SmartZoom,
     /// A key was pressed or released. `code` is the DOM `KeyboardEvent.code`.
     /// `caps` is the browser's authoritative CapsLock lock state at the moment
     /// of the event (`KeyboardEvent.getModifierState("CapsLock")`), so the
@@ -2377,6 +2381,10 @@ mod tests {
             )
             .unwrap(),
             ClientMsg::Wheel { dy, unit, .. } if dy == -2.5 && unit == WheelUnit::Pixel
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"smartZoom"}"#).unwrap(),
+            ClientMsg::SmartZoom
         ));
         // The side buttons a five-button mouse has, which no engine acts on
         // today.

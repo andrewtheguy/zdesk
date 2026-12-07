@@ -3051,6 +3051,8 @@ fn translate_input(
                 })
                 .collect()
         }
+        // Windows has no smart zoom to send it as.
+        ClientMsg::SmartZoom => Vec::new(),
         // `caps` is VNC-only: the RDP host tracks its own CapsLock from the
         // forwarded scancode.
         ClientMsg::Key { code, pressed, .. } => match keymap::scancode(&code) {

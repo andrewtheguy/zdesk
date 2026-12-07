@@ -428,6 +428,23 @@ pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: ScrollPhase
     msg
 }
 
+/// A trackpad's smart zoom, a two-finger double-tap, as the smart-magnify event
+/// of Apple's second event message (`0x17`, kind 4): the point it was made at
+/// and nothing else. The Mac posts it there as the gesture's own event, which
+/// zooms in on what is under it, or back out. See docs/apple-vnc-889.md,
+/// "Smart zoom".
+pub fn smart_magnify((x, y): (u16, u16)) -> Vec<u8> {
+    let mut msg = Vec::with_capacity(12);
+    msg.push(EVENT_2);
+    msg.push(0);
+    msg.extend_from_slice(&8u16.to_be_bytes()); // length of what follows
+    msg.extend_from_slice(&1u16.to_be_bytes()); // version
+    msg.extend_from_slice(&4u16.to_be_bytes()); // kind: smart magnify
+    msg.extend_from_slice(&x.to_be_bytes());
+    msg.extend_from_slice(&y.to_be_bytes());
+    msg
+}
+
 /// `SetDisplayMessage`: share this one display, or all of them.
 ///
 /// Measured to work both ways on macOS 26. `combine_all` puts every screen in one
@@ -648,12 +665,14 @@ pub fn holds_high_performance(commands: &[u8; 16]) -> bool {
     accepts(commands, SET_DISPLAY_CONFIGURATION)
 }
 
-/// The second event message's type, which [`scroll_wheel`] is one kind of.
+/// The second event message's type, which [`scroll_wheel`] and
+/// [`smart_magnify`] are kinds of.
 const EVENT_2: u8 = 0x17;
 
-/// Whether a Mac takes [`scroll_wheel`]: the command bitmap of its enhanced
-/// ServerInit lists the second event message. Apple's viewer asks exactly this
-/// before it sends one, and scrolls a Mac that fails it by the wheel bits.
+/// Whether a Mac takes [`scroll_wheel`] and [`smart_magnify`]: the command
+/// bitmap of its enhanced ServerInit lists the second event message. Apple's
+/// viewer asks exactly this before it sends either, and scrolls a Mac that fails
+/// it by the wheel bits and sends it no gesture.
 pub fn takes_scroll(commands: &[u8; 16]) -> bool {
     accepts(commands, EVENT_2)
 }

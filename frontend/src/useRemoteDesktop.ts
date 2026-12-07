@@ -77,6 +77,7 @@ import {
   mouseButtonBit,
   mouseButtonFromEvent,
   type RemoteClipboard,
+  smartZoomReader,
   wheelFromEvent,
 } from "./protocol.ts";
 import { composesRdpGraphics } from "./rdpGraphics.ts";
@@ -3129,12 +3130,17 @@ export function useRemoteDesktop(
         clicks: clickCount(e.detail),
       });
     };
+    const smartZoom = smartZoomReader();
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       releaseLiftedButtons(e);
       releaseLapsedPointer(e);
       moveTo(e);
-      send({ type: "wheel", ...wheelFromEvent(e) });
+      send(
+        smartZoom(e)
+          ? { type: "smartZoom" }
+          : { type: "wheel", ...wheelFromEvent(e) },
+      );
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     // WebKit's page zoom, which it fires as non-standard `gesture*` events that

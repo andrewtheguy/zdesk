@@ -1729,6 +1729,7 @@ async fn display(
                     input @ (ClientMsg::MouseMove { .. }
                     | ClientMsg::MouseButton { .. }
                     | ClientMsg::Wheel { .. }
+                    | ClientMsg::SmartZoom
                     | ClientMsg::Key { .. }
                     | ClientMsg::Refresh
                     | ClientMsg::Viewport { .. }

@@ -39,6 +39,9 @@ export type ClientMsg =
       clicks: number;
     }
   | { type: "wheel"; dx: number; dy: number; unit: WheelUnit }
+  // A trackpad's smart zoom, a two-finger double-tap, at the pointer: see
+  // smartZoomReader. Only a Mac acts on it.
+  | { type: "smartZoom" }
   // `caps` carries KeyboardEvent.getModifierState("CapsLock") so the backend
   // knows the lock state authoritatively (it can't otherwise tell CapsLock is
   // already on at connect time). Synthetic sends without a real event pass
@@ -1172,6 +1175,23 @@ export interface WheelDeltas {
   deltaMode: number;
   wheelDeltaX?: number;
   wheelDeltaY?: number;
+}
+
+// Whether a WheelEvent is a trackpad's smart zoom. Chromium takes a two-finger
+// double-tap for itself and gives the page a single Ctrl-wheel of no distance in
+// its place; it sends a pinch as Ctrl-wheels with a distance, and ends the pinch
+// with one of none too. So a Ctrl-wheel of no distance is a smart zoom unless
+// it ends a pinch. Safari and Firefox send the page nothing for the tap.
+export function smartZoomReader(): (
+  e: Pick<WheelDeltas, "deltaX" | "deltaY"> & { ctrlKey: boolean },
+) => boolean {
+  let pinching = false;
+  return (e) => {
+    const still = e.deltaX === 0 && e.deltaY === 0;
+    const zoom = e.ctrlKey && still && !pinching;
+    pinching = e.ctrlKey && !still;
+    return zoom;
+  };
 }
 
 // The legacy wheelDelta of one notch, in every browser.

@@ -4129,10 +4129,10 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     }
                     other => other,
                 };
-                // Between Combined Display's screens a press or a wheel has no
-                // screen to act on. A release still goes, so a drag that ends in a
+                // Between Combined Display's screens a press, a wheel or a smart
+                // zoom has no screen to act on. A release still goes, so a drag that ends in a
                 // gap leaves no button held on the Mac.
-                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. }) {
+                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. } | ClientMsg::SmartZoom) {
                     continue;
                 }
                 // Motion waits while the uplink is behind — see [`HeldMotion`].
@@ -8735,6 +8735,19 @@ fn translate_input(
             }
             out
         }
+        // Only a Mac has a smart zoom, and only one that takes Apple's second
+        // event message is sent it, as Apple's viewer asks the same before it
+        // sends one. A tap is no part of a scroll's gesture.
+        ClientMsg::SmartZoom => {
+            if !matches!(wheel, Wheel::Apple { .. }) {
+                return Vec::new();
+            }
+            let ended = wheel.end_gesture(*last_pos);
+            ended
+                .into_iter()
+                .chain([vnc_apple::smart_magnify(*last_pos)])
+                .collect()
+        }
         ClientMsg::Key {
             code,
             pressed,
@@ -12078,6 +12091,37 @@ mod tests {
         msgs.iter()
             .map(|msg| u32::from_be_bytes(msg[38..42].try_into().unwrap()))
             .collect()
+    }
+
+    /// A smart zoom reaches a Mac as Apple's own event at the pointer, after
+    /// the end of a glide's gesture still open, and reaches no other server.
+    #[test]
+    fn a_smart_zoom_is_a_macs_gesture() {
+        let send = |wheel: &mut Wheel, input| {
+            translate_input(
+                input,
+                &Buttons::Apple,
+                &mut 0,
+                &mut (0x0102, 0x0304),
+                &mut HashMap::new(),
+                wheel,
+                true,
+            )
+        };
+        let zoom = [0x17, 0, 0, 8, 0, 1, 0, 4, 0x01, 0x02, 0x03, 0x04];
+        let mut wheel = Wheel::new(true);
+        assert_eq!(send(&mut wheel, ClientMsg::SmartZoom), [zoom.to_vec()]);
+        let glide = ClientMsg::Wheel {
+            dx: 0.0,
+            dy: 4.0,
+            unit: WheelUnit::Pixel,
+        };
+        assert_eq!(phases(&send(&mut wheel, glide)), [1]);
+        let sent = send(&mut wheel, ClientMsg::SmartZoom);
+        assert_eq!(phases(&sent[..1]), [4]);
+        assert_eq!(sent[1], zoom);
+        assert_eq!(wheel.gesture_ends(), None);
+        assert!(send(&mut Wheel::new(false), ClientMsg::SmartZoom).is_empty());
     }
 
     /// A glide's scrolls are a gesture on a Mac: opened by the first that moves,
