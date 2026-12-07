@@ -368,6 +368,21 @@ pub fn auto_framebuffer_update(interval_us: u32, (w, h): (u16, u16)) -> Vec<u8> 
     msg
 }
 
+/// Where a scroll stands in a trackpad's gesture, as the scroll phase of
+/// [`scroll_wheel`], in macOS's own values. An application holds a scroll to
+/// the axis it began on only within a gesture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollPhase {
+    /// No gesture: a wheel's scroll.
+    None = 0,
+    /// A gesture's first scroll.
+    Began = 1,
+    /// Each scroll after it.
+    Changed = 2,
+    /// The gesture is over. It carries no distance.
+    Ended = 4,
+}
+
 /// A scroll, as the scroll-wheel event of Apple's second event message (`0x17`,
 /// kind 11): a distance on both axes, which the wheel bits of the pointer mask
 /// cannot say and have no horizontal axis for at all.
@@ -377,9 +392,9 @@ pub fn auto_framebuffer_update(interval_us: u32, (w, h): (u16, u16)) -> Vec<u8> 
 /// so both go out negated. The agent copies each field into the `CGEvent` it
 /// posts: the distance as the point delta, a tenth of it as the line delta an
 /// older application reads, and the continuous flag that makes the point delta
-/// the one that counts. No phase is sent, which is a scroll with no gesture
-/// around it. See docs/apple-vnc-889.md, "A Mac scrolls by a distance".
-pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16)) -> Vec<u8> {
+/// the one that counts. `phase` places it in a trackpad's gesture, or in none.
+/// See docs/apple-vnc-889.md, "A Mac scrolls by a distance".
+pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: ScrollPhase) -> Vec<u8> {
     /// The points macOS counts as a line.
     const POINTS_PER_LINE: i32 = 10;
     /// `kCGScrollWheelEventIsContinuous`, as the message's flag for it.
@@ -404,8 +419,9 @@ pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16)) -> Vec<u8> {
     for points in axes {
         msg.extend_from_slice(&points.to_be_bytes());
     }
-    // Scroll phase, momentum phase, scroll count.
-    msg.extend_from_slice(&[0; 12]);
+    msg.extend_from_slice(&(phase as u32).to_be_bytes());
+    // Momentum phase and scroll count: a browser reports neither.
+    msg.extend_from_slice(&[0; 8]);
     msg.extend_from_slice(&CONTINUOUS.to_be_bytes());
     msg.extend_from_slice(&x.to_be_bytes());
     msg.extend_from_slice(&y.to_be_bytes());

@@ -785,11 +785,37 @@ event of the second event message (`0x17`), and so does zDesk, in both modes
 Each group of three is horizontal, vertical, then a third axis, and a scroll up or
 to the left is positive, the opposite of the DOM's. The agent copies every field
 into the `CGEvent` it posts, so an application receives what was sent: zDesk
-sends the distance as the point delta, a tenth of it as the line delta, the
-continuous flag, and no phase, which an application reads as a precise scroll
-with no gesture around it. Checked on macOS 26.6 in both modes with a window that
-logs its scroll events: 40 points right and 25 up arrive as exactly that, at the
-pointer.
+sends the distance as the point delta, a tenth of it as the line delta, and the
+continuous flag, which an application reads as a precise scroll. Checked on macOS
+26.6 in both modes with a window that logs its scroll events: 40 points right and
+25 up arrive as exactly that, at the pointer.
+
+The scroll phase is macOS's own: 1 for a gesture's first scroll, 2 for each one
+after it, 4 for its end, which carries no distance, and 0 for a scroll in no
+gesture. Apple's viewer copies its trackpad's phases into the message, and the Mac
+posts them as they come, so an application reads them as its own trackpad's.
+A browser's wheel events carry no phase, so zDesk sends a glide's scrolls, those
+measured in pixels, as a gesture of its own making. Its first scroll opens one,
+and the gesture ends once no scroll has come for 150 ms, or before a wheel's
+scroll or a click. A wheel's scroll, in notches, lines or pages, goes with no
+phase. The momentum phase and the scroll count stay 0: a browser's own glide
+after the fingers lift reaches the page as more of the same scrolls.
+
+A gesture does not hold a scroll to one axis on a Mac. A scroll view that keeps to
+the predominant axis, as AppKit's do by default, keeps to it event by event: each
+scroll moves only on the axis it moves more on, inside a gesture or not. A
+touchpad's swipe as a browser reports it is rarely straight. On a Windows
+precision touchpad most of a swipe's events move on both axes, the smaller one
+now and then outweighing the larger, so a sideways swipe stalls sideways and steps
+up and down. zDesk therefore holds each gesture to the axis its first scroll moves
+more on (the vertical one on a tie) and sends nothing on the other until the
+gesture ends. This also takes a diagonal scroll away from the views that allow
+one. Checked on macOS 26.7.1 (25G241) in a Standard session, against a window
+logging its scroll events and its scroll view's position. The phases arrived as
+sent, as AppKit's own phase values, in both directions. A sideways swipe whose
+every third event moved more vertically than sideways scrolled the view vertically
+on those events, with phases or without. Held to its axis, the same swipe moved
+the view sideways only.
 
 Apple's viewer sends this message only to a Mac whose ServerInit lists `0x17`
 ([the command bitmap](#serverinits-name-field-is-not-a-name)), and falls back to
