@@ -8333,10 +8333,12 @@ enum Wheel {
     /// of them to make a whole point until [`Self::GESTURE_IDLE`] without one.
     ///
     /// The remainder, under a point on each axis, is one for a glide and a
-    /// wheel alike, and only an open gesture's end clears it. So what a glide
-    /// that never opened a gesture left, or a wheel's fraction, can tip the
-    /// next scroll over a point: by under a point, and onto a gesture's axis
-    /// only when that gesture's first scroll is tiny and leans the same way.
+    /// wheel alike. Opening a gesture clears the axis it does not take, and
+    /// ending one clears both; nothing else does. So what a glide that never
+    /// opened a gesture left, or a wheel's fraction, can tip a later scroll
+    /// over a point. If that scroll leans the same way and is the first of a
+    /// glide to make a point, the gesture opens on that axis, even after
+    /// scrolls that leaned the other way, and holds the whole swipe to it.
     Apple {
         pending: (f32, f32),
         gesture: Option<Gesture>,
