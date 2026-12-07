@@ -4004,7 +4004,9 @@ message (`0xE5`), which the compositor hands its applications as a touchpad's
 continuous axis. Plain VNC has only the wheel buttons, a notch an event.
 
 A glide's gesture goes to a Mac inside a trackpad's gesture series, which is what
-lets an application go back or forward a page on a sideways swipe. A Mac also
+lets an application go back or forward a page on a sideways swipe; the page
+tells the coasting after the fingers lift apart from the glide and sends it as
+`coast`, which the Mac is sent as momentum after the gesture ends. A Mac also
 takes a trackpad's smart zoom, pinch and rotation as its own gestures,
 and `connected` says `gestures` for a session that does: a Mac's on either Apple
 subtype. The page reads each from what its browser gives (Chromium's Ctrl-wheel

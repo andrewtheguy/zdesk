@@ -898,6 +898,24 @@ scrolls was cancelled at its first one; inside the series the tracking followed
 it, and a swipe of 800 points went back a page, or forward, in either direction.
 A vertical glide arrived as the same scrolls as without the series.
 
+A trackpad's gesture ends when the fingers lift, and the coasting after it is
+the Mac's momentum: scrolls in no gesture, with momentum phases (1 began, 2
+changed, 3 ended) in the message's momentum field. Ended any later, a swipe's
+gesture keeps Chrome's back and forward arrow on the Mac up through the
+coasting, which runs a second or more after a flick. No browser says where the
+fingers lifted: Chromium and Safari send the coasting as more of the glide's
+wheel events. The page tells it apart by its steps, which shrink smoothly where
+the fingers' are uneven (`coastReader` in `frontend/src/macGestures.ts`), and
+sends it as `coast`. The gateway then ends the glide's gesture series, keeps its
+axis, and sends the rest as momentum until the coasting stops for 150 ms or the
+fingers are back. In a flick recorded in Chrome, the coasting was found 50 ms
+after the fingers lifted. A hand slowing smoothly before it lifts is taken for
+coasting a little early, which ends its gesture before its last few points.
+
+Checked on the same Mac: a sideways flick's swipe ended at the lift and still
+went back a page, and a vertical flick's coasting arrived as momentum, began,
+changed and ended, after its gesture's end.
+
 ### Keys
 
 - **Modifiers follow the keysym.** An uppercase letter brings Shift with it, and a

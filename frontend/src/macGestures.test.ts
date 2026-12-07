@@ -2,7 +2,7 @@
 // Run with `bun test src/macGestures.test.ts` from frontend/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { macGestures } from "./macGestures.ts";
+import { coastReader, macGestures } from "./macGestures.ts";
 import type { ClientMsg } from "./protocol.ts";
 
 function rig() {
@@ -96,4 +96,71 @@ test("release ends what is open, and only that", () => {
   gestures.release();
   assert.deepEqual(sent.at(-1), { type: "rotate", by: 0, phase: "ended" });
   assert.equal(sent.length, 2);
+});
+
+// A flick recorded in Chrome on a Mac trackpad, 120 Hz: ms since the first
+// event and the sideways step. The fingers lifted at about 90 ms; from there
+// the steps shrink smoothly.
+const FLICK: [number, number][] = [
+  [0.0, 1],
+  [8.4, 5],
+  [16.7, 7],
+  [27.1, 9],
+  [33.4, 10],
+  [41.6, 11],
+  [50.0, 20],
+  [59.5, 27],
+  [66.6, 38],
+  [75.0, 38],
+  [80.3, 30],
+  [85.1, 57],
+  [93.7, 61],
+  [101.8, 62],
+  [110.0, 62],
+  [118.2, 61],
+  [126.7, 60],
+  [135.1, 57],
+  [143.6, 55],
+  [151.8, 54],
+  [160.3, 53],
+  [168.4, 52],
+  [175.9, 50],
+  [184.7, 50],
+  [193.4, 49],
+  [944.5, 2],
+  [962.2, 3],
+  [978.8, 2],
+  [997.1, 2],
+];
+
+test("a flick coasts from soon after the fingers lift to its end", () => {
+  const coasts = coastReader();
+  const read = FLICK.map(([t, dx], i) => {
+    // The recording's middle is left out: keep its steps within the gap.
+    const timeStamp = i >= 25 ? t - 700 : t;
+    return coasts({ deltaX: dx, deltaY: 0, timeStamp });
+  });
+  const first = read.indexOf(true);
+  assert.equal(FLICK[first][0], 143.6);
+  assert.ok(read.slice(first).every(Boolean), "coasting to the end");
+});
+
+test("a steady glide never coasts, and fingers back end a coasting", () => {
+  const coasts = coastReader();
+  const steps = [10, 10, 9, 10, 10, 9, 10, 10, 10, 9, 9, 10];
+  assert.ok(
+    steps.every(
+      (dy, i) => !coasts({ deltaX: 0, deltaY: dy, timeStamp: i * 8 }),
+    ),
+  );
+
+  const again = coastReader();
+  const decay = [40, 39, 38, 37, 36, 35, 34];
+  const read = decay.map((dx, i) =>
+    again({ deltaX: dx, deltaY: 0, timeStamp: i * 8 }),
+  );
+  assert.equal(read.at(-1), true);
+  assert.equal(again({ deltaX: 60, deltaY: 0, timeStamp: 60 }), false);
+  // A pause past the gap starts over.
+  assert.equal(again({ deltaX: 30, deltaY: 0, timeStamp: 300 }), false);
 });

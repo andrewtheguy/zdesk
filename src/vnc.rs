@@ -388,12 +388,17 @@ impl Backlog {
 /// - A gesture goes idle by when its scrolls go out, not when they came, so a
 ///   swipe held past [`Wheel::GESTURE_IDLE`] goes on as a second gesture,
 ///   whose axis its held sum chooses.
+/// - A trackpad's coasting is held as a sum of its own and goes out after the
+///   glide's, so a swipe whose coasting and next touch are both held lifts
+///   that next touch rather than the coasting.
 #[derive(Default)]
 struct HeldMotion {
     pointer: Option<(i32, i32)>,
     /// Scroll intent, a sum for each of [`Self::UNITS`]; a page is held as the
     /// lines it is worth.
     wheel: [(f32, f32); 3],
+    /// A trackpad's coasting, in pixels, under [`Wheel::MAX_PX`] on each axis.
+    coast: (f32, f32),
 }
 
 impl HeldMotion {
@@ -405,13 +410,24 @@ impl HeldMotion {
     }
 
     fn holds_scroll(&self) -> bool {
-        self.wheel != [(0.0, 0.0); 3]
+        self.wheel != [(0.0, 0.0); 3] || self.coast != (0.0, 0.0)
     }
 
     /// Take `input` if it is motion, or hand it back.
     fn hold(&mut self, input: ClientMsg) -> Option<ClientMsg> {
         match input {
             ClientMsg::MouseMove { x, y } => self.pointer = Some((x, y)),
+            ClientMsg::Coast { dx, dy } => {
+                let add = |held: f32, delta: f32| {
+                    let sum = held + delta;
+                    if sum.is_finite() {
+                        sum.clamp(-Wheel::MAX_PX, Wheel::MAX_PX)
+                    } else {
+                        held
+                    }
+                };
+                self.coast = (add(self.coast.0, dx), add(self.coast.1, dy));
+            }
             ClientMsg::Wheel { dx, dy, unit } => {
                 // Held under the cap a single event is spent under, so what is
                 // shed is shed here rather than carried as a number that only grows.
@@ -452,14 +468,22 @@ impl HeldMotion {
     /// What was held, as the inputs it stands for: the position first, because a
     /// scroll lands where the pointer is.
     fn take(&mut self) -> impl Iterator<Item = ClientMsg> + use<> {
-        let Self { pointer, wheel } = std::mem::take(self);
+        let Self {
+            pointer,
+            wheel,
+            coast,
+        } = std::mem::take(self);
         let pointer = pointer.map(|(x, y)| ClientMsg::MouseMove { x, y });
         let wheel = wheel
             .into_iter()
             .zip(Self::UNITS)
             .filter(|&(held, _)| held != (0.0, 0.0))
             .map(|((dx, dy), unit)| ClientMsg::Wheel { dx, dy, unit });
-        pointer.into_iter().chain(wheel)
+        let coast = (coast != (0.0, 0.0)).then(|| ClientMsg::Coast {
+            dx: coast.0,
+            dy: coast.1,
+        });
+        pointer.into_iter().chain(wheel).chain(coast)
     }
 }
 
@@ -4134,7 +4158,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                 // Between Combined Display's screens a press, a wheel or a
                 // gesture has no screen to act on. A release still goes, so a drag that ends in a
                 // gap leaves no button held on the Mac.
-                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. } | ClientMsg::SmartZoom | ClientMsg::Magnify { .. } | ClientMsg::Rotate { .. }) {
+                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. } | ClientMsg::Coast { .. } | ClientMsg::SmartZoom | ClientMsg::Magnify { .. } | ClientMsg::Rotate { .. }) {
                     continue;
                 }
                 // Motion waits while the uplink is behind — see [`HeldMotion`].
@@ -8423,8 +8447,55 @@ impl Wheel {
         *gesture = Some(Gesture {
             last: now,
             horizontal,
+            stage: Stage::Touch,
         });
         Some(((px, py), vnc_apple::Phase::Began))
+    }
+
+    /// Whether the open gesture is the coasting after the fingers lifted,
+    /// which a glide's scroll ends before it goes: the fingers are back.
+    fn coasting(&self) -> bool {
+        matches!(self, Self::Apple { gesture: Some(open), .. } if open.stage != Stage::Touch)
+    }
+
+    /// The fingers have lifted: the end of the glide's gesture series, if one
+    /// is open. The gesture stays open, on its axis, for the coasting.
+    fn lift(&mut self, at: (u16, u16)) -> Vec<Vec<u8>> {
+        match self {
+            Self::Apple {
+                gesture: Some(open),
+                ..
+            } if open.stage == Stage::Touch => {
+                open.stage = Stage::Lifted;
+                open.last = tokio::time::Instant::now();
+                vnc_apple::glide((0, 0), at, vnc_apple::Phase::Ended)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A coasting scroll's whole points, as the Mac's momentum: `None` for one
+    /// that sends nothing. It opens a gesture of its own if none is open, on
+    /// the axis [`Self::pulses`] spent it on.
+    fn coast(&mut self, (px, py): (i32, i32)) -> Option<vnc_apple::Momentum> {
+        let Self::Apple { gesture, .. } = self else {
+            return None;
+        };
+        let now = tokio::time::Instant::now();
+        let open = gesture.get_or_insert(Gesture {
+            last: now,
+            horizontal: px != 0,
+            stage: Stage::Lifted,
+        });
+        open.last = now;
+        if (px, py) == (0, 0) {
+            return None;
+        }
+        if open.stage == Stage::Coasting {
+            return Some(vnc_apple::Momentum::Changed);
+        }
+        open.stage = Stage::Coasting;
+        Some(vnc_apple::Momentum::Began)
     }
 
     /// When the open gesture ends if no scroll comes first.
@@ -8455,11 +8526,20 @@ impl Wheel {
         let Self::Apple { pending, gesture } = self else {
             return Vec::new();
         };
-        if gesture.take().is_none() {
+        let Some(open) = gesture.take() else {
             return Vec::new();
-        }
+        };
         *pending = (0.0, 0.0);
-        vnc_apple::glide((0, 0), at, vnc_apple::Phase::Ended)
+        match open.stage {
+            Stage::Touch => vnc_apple::glide((0, 0), at, vnc_apple::Phase::Ended),
+            Stage::Lifted => Vec::new(),
+            Stage::Coasting => vec![vnc_apple::scroll_wheel(
+                (0, 0),
+                at,
+                vnc_apple::Phase::None,
+                vnc_apple::Momentum::Ended,
+            )],
+        }
     }
 
     /// A `wlshare` target's: not merely a wlshare server, since one reached as
@@ -8575,6 +8655,19 @@ struct Gesture {
     last: tokio::time::Instant,
     /// Whether it scrolls sideways, rather than up and down.
     horizontal: bool,
+    /// Whether the fingers are on the touchpad, or have lifted and it coasts.
+    stage: Stage,
+}
+
+/// Where a [`Gesture`] is: the fingers moving, or the coasting after them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stage {
+    /// The fingers' glide, in the trackpad's gesture series.
+    Touch,
+    /// The fingers have lifted and the series has ended; no coasting sent yet.
+    Lifted,
+    /// The coasting, as the Mac's momentum scroll.
+    Coasting,
 }
 
 /// The pointer-mask bit each mouse button sets, by server dialect.
@@ -8687,7 +8780,7 @@ fn translate_input(
             let lapsed = wheel.end_lapsed_gesture(*last_pos);
             // A wheel's scroll ends a glide's gesture before it is spent, so it
             // spends nothing the glide left.
-            let ended = if unit == WheelUnit::Pixel {
+            let ended = if unit == WheelUnit::Pixel && !wheel.coasting() {
                 Vec::new()
             } else {
                 wheel.end_gesture(*last_pos)
@@ -8724,6 +8817,7 @@ fn translate_input(
                         delta,
                         *last_pos,
                         vnc_apple::Phase::None,
+                        vnc_apple::Momentum::None,
                     )),
                     Some((delta, phase)) => out.extend(vnc_apple::glide(delta, *last_pos, phase)),
                     None => {}
@@ -8741,6 +8835,27 @@ fn translate_input(
                     out.push(pointer_event(*button_mask | bit, *last_pos).to_vec());
                     out.push(pointer_event(*button_mask, *last_pos).to_vec());
                 }
+            }
+            out
+        }
+        // A trackpad's coasting after the fingers lift, which a client sends
+        // only to a Mac: the fingers' gesture series ends, and the rest goes as
+        // the Mac's momentum, on the gesture's axis.
+        ClientMsg::Coast { dx, dy } => {
+            if !matches!(wheel, Wheel::Apple { .. }) {
+                return Vec::new();
+            }
+            let at = *last_pos;
+            let mut out = wheel.end_lapsed_gesture(at);
+            out.extend(wheel.lift(at));
+            let delta = wheel.pulses(dx, dy, WheelUnit::Pixel);
+            if let Some(momentum) = wheel.coast(delta) {
+                out.push(vnc_apple::scroll_wheel(
+                    delta,
+                    at,
+                    vnc_apple::Phase::None,
+                    momentum,
+                ));
             }
             out
         }
@@ -12150,6 +12265,67 @@ mod tests {
         assert_eq!(sent.last(), Some(&zoom.to_vec()));
         assert_eq!(wheel.gesture_ends(), None);
         assert!(send(&mut Wheel::new(false), ClientMsg::SmartZoom).is_empty());
+    }
+
+    /// A glide's coasting ends its fingers' gesture series and goes as the
+    /// Mac's momentum on the gesture's axis, until it lapses or the fingers
+    /// come back.
+    #[test]
+    fn a_coast_is_a_macs_momentum_after_the_fingers_lift() {
+        let mut wheel = Wheel::new(true);
+        let send = |wheel: &mut Wheel, input| {
+            translate_input(
+                input,
+                &Buttons::Apple,
+                &mut 0,
+                &mut (10, 20),
+                &mut HashMap::new(),
+                wheel,
+                true,
+            )
+        };
+        let momentum = |msgs: &[Vec<u8>]| -> Vec<u32> {
+            scrolls(msgs)
+                .into_iter()
+                .map(|msg| u32::from_be_bytes(msg[42..46].try_into().unwrap()))
+                .collect()
+        };
+        let swipe = |dx, dy| ClientMsg::Wheel {
+            dx,
+            dy,
+            unit: WheelUnit::Pixel,
+        };
+        let coast = |dx, dy| ClientMsg::Coast { dx, dy };
+        assert_eq!(phases(&send(&mut wheel, swipe(30.0, 2.0))), [1]);
+
+        // The lift: the series ends, then the coasting begins on the swipe's axis.
+        let sent = send(&mut wheel, coast(20.0, 6.0));
+        assert_eq!(sent.last().map(|m| m[7]), Some(11));
+        assert_eq!(sent[sent.len() - 2][7], 2, "the series' end before it");
+        assert_eq!(phases(&sent), [4, 0]);
+        assert_eq!(momentum(&sent), [0, 1]);
+        let vertical = i32::from_be_bytes(scrolls(&sent)[1][30..34].try_into().unwrap());
+        assert_eq!(vertical, 0, "held to the swipe's axis");
+        assert_eq!(momentum(&send(&mut wheel, coast(10.0, 0.0))), [2]);
+
+        // The fingers come back: the coasting ends before their new gesture.
+        let sent = send(&mut wheel, swipe(0.0, 8.0));
+        assert_eq!(momentum(&sent), [3, 0]);
+        assert_eq!(phases(&sent), [0, 1]);
+
+        // A coasting the idle gap lapses ends with no distance.
+        send(&mut wheel, coast(0.0, 5.0));
+        let Wheel::Apple {
+            gesture: Some(open),
+            ..
+        } = &mut wheel
+        else {
+            panic!("a gesture is open");
+        };
+        open.last -= Wheel::GESTURE_IDLE;
+        let sent = wheel.end_lapsed_gesture((10, 20));
+        assert_eq!(momentum(&sent), [3]);
+        assert_eq!(&scrolls(&sent)[0][8..38], &[0; 30]);
     }
 
     /// A pinch and a rotation reach a Mac as Apple's own events at the pointer,

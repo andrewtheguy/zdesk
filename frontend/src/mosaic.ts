@@ -130,6 +130,7 @@ export function mosaicSender(
   const blocked = (msg: ClientMsg) =>
     (msg.type === "mouseButton" && msg.pressed) ||
     msg.type === "wheel" ||
+    msg.type === "coast" ||
     msg.type === "smartZoom" ||
     msg.type === "magnify" ||
     msg.type === "rotate";

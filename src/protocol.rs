@@ -241,6 +241,12 @@ pub enum ClientMsg {
     /// notches; generic VNC gets one notch per event and leaves the scaling to
     /// the guest.
     Wheel { dx: f32, dy: f32, unit: WheelUnit },
+    /// A trackpad's coasting after the fingers lift, in pixels as a glide's
+    /// [`Self::Wheel`]: a browser reports it as more of the glide, and the
+    /// client tells it apart (see `frontend/src/macGestures.ts`). Sent only to a
+    /// session that takes gestures, as [`Self::Magnify`] is, which ends the
+    /// fingers' gesture on it and sends it as the Mac's momentum.
+    Coast { dx: f32, dy: f32 },
     /// A trackpad's smart zoom, a two-finger double-tap, at the pointer. An
     /// Apple VNC target is sent it as the Mac's own gesture; every other engine
     /// has none and drops it.

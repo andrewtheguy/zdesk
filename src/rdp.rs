@@ -3052,7 +3052,10 @@ fn translate_input(
                 .collect()
         }
         // A Mac's gestures, which a client sends only to a Mac.
-        ClientMsg::SmartZoom | ClientMsg::Magnify { .. } | ClientMsg::Rotate { .. } => Vec::new(),
+        ClientMsg::Coast { .. }
+        | ClientMsg::SmartZoom
+        | ClientMsg::Magnify { .. }
+        | ClientMsg::Rotate { .. } => Vec::new(),
         // `caps` is VNC-only: the RDP host tracks its own CapsLock from the
         // forwarded scancode.
         ClientMsg::Key { code, pressed, .. } => match keymap::scancode(&code) {

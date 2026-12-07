@@ -384,6 +384,21 @@ pub enum Phase {
     Ended = 4,
 }
 
+/// Where a scroll stands in a trackpad's momentum, the coasting after the
+/// fingers lift, in macOS's own values. A scroll with momentum is in no
+/// gesture: the fingers' gesture ended when they lifted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Momentum {
+    /// No momentum: the fingers' scroll, or a wheel's.
+    None = 0,
+    /// The coasting's first scroll.
+    Began = 1,
+    /// Each scroll after it.
+    Changed = 2,
+    /// The coasting is over. It carries no distance.
+    Ended = 3,
+}
+
 /// A scroll, as the scroll-wheel event of Apple's second event message (`0x17`,
 /// kind 11): a distance on both axes, which the wheel bits of the pointer mask
 /// cannot say and have no horizontal axis for at all.
@@ -393,9 +408,15 @@ pub enum Phase {
 /// so both go out negated. The agent copies each field into the `CGEvent` it
 /// posts: the distance as the point delta, a tenth of it as the line delta an
 /// older application reads, and the continuous flag that makes the point delta
-/// the one that counts. `phase` places it in a trackpad's gesture, or in none.
+/// the one that counts. `phase` places it in a trackpad's gesture, or in none,
+/// and `momentum` in the coasting after one.
 /// See docs/apple-vnc-889.md, "A Mac scrolls by a distance".
-pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: Phase) -> Vec<u8> {
+pub fn scroll_wheel(
+    (dx, dy): (i32, i32),
+    (x, y): (u16, u16),
+    phase: Phase,
+    momentum: Momentum,
+) -> Vec<u8> {
     /// The points macOS counts as a line.
     const POINTS_PER_LINE: i32 = 10;
     /// `kCGScrollWheelEventIsContinuous`, as the message's flag for it.
@@ -421,8 +442,9 @@ pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: Phase) -> V
         msg.extend_from_slice(&points.to_be_bytes());
     }
     msg.extend_from_slice(&(phase as u32).to_be_bytes());
-    // Momentum phase and scroll count: a browser reports neither.
-    msg.extend_from_slice(&[0; 8]);
+    msg.extend_from_slice(&(momentum as u32).to_be_bytes());
+    // Scroll count: a browser reports none.
+    msg.extend_from_slice(&[0; 4]);
     msg.extend_from_slice(&CONTINUOUS.to_be_bytes());
     msg.extend_from_slice(&x.to_be_bytes());
     msg.extend_from_slice(&y.to_be_bytes());
@@ -444,7 +466,7 @@ pub fn glide(delta: (i32, i32), at: (u16, u16), phase: Phase) -> Vec<Vec<u8>> {
         out.push(gesture_series(1, SCROLL, at));
     }
     out.push(gesture_scroll(delta, at, phase));
-    out.push(scroll_wheel(delta, at, phase));
+    out.push(scroll_wheel(delta, at, phase, Momentum::None));
     if phase == Phase::Ended {
         out.push(gesture_series(2, SCROLL, at));
     }
