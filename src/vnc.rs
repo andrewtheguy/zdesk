@@ -3889,8 +3889,9 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
             () = tokio::time::sleep_until(gesture_ends.unwrap_or_else(tokio::time::Instant::now)),
                 if gesture_ends.is_some() && !held.holds_scroll() =>
             {
-                if let Some(ended) = wheel.end_gesture(last_pos)
-                    && let Err(e) = send_all(&uplink, &[ended]).await
+                let ended = wheel.end_gesture(last_pos);
+                if !ended.is_empty()
+                    && let Err(e) = send_all(&uplink, &ended).await
                 {
                     break Err(e);
                 }
@@ -3968,8 +3969,9 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     // not written. Bounded, because a server that has stopped
                     // reading must not hold up the session that replaces this one.
                     // A gesture still open is ended among them.
-                    if let Some(ended) = wheel.end_gesture(last_pos)
-                        && let Err(e) = send_all(&uplink, &[ended]).await
+                    let ended = wheel.end_gesture(last_pos);
+                    if !ended.is_empty()
+                        && let Err(e) = send_all(&uplink, &ended).await
                     {
                         break Err(e);
                     }
@@ -8439,24 +8441,25 @@ impl Wheel {
     /// The scroll that ends the open gesture, at `at`, if it has gone
     /// [`Self::GESTURE_IDLE`] without a scroll. A scroll held while the uplink
     /// was behind reaches here after the idle timer would have ended it.
-    fn end_lapsed_gesture(&mut self, at: (u16, u16)) -> Option<Vec<u8>> {
-        if self.gesture_ends()? > tokio::time::Instant::now() {
-            return None;
+    fn end_lapsed_gesture(&mut self, at: (u16, u16)) -> Vec<Vec<u8>> {
+        match self.gesture_ends() {
+            Some(ends) if ends <= tokio::time::Instant::now() => self.end_gesture(at),
+            _ => Vec::new(),
         }
-        self.end_gesture(at)
     }
 
     /// The scroll that ends the open gesture, at `at`, if one is open.
     /// What is left of a point goes with it, so the next gesture's axis is
     /// its own scrolls' alone.
-    fn end_gesture(&mut self, at: (u16, u16)) -> Option<Vec<u8>> {
+    fn end_gesture(&mut self, at: (u16, u16)) -> Vec<Vec<u8>> {
         let Self::Apple { pending, gesture } = self else {
-            return None;
+            return Vec::new();
         };
-        gesture.take().map(|_| {
-            *pending = (0.0, 0.0);
-            vnc_apple::scroll_wheel((0, 0), at, vnc_apple::Phase::Ended)
-        })
+        if gesture.take().is_none() {
+            return Vec::new();
+        }
+        *pending = (0.0, 0.0);
+        vnc_apple::glide((0, 0), at, vnc_apple::Phase::Ended)
     }
 
     /// A `wlshare` target's: not merely a wlshare server, since one reached as
@@ -8685,7 +8688,7 @@ fn translate_input(
             // A wheel's scroll ends a glide's gesture before it is spent, so it
             // spends nothing the glide left.
             let ended = if unit == WheelUnit::Pixel {
-                None
+                Vec::new()
             } else {
                 wheel.end_gesture(*last_pos)
             };
@@ -8716,8 +8719,14 @@ fn translate_input(
                 } else {
                     Some(((px, py), vnc_apple::Phase::None))
                 };
-                if let Some((delta, phase)) = sent.filter(|(delta, _)| *delta != (0, 0)) {
-                    out.push(vnc_apple::scroll_wheel(delta, *last_pos, phase));
+                match sent.filter(|(delta, _)| *delta != (0, 0)) {
+                    Some((delta, vnc_apple::Phase::None)) => out.push(vnc_apple::scroll_wheel(
+                        delta,
+                        *last_pos,
+                        vnc_apple::Phase::None,
+                    )),
+                    Some((delta, phase)) => out.extend(vnc_apple::glide(delta, *last_pos, phase)),
+                    None => {}
                 }
                 return out;
             }
@@ -12098,8 +12107,16 @@ mod tests {
     }
 
     /// The scroll phase of each Apple scroll message, in order.
-    fn phases(msgs: &[Vec<u8>]) -> Vec<u32> {
+    /// The scroll messages among `msgs`, without the gesture series around them.
+    fn scrolls(msgs: &[Vec<u8>]) -> Vec<&Vec<u8>> {
         msgs.iter()
+            .filter(|msg| msg[0] == 0x17 && msg.get(6..8) == Some(&[0, 11]))
+            .collect()
+    }
+
+    fn phases(msgs: &[Vec<u8>]) -> Vec<u32> {
+        scrolls(msgs)
+            .into_iter()
             .map(|msg| u32::from_be_bytes(msg[38..42].try_into().unwrap()))
             .collect()
     }
@@ -12129,8 +12146,8 @@ mod tests {
         };
         assert_eq!(phases(&send(&mut wheel, glide)), [1]);
         let sent = send(&mut wheel, ClientMsg::SmartZoom);
-        assert_eq!(phases(&sent[..1]), [4]);
-        assert_eq!(sent[1], zoom);
+        assert_eq!(phases(&sent), [4]);
+        assert_eq!(sent.last(), Some(&zoom.to_vec()));
         assert_eq!(wheel.gesture_ends(), None);
         assert!(send(&mut Wheel::new(false), ClientMsg::SmartZoom).is_empty());
     }
@@ -12213,7 +12230,8 @@ mod tests {
 
         // The points of each scroll, as (horizontal, vertical) the DOM's way.
         let points = |msgs: &[Vec<u8>]| -> Vec<(i32, i32)> {
-            msgs.iter()
+            scrolls(msgs)
+                .into_iter()
                 .map(|msg| {
                     let axis = |at: usize| -i32::from_be_bytes(msg[at..at + 4].try_into().unwrap());
                     (axis(26), axis(30))
@@ -12227,13 +12245,13 @@ mod tests {
         };
         // Sideways from its first scroll, the swipe stays sideways when it
         // wobbles, and a scroll that is all wobble keeps the gesture open.
-        assert!(wheel.end_gesture((0, 0)).is_some());
+        assert!(!wheel.end_gesture((0, 0)).is_empty());
         assert_eq!(points(&send(&mut wheel, swipe(8.0, 3.0))), [(8, 0)]);
         assert_eq!(points(&send(&mut wheel, swipe(6.0, 9.0))), [(6, 0)]);
         assert!(send(&mut wheel, swipe(0.0, -9.0)).is_empty());
         assert_eq!(phases(&send(&mut wheel, swipe(-4.0, 1.0))), [2]);
         // The next gesture picks its own axis, the vertical on a tie.
-        assert!(wheel.end_gesture((0, 0)).is_some());
+        assert!(!wheel.end_gesture((0, 0)).is_empty());
         assert_eq!(points(&send(&mut wheel, swipe(5.0, -5.0))), [(0, -5)]);
         assert_eq!(points(&send(&mut wheel, swipe(9.0, 2.0))), [(0, 2)]);
 
@@ -12244,7 +12262,7 @@ mod tests {
         };
         let sent = send(&mut wheel, notch.clone());
         assert_eq!(phases(&sent), [4, 0]);
-        assert_eq!(&sent[0][8..38], &[0; 30], "the end moves nothing");
+        assert_eq!(&scrolls(&sent)[0][8..38], &[0; 30], "the end moves nothing");
         assert_eq!(phases(&send(&mut wheel, notch)), [0]);
 
         assert_eq!(phases(&send(&mut wheel, glide(2.0))), [1]);
@@ -12256,9 +12274,9 @@ mod tests {
                 clicks: 1,
             },
         );
-        assert_eq!(sent.len(), 2);
-        assert_eq!(phases(&sent[..1]), [4]);
-        assert_eq!(wheel.end_gesture((0, 0)), None);
+        assert_eq!(phases(&sent), [4]);
+        assert_eq!(sent.last().map(Vec::len), Some(6), "the click after it");
+        assert!(wheel.end_gesture((0, 0)).is_empty());
     }
 
     /// A scroll held while the uplink was behind, after a gap the idle timer
@@ -12307,10 +12325,10 @@ mod tests {
             &mut wheel,
             true,
         );
-        let scrolls: Vec<_> = sent.into_iter().filter(|msg| msg[0] == 0x17).collect();
-        assert_eq!(phases(&scrolls), [4, 1]);
-        let vertical = i32::from_be_bytes(scrolls[1][30..34].try_into().unwrap());
-        let sideways = i32::from_be_bytes(scrolls[1][26..30].try_into().unwrap());
+        assert_eq!(phases(&sent), [4, 1]);
+        let opened = scrolls(&sent)[1];
+        let vertical = i32::from_be_bytes(opened[30..34].try_into().unwrap());
+        let sideways = i32::from_be_bytes(opened[26..30].try_into().unwrap());
         assert_eq!((sideways, vertical), (0, -6));
     }
 
@@ -12345,9 +12363,9 @@ mod tests {
 
         // A vertical gesture ends with seven eighths of a point left over; the
         // next one's tiny first scroll makes no point of it.
-        assert!(wheel.end_gesture((0, 0)).is_some());
+        assert!(!wheel.end_gesture((0, 0)).is_empty());
         assert_eq!(phases(&send(&mut wheel, 0.0, 1.875)), [1]);
-        assert!(wheel.end_gesture((0, 0)).is_some());
+        assert!(!wheel.end_gesture((0, 0)).is_empty());
         assert!(send(&mut wheel, 0.125, 0.25).is_empty());
         assert_eq!(wheel.gesture_ends(), None);
 
@@ -12360,7 +12378,10 @@ mod tests {
         }
         let sent = send(&mut wheel, 0.0, 1.0);
         assert_eq!(phases(&sent), [1]);
-        assert_eq!(i32::from_be_bytes(sent[0][30..34].try_into().unwrap()), -1);
+        assert_eq!(
+            i32::from_be_bytes(scrolls(&sent)[0][30..34].try_into().unwrap()),
+            -1
+        );
     }
 
     /// A wheel's scroll ends a glide's gesture before it is spent: it spends
@@ -12405,8 +12426,9 @@ mod tests {
             true,
         );
         assert_eq!(phases(&sent), [1]);
-        let sideways = -i32::from_be_bytes(sent[0][26..30].try_into().unwrap());
-        let vertical = -i32::from_be_bytes(sent[0][30..34].try_into().unwrap());
+        let opened = scrolls(&sent)[0];
+        let sideways = -i32::from_be_bytes(opened[26..30].try_into().unwrap());
+        let vertical = -i32::from_be_bytes(opened[30..34].try_into().unwrap());
         assert_eq!((sideways, vertical), (1, 0));
         assert!(
             matches!(

@@ -429,6 +429,63 @@ pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: Phase) -> V
     msg
 }
 
+/// A glide's scroll, as a trackpad makes it: the scroll inside a series of the
+/// trackpad's own gesture events, which the Mac posts beside it. The series'
+/// start comes before a gesture's first scroll and its end after its last, and
+/// each scroll is preceded by the same distance as the series' gesture scroll.
+/// AppKit's swipe tracking, which "Swipe between pages" is, follows a scroll by
+/// that series and gives up on one that has none. See docs/apple-vnc-889.md, "A
+/// trackpad's gestures".
+pub fn glide(delta: (i32, i32), at: (u16, u16), phase: Phase) -> Vec<Vec<u8>> {
+    /// The series' type: the HID event type of a scroll.
+    const SCROLL: u32 = 6;
+    let mut out = Vec::with_capacity(3);
+    if phase == Phase::Began {
+        out.push(gesture_series(1, SCROLL, at));
+    }
+    out.push(gesture_scroll(delta, at, phase));
+    out.push(scroll_wheel(delta, at, phase));
+    if phase == Phase::Ended {
+        out.push(gesture_series(2, SCROLL, at));
+    }
+    out
+}
+
+/// The start (kind 1) or end (kind 2) of a series of a trackpad's gesture
+/// events of type `series`, at the pointer.
+fn gesture_series(kind: u16, series: u32, (x, y): (u16, u16)) -> Vec<u8> {
+    let mut msg = Vec::with_capacity(16);
+    msg.push(EVENT_2);
+    msg.push(0);
+    msg.extend_from_slice(&12u16.to_be_bytes()); // length of what follows
+    msg.extend_from_slice(&1u16.to_be_bytes()); // version
+    msg.extend_from_slice(&kind.to_be_bytes());
+    msg.extend_from_slice(&series.to_be_bytes());
+    msg.extend_from_slice(&x.to_be_bytes());
+    msg.extend_from_slice(&y.to_be_bytes());
+    msg
+}
+
+/// A trackpad's gesture scroll (kind 8): the distance as [`scroll_wheel`] sends
+/// it, as floats, with natural scrolling's flag, the phase and a mask of none.
+fn gesture_scroll((dx, dy): (i32, i32), (x, y): (u16, u16), phase: Phase) -> Vec<u8> {
+    let mut msg = Vec::with_capacity(36);
+    msg.push(EVENT_2);
+    msg.push(0);
+    msg.extend_from_slice(&32u16.to_be_bytes()); // length of what follows
+    msg.extend_from_slice(&1u16.to_be_bytes()); // version
+    msg.extend_from_slice(&8u16.to_be_bytes()); // kind: gesture scroll
+    for points in [-dx, -dy, 0] {
+        msg.extend_from_slice(&(points as f32).to_be_bytes());
+    }
+    msg.extend_from_slice(&1u32.to_be_bytes()); // natural scrolling
+    msg.extend_from_slice(&(phase as u32).to_be_bytes());
+    msg.extend_from_slice(&0u32.to_be_bytes()); // mask
+    msg.extend_from_slice(&x.to_be_bytes());
+    msg.extend_from_slice(&y.to_be_bytes());
+    msg
+}
+
 /// A trackpad's smart zoom, a two-finger double-tap, as the smart-magnify event
 /// of Apple's second event message (`0x17`, kind 4): the point it was made at
 /// and nothing else. The Mac posts it there as the gesture's own event, which
@@ -1385,6 +1442,40 @@ mod tests {
 
     /// macvm's bitmap lists the second event message, and the same with only
     /// that bit cleared does not.
+    /// A glide goes inside a trackpad's gesture series: its start before the
+    /// first scroll, a gesture scroll before each, its end after the last.
+    #[test]
+    fn a_glide_is_inside_a_trackpads_gesture_series() {
+        let at = (0x0102, 0x0304);
+        let began = glide((0, 10), at, Phase::Began);
+        let kinds = |msgs: &[Vec<u8>]| -> Vec<(usize, u8)> {
+            msgs.iter().map(|m| (m.len(), m[7])).collect()
+        };
+        assert_eq!(kinds(&began), [(16, 1), (36, 8), (58, 11)]);
+        // The series is a scroll's: HID type 6.
+        assert_eq!(
+            began[0],
+            [
+                0x17, 0, 0, 12, 0, 1, 0, 1, 0, 0, 0, 6, 0x01, 0x02, 0x03, 0x04
+            ]
+        );
+        let mut scroll = vec![0x17, 0, 0, 32, 0, 1, 0, 8];
+        scroll.extend_from_slice(&0f32.to_be_bytes());
+        scroll.extend_from_slice(&(-10f32).to_be_bytes());
+        scroll.extend_from_slice(&0f32.to_be_bytes());
+        scroll.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]); // natural, began, mask
+        scroll.extend_from_slice(&[0x01, 0x02, 0x03, 0x04]);
+        assert_eq!(began[1], scroll);
+
+        assert_eq!(
+            kinds(&glide((0, 10), at, Phase::Changed)),
+            [(36, 8), (58, 11)]
+        );
+        let ended = glide((0, 0), at, Phase::Ended);
+        assert_eq!(kinds(&ended), [(36, 8), (58, 11), (16, 2)]);
+        assert_eq!(ended[0][24..28], [0, 0, 0, 4]);
+    }
+
     #[test]
     fn a_scroll_needs_the_mac_to_accept_the_second_event_message() {
         let macvm = [

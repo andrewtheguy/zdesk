@@ -4003,7 +4003,9 @@ a `wlshare` target as the distance itself, in wlshare's scroll
 message (`0xE5`), which the compositor hands its applications as a touchpad's
 continuous axis. Plain VNC has only the wheel buttons, a notch an event.
 
-A Mac also takes a trackpad's smart zoom, pinch and rotation as its own gestures,
+A glide's gesture goes to a Mac inside a trackpad's gesture series, which is what
+lets an application go back or forward a page on a sideways swipe. A Mac also
+takes a trackpad's smart zoom, pinch and rotation as its own gestures,
 and `connected` says `gestures` for a session that does: a Mac's on either Apple
 subtype. The page reads each from what its browser gives (Chromium's Ctrl-wheel
 events, WebKit's `gesture…` events, `frontend/src/macGestures.ts`) and sends any

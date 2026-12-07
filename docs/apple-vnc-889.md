@@ -877,9 +877,26 @@ in the same phases. Sent while a glide was open, a gesture arrived after that
 glide's end.
 
 "Swipe between pages" is no message of its own: an application builds it from a
-sideways scroll's gesture through AppKit's swipe tracking. A glide's gesture does
-not give it one. Offered to the tracking, a sideways glide was cancelled at its
-first scroll.
+sideways scroll's gesture through AppKit's swipe tracking, which follows the
+scroll by the trackpad's own gesture events beside it. A trackpad's scroll is
+both: a series of gesture events (a start and an end, kind 1 and 2, naming the
+series' type, 6 for a scroll) and, inside it, a gesture scroll (kind 8) beside each
+scroll. Apple's viewer forwards both as its trackpad makes them.
+
+```text
+series start 0x17 flags:u8 size:u16=12 version:u16=1 kind:u16=1 type:u32 x:u16 y:u16
+series end   0x17 flags:u8 size:u16=12 version:u16=1 kind:u16=2 type:u32 x:u16 y:u16
+gesture scroll 0x17 flags:u8 size:u16=32 version:u16=1 kind:u16=8
+             dx:f32 dy:f32 dz:f32 natural:u32 phase:u32 mask:u32 x:u16 y:u16
+```
+
+zDesk sends a glide's gesture the same way: the series' start before its first
+scroll, a gesture scroll of the same distance before each scroll, in the same
+phase, and the series' end after the last. A wheel's scroll, which has no
+gesture, goes alone. Offered to the swipe tracking, a sideways glide with only its
+scrolls was cancelled at its first one; inside the series the tracking followed
+it, and a swipe of 800 points went back a page, or forward, in either direction.
+A vertical glide arrived as the same scrolls as without the series.
 
 ### Keys
 
