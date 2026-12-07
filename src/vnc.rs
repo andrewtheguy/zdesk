@@ -12216,7 +12216,7 @@ mod tests {
     #[test]
     fn a_slow_glide_opens_its_gesture_with_the_points_it_made() {
         let mut wheel = Wheel::new(true);
-        let mut send = |wheel: &mut Wheel, dx, dy| {
+        let send = |wheel: &mut Wheel, dx, dy| {
             translate_input(
                 ClientMsg::Wheel {
                     dx,
