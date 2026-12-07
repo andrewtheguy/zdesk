@@ -208,6 +208,16 @@ pub enum WheelUnit {
     Notch,
 }
 
+/// Where a [`ClientMsg::Magnify`] or [`ClientMsg::Rotate`] stands in its
+/// gesture: the first carries `Began`, the last `Ended` and no amount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GesturePhase {
+    Began,
+    Changed,
+    Ended,
+}
+
 /// Browser -> server: input events captured over the remote canvas.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -235,6 +245,14 @@ pub enum ClientMsg {
     /// Apple VNC target is sent it as the Mac's own gesture; every other engine
     /// has none and drops it.
     SmartZoom,
+    /// A trackpad's pinch at the pointer: `by` is how much it grew since the
+    /// last, 0.1 a tenth larger and negative smaller. Sent only to an Apple VNC
+    /// target, as the Mac's own gesture; every other engine drops it, and a
+    /// client sends those a pinch as the wheel it came as.
+    Magnify { by: f32, phase: GesturePhase },
+    /// A trackpad's rotation at the pointer: `by` is degrees since the last,
+    /// counterclockwise positive. Sent and dropped as [`Self::Magnify`] is.
+    Rotate { by: f32, phase: GesturePhase },
     /// A key was pressed or released. `code` is the DOM `KeyboardEvent.code`.
     /// `caps` is the browser's authoritative CapsLock lock state at the moment
     /// of the event (`KeyboardEvent.getModifierState("CapsLock")`), so the
@@ -1667,6 +1685,13 @@ pub enum ServerMsg {
         subtype: Option<&'static str>,
         resize: bool,
         audio: bool,
+        /// Whether this session takes a trackpad's gestures — a pinch, a
+        /// rotation, a smart zoom — as [`ClientMsg::Magnify`],
+        /// [`ClientMsg::Rotate`] and [`ClientMsg::SmartZoom`]: a Mac's on either
+        /// Apple subtype, which connects only a Mac that takes Apple's second
+        /// event message. A client sends any other session a pinch as the wheel
+        /// it came as.
+        gestures: bool,
         /// The remote's own stream this session passes untouched, by
         /// [`crate::config::Passthrough::name`], or `None` for a desktop encoded
         /// here.
@@ -1997,6 +2022,7 @@ enum ControlMsg<'a> {
         subtype: Option<&'a str>,
         resize: bool,
         audio: bool,
+        gestures: bool,
         passthrough: Option<&'a str>,
         camera: bool,
         microphone: bool,
@@ -2237,6 +2263,7 @@ impl ServerMsg {
                 subtype,
                 resize,
                 audio,
+                gestures,
                 passthrough,
                 camera,
                 microphone,
@@ -2247,6 +2274,7 @@ impl ServerMsg {
                 subtype: *subtype,
                 resize: *resize,
                 audio: *audio,
+                gestures: *gestures,
                 passthrough: *passthrough,
                 camera: *camera,
                 microphone: *microphone,
@@ -2385,6 +2413,16 @@ mod tests {
         assert!(matches!(
             serde_json::from_str::<ClientMsg>(r#"{"type":"smartZoom"}"#).unwrap(),
             ClientMsg::SmartZoom
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"magnify","by":0.25,"phase":"began"}"#)
+                .unwrap(),
+            ClientMsg::Magnify { by, phase: GesturePhase::Began } if by == 0.25
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"rotate","by":-3.0,"phase":"ended"}"#)
+                .unwrap(),
+            ClientMsg::Rotate { by, phase: GesturePhase::Ended } if by == -3.0
         ));
         // The side buttons a five-button mouse has, which no engine acts on
         // today.
@@ -2776,6 +2814,7 @@ mod tests {
             subtype: Some("ard"),
             resize: false,
             audio: false,
+            gestures: true,
             passthrough: None,
             camera: false,
             microphone: false,
@@ -2785,7 +2824,7 @@ mod tests {
         {
             Some(json) => assert_eq!(
                 json,
-                r#"{"type":"connected","name":"mac","protocol":"vnc","subtype":"ard","resize":false,"audio":false,"passthrough":null,"camera":false,"microphone":false,"render":"tiles"}"#
+                r#"{"type":"connected","name":"mac","protocol":"vnc","subtype":"ard","resize":false,"audio":false,"gestures":true,"passthrough":null,"camera":false,"microphone":false,"render":"tiles"}"#
             ),
             None => panic!("connected must be a text frame"),
         }
@@ -2797,6 +2836,7 @@ mod tests {
             subtype: None,
             resize: true,
             audio: false,
+            gestures: false,
             passthrough: Some("rdp-graphics"),
             camera: false,
             microphone: false,

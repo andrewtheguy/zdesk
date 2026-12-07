@@ -21,6 +21,9 @@ export type MouseButton = "left" | "middle" | "right" | "back" | "forward";
 // distance as a distance scrolls a notch's ~100 pixels several steps too far.
 export type WheelUnit = "pixel" | "line" | "page" | "notch";
 
+// Where a magnify or rotate message stands in its gesture.
+export type GesturePhase = "began" | "changed" | "ended";
+
 // Browser -> server: input events captured over the remote canvas, plus
 // viewport reports (the desired remote desktop size, in points: the room the
 // browser has, in CSS pixels — the engine renders them at its own density, so
@@ -39,9 +42,13 @@ export type ClientMsg =
       clicks: number;
     }
   | { type: "wheel"; dx: number; dy: number; unit: WheelUnit }
-  // A trackpad's smart zoom, a two-finger double-tap, at the pointer: see
-  // smartZoomReader. Only a Mac acts on it.
+  // A trackpad's gestures at the pointer, sent only to a session whose
+  // `connected` says `gestures`: see macGestures.ts. A smart zoom is a
+  // two-finger double-tap; a pinch's `by` is how much larger since the last, a
+  // rotation's degrees since the last, counterclockwise positive.
   | { type: "smartZoom" }
+  | { type: "magnify"; by: number; phase: GesturePhase }
+  | { type: "rotate"; by: number; phase: GesturePhase }
   // `caps` carries KeyboardEvent.getModifierState("CapsLock") so the backend
   // knows the lock state authoritatively (it can't otherwise tell CapsLock is
   // already on at connect time). Synthetic sends without a real event pass
@@ -251,6 +258,9 @@ export type ControlMsg =
       subtype: string | null;
       resize: boolean;
       audio: boolean;
+      // Whether this session takes a trackpad's gestures as a Mac's own: a
+      // Mac's, on either Apple subtype. See macGestures.ts.
+      gestures: boolean;
       // The remote's own stream this session passes untouched — "rdp-graphics",
       // "apple-media", "apple-h264", "apple-adaptive", "wlshare-video",
       // "wlshare-444", "wlshare-tiles-motion" or
@@ -1175,23 +1185,6 @@ export interface WheelDeltas {
   deltaMode: number;
   wheelDeltaX?: number;
   wheelDeltaY?: number;
-}
-
-// Whether a WheelEvent is a trackpad's smart zoom. Chromium takes a two-finger
-// double-tap for itself and gives the page a single Ctrl-wheel of no distance in
-// its place; it sends a pinch as Ctrl-wheels with a distance, and ends the pinch
-// with one of none too. So a Ctrl-wheel of no distance is a smart zoom unless
-// it ends a pinch. Safari and Firefox send the page nothing for the tap.
-export function smartZoomReader(): (
-  e: Pick<WheelDeltas, "deltaX" | "deltaY"> & { ctrlKey: boolean },
-) => boolean {
-  let pinching = false;
-  return (e) => {
-    const still = e.deltaX === 0 && e.deltaY === 0;
-    const zoom = e.ctrlKey && still && !pinching;
-    pinching = e.ctrlKey && !still;
-    return zoom;
-  };
 }
 
 // The legacy wheelDelta of one notch, in every browser.

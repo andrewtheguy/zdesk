@@ -41,6 +41,7 @@ import {
   decodesAppleSound,
   WEBKIT,
 } from "./appleMedia.ts";
+import { macGestures } from "./macGestures.ts";
 import {
   isMacHost,
   MacKeyboardTranslator,
@@ -77,7 +78,6 @@ import {
   mouseButtonBit,
   mouseButtonFromEvent,
   type RemoteClipboard,
-  smartZoomReader,
   wheelFromEvent,
 } from "./protocol.ts";
 import { composesRdpGraphics } from "./rdpGraphics.ts";
@@ -912,6 +912,9 @@ export function useRemoteDesktop(
   // `connected` and this client obeys. A ref because the viewport sender lives
   // inside the connection effect and must not re-subscribe when it changes.
   const followWindowRef = useRef(false);
+  // Whether this session takes a trackpad's gestures as a Mac's own, from
+  // `connected`. A ref for the same reason: the input listeners read it.
+  const takesGesturesRef = useRef(false);
 
   // Open and close the audio socket from outside the connection effect, which is
   // where the toggle lives. A ref rather than state for the same reason `startRef` is
@@ -2262,6 +2265,7 @@ export function useRemoteDesktop(
       setRenderPlan(msg.render);
       setOversize(null);
       setConnection(connectionLabel(msg.protocol, msg.subtype));
+      takesGesturesRef.current = msg.gestures;
       lastViewport = null;
       if (CAN_PINCH_ZOOM) {
         // Mobile has one rule and it does not vary by protocol: ask once, here,
@@ -3130,17 +3134,15 @@ export function useRemoteDesktop(
         clicks: clickCount(e.detail),
       });
     };
-    const smartZoom = smartZoomReader();
+    const trackpad = macGestures(send);
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       releaseLiftedButtons(e);
       releaseLapsedPointer(e);
       moveTo(e);
-      send(
-        smartZoom(e)
-          ? { type: "smartZoom" }
-          : { type: "wheel", ...wheelFromEvent(e) },
-      );
+      if (!(takesGesturesRef.current && trackpad.wheel(e))) {
+        send({ type: "wheel", ...wheelFromEvent(e) });
+      }
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     // WebKit's page zoom, which it fires as non-standard `gesture*` events that
@@ -3149,7 +3151,15 @@ export function useRemoteDesktop(
     // own, and everywhere else the browser's is the way back out of iOS's
     // focus zoom. These are separate from the touch events the gesture layer
     // reads, so refusing them costs its pinch nothing.
-    const onGesture = (e: Event) => e.preventDefault();
+    //
+    // On a Mac, where no touch makes them, they are a trackpad's pinch and
+    // rotation, which a session that takes gestures is sent.
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+      if (takesGesturesRef.current && navigator.maxTouchPoints === 0) {
+        trackpad.webkit(e as Event & { scale?: number; rotation?: number });
+      }
+    };
     // A finger takes keyboard focus exactly as a mouse press does. It cannot
     // arrive through the compatibility mouse events: the gesture layer
     // preventDefaults every touch, so the browser never synthesises them, and
@@ -3289,6 +3299,7 @@ export function useRemoteDesktop(
       // have released it are still here: opening the menu is one of the ways
       // this teardown runs, and a key held into it would stick on the guest.
       releaseAll();
+      trackpad.release();
       gestures?.detach();
       releaseKeysRef.current = null;
       localShortcutRef.current = null;

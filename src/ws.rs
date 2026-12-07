@@ -1730,6 +1730,8 @@ async fn display(
                     | ClientMsg::MouseButton { .. }
                     | ClientMsg::Wheel { .. }
                     | ClientMsg::SmartZoom
+                    | ClientMsg::Magnify { .. }
+                    | ClientMsg::Rotate { .. }
                     | ClientMsg::Key { .. }
                     | ClientMsg::Refresh
                     | ClientMsg::Viewport { .. }

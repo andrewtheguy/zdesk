@@ -65,8 +65,8 @@ use crate::keymap;
 use crate::mic::MicSignal;
 use crate::protocol::{
     ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
-    DisplayLabel, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, ServerMsg,
-    UNSCALED, WheelUnit, clipboard_fits,
+    DisplayLabel, GesturePhase, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton,
+    ServerMsg, UNSCALED, WheelUnit, clipboard_fits,
 };
 use crate::shadow::{Rect, Shadow};
 use crate::vnc_apple::{self, CursorCache};
@@ -4129,10 +4129,10 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     }
                     other => other,
                 };
-                // Between Combined Display's screens a press, a wheel or a smart
-                // zoom has no screen to act on. A release still goes, so a drag that ends in a
+                // Between Combined Display's screens a press, a wheel or a
+                // gesture has no screen to act on. A release still goes, so a drag that ends in a
                 // gap leaves no button held on the Mac.
-                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. } | ClientMsg::SmartZoom) {
+                if off_screen && matches!(input, ClientMsg::MouseButton { pressed: true, .. } | ClientMsg::Wheel { .. } | ClientMsg::SmartZoom | ClientMsg::Magnify { .. } | ClientMsg::Rotate { .. }) {
                     continue;
                 }
                 // Motion waits while the uplink is behind — see [`HeldMotion`].
@@ -8399,14 +8399,14 @@ impl Wheel {
     /// spends a glide's scroll on the axis it moves more on alone, and the
     /// gesture opens on the axis of the first scroll that makes a point;
     /// while it is open, `pulses` spends that axis alone.
-    fn glide(&mut self, (px, py): (i32, i32)) -> Option<((i32, i32), vnc_apple::ScrollPhase)> {
+    fn glide(&mut self, (px, py): (i32, i32)) -> Option<((i32, i32), vnc_apple::Phase)> {
         let Self::Apple { pending, gesture } = self else {
             return None;
         };
         let now = tokio::time::Instant::now();
         if let Some(open) = gesture {
             open.last = now;
-            return Some(((px, py), vnc_apple::ScrollPhase::Changed));
+            return Some(((px, py), vnc_apple::Phase::Changed));
         }
         if (px, py) == (0, 0) {
             return None;
@@ -8422,7 +8422,7 @@ impl Wheel {
             last: now,
             horizontal,
         });
-        Some(((px, py), vnc_apple::ScrollPhase::Began))
+        Some(((px, py), vnc_apple::Phase::Began))
     }
 
     /// When the open gesture ends if no scroll comes first.
@@ -8455,7 +8455,7 @@ impl Wheel {
         };
         gesture.take().map(|_| {
             *pending = (0.0, 0.0);
-            vnc_apple::scroll_wheel((0, 0), at, vnc_apple::ScrollPhase::Ended)
+            vnc_apple::scroll_wheel((0, 0), at, vnc_apple::Phase::Ended)
         })
     }
 
@@ -8714,7 +8714,7 @@ fn translate_input(
                 let sent = if unit == WheelUnit::Pixel {
                     wheel.glide((px, py))
                 } else {
-                    Some(((px, py), vnc_apple::ScrollPhase::None))
+                    Some(((px, py), vnc_apple::Phase::None))
                 };
                 if let Some((delta, phase)) = sent.filter(|(delta, _)| *delta != (0, 0)) {
                     out.push(vnc_apple::scroll_wheel(delta, *last_pos, phase));
@@ -8735,18 +8735,29 @@ fn translate_input(
             }
             out
         }
-        // Only a Mac has a smart zoom, and only one that takes Apple's second
-        // event message is sent it, as Apple's viewer asks the same before it
-        // sends one. A tap is no part of a scroll's gesture.
-        ClientMsg::SmartZoom => {
+        // Only a Mac has a trackpad's gestures, and only one that takes Apple's
+        // second event message is sent them, as Apple's viewer asks the same
+        // before it sends one. None of them is part of a scroll's gesture.
+        ClientMsg::SmartZoom | ClientMsg::Magnify { .. } | ClientMsg::Rotate { .. } => {
             if !matches!(wheel, Wheel::Apple { .. }) {
                 return Vec::new();
             }
-            let ended = wheel.end_gesture(*last_pos);
-            ended
-                .into_iter()
-                .chain([vnc_apple::smart_magnify(*last_pos)])
-                .collect()
+            let at = *last_pos;
+            let phase = |phase| match phase {
+                GesturePhase::Began => vnc_apple::Phase::Began,
+                GesturePhase::Changed => vnc_apple::Phase::Changed,
+                GesturePhase::Ended => vnc_apple::Phase::Ended,
+            };
+            let gesture = match input {
+                ClientMsg::Magnify { by, phase: p } => {
+                    vnc_apple::magnify(f64::from(by), at, phase(p))
+                }
+                ClientMsg::Rotate { by, phase: p } => {
+                    vnc_apple::rotate(f64::from(by), at, phase(p))
+                }
+                _ => vnc_apple::smart_magnify(at),
+            };
+            wheel.end_gesture(at).into_iter().chain([gesture]).collect()
         }
         ClientMsg::Key {
             code,
@@ -12122,6 +12133,47 @@ mod tests {
         assert_eq!(sent[1], zoom);
         assert_eq!(wheel.gesture_ends(), None);
         assert!(send(&mut Wheel::new(false), ClientMsg::SmartZoom).is_empty());
+    }
+
+    /// A pinch and a rotation reach a Mac as Apple's own events at the pointer,
+    /// in their gesture's phase, and reach no other server.
+    #[test]
+    fn a_pinch_and_a_rotation_are_a_macs_gestures() {
+        let send = |wheel: &mut Wheel, input| {
+            translate_input(
+                input,
+                &Buttons::Apple,
+                &mut 0,
+                &mut (0x0102, 0x0304),
+                &mut HashMap::new(),
+                wheel,
+                true,
+            )
+        };
+        let mut wheel = Wheel::new(true);
+        let pinch = ClientMsg::Magnify {
+            by: 0.25,
+            phase: GesturePhase::Began,
+        };
+        let mut magnify = vec![0x17, 0, 0, 32, 0, 2, 0, 3];
+        magnify.extend_from_slice(&[0x3f, 0xd0, 0, 0, 0, 0, 0, 0]); // 0.25
+        magnify.extend_from_slice(&[0x01, 0x02, 0x03, 0x04]);
+        magnify.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]); // began
+        magnify.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 4]); // mask
+        assert_eq!(send(&mut wheel, pinch.clone()), [magnify]);
+
+        let turn = ClientMsg::Rotate {
+            by: -2.0,
+            phase: GesturePhase::Ended,
+        };
+        let sent = send(&mut wheel, turn.clone());
+        assert_eq!(sent.len(), 1);
+        assert_eq!(&sent[0][..8], [0x17, 0, 0, 32, 0, 2, 0, 5]);
+        assert_eq!(&sent[0][8..16], (-2.0f64).to_be_bytes());
+        assert_eq!(&sent[0][20..28], [0, 0, 0, 0, 0, 0, 0, 4]); // ended
+
+        assert!(send(&mut Wheel::new(false), pinch).is_empty());
+        assert!(send(&mut Wheel::new(false), turn).is_empty());
     }
 
     /// A glide's scrolls are a gesture on a Mac: opened by the first that moves,

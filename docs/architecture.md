@@ -4003,6 +4003,13 @@ a `wlshare` target as the distance itself, in wlshare's scroll
 message (`0xE5`), which the compositor hands its applications as a touchpad's
 continuous axis. Plain VNC has only the wheel buttons, a notch an event.
 
+A Mac also takes a trackpad's smart zoom, pinch and rotation as its own gestures,
+and `connected` says `gestures` for a session that does: a Mac's on either Apple
+subtype. The page reads each from what its browser gives (Chromium's Ctrl-wheel
+events, WebKit's `gesture…` events, `frontend/src/macGestures.ts`) and sends any
+other session a pinch as the wheel it came as. See
+[A trackpad's gestures](apple-vnc-889.md#a-trackpads-gestures).
+
 That is a distance, and a mouse wheel has none: it has notches, which an
 application spends as a step of its own. A browser reports them in lines or
 pages, or — Chromium and WebKit — in pixels, as the ~100 a notch is worth

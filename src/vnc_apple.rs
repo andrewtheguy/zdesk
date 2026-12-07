@@ -368,16 +368,17 @@ pub fn auto_framebuffer_update(interval_us: u32, (w, h): (u16, u16)) -> Vec<u8> 
     msg
 }
 
-/// Where a scroll stands in a trackpad's gesture, as the scroll phase of
-/// [`scroll_wheel`], in macOS's own values, which the Mac posts as they come.
-/// An application does not hold a gesture to one axis; the gateway does.
+/// Where an event stands in a trackpad's gesture, in macOS's own values, which
+/// the Mac posts as they come: the scroll phase of [`scroll_wheel`], and the
+/// gesture phase of [`magnify`] and [`rotate`]. An application does not hold a
+/// scroll's gesture to one axis; the gateway does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScrollPhase {
+pub enum Phase {
     /// No gesture: a wheel's scroll.
     None = 0,
-    /// A gesture's first scroll.
+    /// A gesture's first event.
     Began = 1,
-    /// Each scroll after it.
+    /// Each event after it.
     Changed = 2,
     /// The gesture is over. It carries no distance.
     Ended = 4,
@@ -394,7 +395,7 @@ pub enum ScrollPhase {
 /// older application reads, and the continuous flag that makes the point delta
 /// the one that counts. `phase` places it in a trackpad's gesture, or in none.
 /// See docs/apple-vnc-889.md, "A Mac scrolls by a distance".
-pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: ScrollPhase) -> Vec<u8> {
+pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: Phase) -> Vec<u8> {
     /// The points macOS counts as a line.
     const POINTS_PER_LINE: i32 = 10;
     /// `kCGScrollWheelEventIsContinuous`, as the message's flag for it.
@@ -432,7 +433,7 @@ pub fn scroll_wheel((dx, dy): (i32, i32), (x, y): (u16, u16), phase: ScrollPhase
 /// of Apple's second event message (`0x17`, kind 4): the point it was made at
 /// and nothing else. The Mac posts it there as the gesture's own event, which
 /// zooms in on what is under it, or back out. See docs/apple-vnc-889.md,
-/// "Smart zoom".
+/// "A trackpad's gestures".
 pub fn smart_magnify((x, y): (u16, u16)) -> Vec<u8> {
     let mut msg = Vec::with_capacity(12);
     msg.push(EVENT_2);
@@ -442,6 +443,41 @@ pub fn smart_magnify((x, y): (u16, u16)) -> Vec<u8> {
     msg.extend_from_slice(&4u16.to_be_bytes()); // kind: smart magnify
     msg.extend_from_slice(&x.to_be_bytes());
     msg.extend_from_slice(&y.to_be_bytes());
+    msg
+}
+
+/// A trackpad's pinch, as the magnify event of Apple's second event message
+/// (`0x17`, kind 3): `by` is how much it grew since the last, as AppKit's
+/// magnification counts it (0.1 is a tenth larger, negative smaller), at the
+/// pointer, in its gesture's `phase`. See docs/apple-vnc-889.md, "A trackpad's
+/// gestures".
+pub fn magnify(by: f64, at: (u16, u16), phase: Phase) -> Vec<u8> {
+    gesture(3, by, at, phase)
+}
+
+/// A trackpad's rotation, as the rotate event of Apple's second event message
+/// (`0x17`, kind 5): `degrees` since the last, counterclockwise positive as
+/// AppKit counts them, at the pointer, in its gesture's `phase`.
+pub fn rotate(degrees: f64, at: (u16, u16), phase: Phase) -> Vec<u8> {
+    gesture(5, degrees, at, phase)
+}
+
+/// The magnify and rotate events' one shape: version 2, whose phase and mask
+/// the Mac posts in the gesture's own event. The mask is the one the Mac gives
+/// a version 1 message, which has neither.
+fn gesture(kind: u16, value: f64, (x, y): (u16, u16), phase: Phase) -> Vec<u8> {
+    const MASK: u64 = 4;
+    let mut msg = Vec::with_capacity(36);
+    msg.push(EVENT_2);
+    msg.push(0);
+    msg.extend_from_slice(&32u16.to_be_bytes()); // length of what follows
+    msg.extend_from_slice(&2u16.to_be_bytes()); // version
+    msg.extend_from_slice(&kind.to_be_bytes());
+    msg.extend_from_slice(&value.to_be_bytes());
+    msg.extend_from_slice(&x.to_be_bytes());
+    msg.extend_from_slice(&y.to_be_bytes());
+    msg.extend_from_slice(&(phase as u64).to_be_bytes());
+    msg.extend_from_slice(&MASK.to_be_bytes());
     msg
 }
 
@@ -665,11 +701,11 @@ pub fn holds_high_performance(commands: &[u8; 16]) -> bool {
     accepts(commands, SET_DISPLAY_CONFIGURATION)
 }
 
-/// The second event message's type, which [`scroll_wheel`] and
-/// [`smart_magnify`] are kinds of.
+/// The second event message's type, which [`scroll_wheel`] and a trackpad's
+/// gestures are kinds of.
 const EVENT_2: u8 = 0x17;
 
-/// Whether a Mac takes [`scroll_wheel`] and [`smart_magnify`]: the command
+/// Whether a Mac takes [`scroll_wheel`] and a trackpad's gestures: the command
 /// bitmap of its enhanced ServerInit lists the second event message. Apple's
 /// viewer asks exactly this before it sends either, and scrolls a Mac that fails
 /// it by the wheel bits and sends it no gesture.

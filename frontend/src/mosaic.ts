@@ -118,8 +118,8 @@ export function mosaicToFramebuffer(
  * Wrap `send` so pointer input taken on a composed canvas reaches the Mac in
  * its framebuffer's pixels. Without a composition everything passes through.
  *
- * Between screens Apple's viewer sends nothing, and a press, a wheel or a smart
- * zoom there has no screen to act on either. A release still goes, so a drag that ends in
+ * Between screens Apple's viewer sends nothing, and a press, a wheel or a
+ * gesture there has no screen to act on either. A release still goes, so a drag that ends in
  * a gap does not leave a button held on the Mac.
  */
 export function mosaicSender(
@@ -130,7 +130,9 @@ export function mosaicSender(
   const blocked = (msg: ClientMsg) =>
     (msg.type === "mouseButton" && msg.pressed) ||
     msg.type === "wheel" ||
-    msg.type === "smartZoom";
+    msg.type === "smartZoom" ||
+    msg.type === "magnify" ||
+    msg.type === "rotate";
   return (msg) => {
     const view = currentView();
     if (!view) {

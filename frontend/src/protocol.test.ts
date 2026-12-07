@@ -15,7 +15,6 @@ import {
   decodeBatchFrame,
   mouseButtonBit,
   mouseButtonFromEvent,
-  smartZoomReader,
   wheelFromEvent,
   wheelUnitFromEvent,
 } from "./protocol.ts";
@@ -545,22 +544,6 @@ test("a wheel delta says which unit it is in", () => {
   assert.equal(wheelUnitFromEvent(2), "page");
   // Anything else is what every browser on macOS actually sends.
   assert.equal(wheelUnitFromEvent(7), "pixel");
-});
-
-test("a Ctrl-wheel of no distance is a smart zoom unless it ends a pinch", () => {
-  const smartZoom = smartZoomReader();
-  const wheel = (deltaY: number, ctrlKey: boolean) =>
-    smartZoom({ deltaX: 0, deltaY, ctrlKey });
-  // Chromium's stand-in for a two-finger double-tap.
-  assert.equal(wheel(0, true), true);
-  assert.equal(wheel(0, true), true);
-  // A pinch, and the Ctrl-wheel of no distance that ends it.
-  assert.equal(wheel(-3.2, true), false);
-  assert.equal(wheel(-1.1, true), false);
-  assert.equal(wheel(0, true), false);
-  assert.equal(wheel(0, true), true);
-  // A scroll of no distance is no zoom.
-  assert.equal(wheel(0, false), false);
 });
 
 test("a mouse wheel reported in pixels is sent as its notches", () => {

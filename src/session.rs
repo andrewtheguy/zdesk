@@ -608,6 +608,7 @@ impl Selected {
             subtype: target.subtype.map(Subtype::name),
             resize: choices.resize(),
             audio: target.sound(*choices),
+            gestures: target.apple(),
             passthrough: plan.passthrough().map(Passthrough::name),
             camera: choices.camera,
             microphone: choices.microphone,
@@ -2827,6 +2828,8 @@ mod tests {
                 subtype: _,
                 resize: got_resize,
                 audio: got_audio,
+                // No fake is a Mac.
+                gestures: false,
                 passthrough: got_passthrough,
                 camera: got_camera,
                 microphone: got_microphone,
