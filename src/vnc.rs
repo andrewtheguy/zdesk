@@ -8333,8 +8333,9 @@ enum Wheel {
     /// of them to make a whole point until [`Self::GESTURE_IDLE`] without one.
     ///
     /// The remainder, under a point on each axis, is one for a glide and a
-    /// wheel alike. Opening a gesture clears the axis it does not take, and
-    /// ending one clears both; nothing else does. So what a glide that never
+    /// wheel alike. Opening a gesture clears the axis it does not take, ending
+    /// one clears both, and [`Self::spend`] clears an axis that reverses or
+    /// reaches the cap. So what a glide that never
     /// opened a gesture left, or a wheel's fraction, can tip a later scroll
     /// over a point. If that scroll leans the same way and is the first of a
     /// glide to make a point, the gesture opens on that axis, even after
