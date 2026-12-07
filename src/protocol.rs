@@ -242,8 +242,8 @@ pub enum ClientMsg {
     /// the guest.
     Wheel { dx: f32, dy: f32, unit: WheelUnit },
     /// A trackpad's coasting after the fingers lift, in pixels as a glide's
-    /// [`Self::Wheel`]: a browser reports it as more of the glide, and the
-    /// client tells it apart (see `frontend/src/macGestures.ts`). Sent only to a
+    /// [`Self::Wheel`], which Chrome 151 and later mark as wheel `momentum`; a
+    /// browser that does not sends it as more of the glide. Sent only to a
     /// session that takes gestures, as [`Self::Magnify`] is, which ends the
     /// fingers' gesture on it and sends it as the Mac's momentum.
     Coast { dx: f32, dy: f32 },

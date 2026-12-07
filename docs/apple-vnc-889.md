@@ -906,15 +906,15 @@ A trackpad's gesture ends when the fingers lift, and the coasting after it is
 the Mac's momentum: scrolls in no gesture, with momentum phases (1 began, 2
 changed, 3 ended) in the message's momentum field. Ended any later, a swipe's
 gesture keeps Chrome's back and forward arrow on the Mac up through the
-coasting, which runs a second or more after a flick. No browser says where the
-fingers lifted: Chromium and Safari send the coasting as more of the glide's
-wheel events. The page tells it apart by its steps, which shrink smoothly where
-the fingers' are uneven (`coastReader` in `frontend/src/macGestures.ts`), and
-sends it as `coast`. The gateway then ends the glide's gesture series, keeps its
-axis, and sends the rest as momentum until the coasting stops for 150 ms or the
-fingers are back. In a flick recorded in Chrome, the coasting was found 50 ms
-after the fingers lifted. A hand slowing smoothly before it lifts is taken for
-coasting a little early, which ends its gesture before its last few points.
+coasting, which runs a second or more after a flick. Chrome 151 and later mark
+the coasting's wheel events `momentum`, and the page sends those as `coast`.
+The gateway then ends the glide's gesture series, keeps its axis, and sends the
+rest as momentum until the coasting stops for 150 ms or the fingers are back.
+Safari and Firefox say nothing of where the fingers lifted and send the
+coasting as more of the glide, so there a swipe's gesture ends 150 ms after the
+coasting does, and Chrome on the Mac keeps its arrow up that long. Telling the
+coasting apart by its smoothly shrinking steps was tried and dropped: each
+guess at where a glide turns or ends had cases it got wrong.
 
 Checked on the same Mac: a sideways flick's swipe ended at the lift and still
 went back a page, and a vertical flick's coasting arrived as momentum, began,

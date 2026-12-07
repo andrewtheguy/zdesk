@@ -47,7 +47,8 @@ export type ClientMsg =
   // two-finger double-tap; a pinch's `by` is how much larger since the last, a
   // rotation's degrees since the last, counterclockwise positive.
   | { type: "smartZoom" }
-  // A glide's coasting after the fingers lift, in pixels: see coastReader.
+  // A glide's coasting after the fingers lift, in pixels, which Chromium marks
+  // as wheel `momentum`. Sent only to a remote whose `remoteOs` says `gestures`.
   | { type: "coast"; dx: number; dy: number }
   | { type: "magnify"; by: number; phase: GesturePhase }
   | { type: "rotate"; by: number; phase: GesturePhase }

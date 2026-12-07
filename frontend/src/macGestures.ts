@@ -1,7 +1,8 @@
 // A trackpad's gestures, for a session that takes them as a Mac's own (the
-// `gestures` flag of `connected`): a smart zoom, a pinch, a rotation, and a
-// glide's coasting after the fingers lift (coastReader). Any other session is
-// sent a pinch and a coasting as the wheels they came as, and this is not asked.
+// `gestures` flag of `remoteOs`): a smart zoom, a pinch and a rotation. Any
+// other session is sent a pinch as the wheel it came as, and this is not asked.
+// A glide's coasting after the fingers lift, which Chromium marks `momentum`,
+// is sent as `coast` by the wheel handler in useRemoteDesktop.ts.
 //
 // No browser hands a page these gestures as such, and each says them its own way:
 //
@@ -33,6 +34,9 @@ export interface WheelGesture {
   deltaX: number;
   deltaY: number;
   ctrlKey: boolean;
+  // Chromium's and WebKit's non-standard wheel ticks: one either way for each
+  // pinch update, none for a double-tap.
+  wheelDeltaY?: number;
 }
 
 export interface WebKitGesture {
@@ -118,7 +122,9 @@ export function macGestures(
       if (webkit) {
         return true;
       }
-      if (e.deltaX === 0 && e.deltaY === 0) {
+      // A pinch update whose coalesced scale is exactly 1 has no distance too,
+      // but a tick.
+      if (e.deltaX === 0 && e.deltaY === 0 && !e.wheelDeltaY) {
         endPinch();
         send({ type: "smartZoom" });
         return true;
@@ -155,70 +161,5 @@ export function macGestures(
       end("magnify");
       end("rotate");
     },
-  };
-}
-
-// A glide's coasting after the fingers lift. No browser says where the fingers
-// lifted: Chromium and Safari send the coasting as more of the glide's wheel
-// events. It shows in the steps: the fingers' are uneven, the coasting's shrink
-// smoothly, each no larger than the last and a few percent smaller. So a glide
-// coasts from the sixth step in a row that is no larger than the one before and
-// at least four fifths of it, the six a tenth smaller over all, until a step jumps
-// past the last or turns to another axis or direction (the fingers are back),
-// or the steps stop. A steady glide's equal
-// steps never shrink a tenth; a hand slowing smoothly before it lifts is taken
-// for coasting a little early, which ends its gesture before the last few
-// points. On a flick measured in Chrome the coasting was found 50 ms after the
-// fingers lifted.
-export const COAST_RUN = 5;
-// The gap past which the steps have stopped.
-export const COAST_GAP_MS = 100;
-
-export interface GlideStep {
-  deltaX: number;
-  deltaY: number;
-  timeStamp: number;
-}
-
-/** Say of each of a glide's wheel events whether it is the coasting. */
-export function coastReader(): (e: GlideStep) => boolean {
-  let coasting = false;
-  // The last step's size and its way: the unit vector of the axis it moved
-  // more on, signed.
-  let last: { step: number; way: [number, number]; at: number } | null = null;
-  // The run of steps that shrink smoothly: how many, and the step it began at.
-  let run = 0;
-  let from = 0;
-  return (e) => {
-    const step = Math.max(Math.abs(e.deltaX), Math.abs(e.deltaY));
-    const way: [number, number] =
-      Math.abs(e.deltaX) > Math.abs(e.deltaY)
-        ? [Math.sign(e.deltaX), 0]
-        : [0, Math.sign(e.deltaY)];
-    // A step that moves less than half its size the last step's way turns to
-    // another axis or reverses: the fingers on a new glide. A diagonal's
-    // wobble between its axes keeps more than that.
-    const along = last ? e.deltaX * last.way[0] + e.deltaY * last.way[1] : 0;
-    if (
-      last === null ||
-      e.timeStamp - last.at > COAST_GAP_MS ||
-      (step > 0 && along < step / 2)
-    ) {
-      coasting = false;
-      run = 0;
-      from = step;
-    } else if (coasting) {
-      coasting = step <= last.step * 1.5 + 1;
-      run = 0;
-      from = step;
-    } else if (last.step >= 3 && step <= last.step && step >= last.step * 0.8) {
-      run += 1;
-      coasting = run >= COAST_RUN && step <= from * 0.9;
-    } else {
-      run = 0;
-      from = step;
-    }
-    last = { step, way, at: e.timeStamp };
-    return coasting;
   };
 }

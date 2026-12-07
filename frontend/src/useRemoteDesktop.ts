@@ -41,7 +41,7 @@ import {
   decodesAppleSound,
   WEBKIT,
 } from "./appleMedia.ts";
-import { coastReader, macGestures } from "./macGestures.ts";
+import { macGestures } from "./macGestures.ts";
 import {
   isMacHost,
   MacKeyboardTranslator,
@@ -3136,7 +3136,6 @@ export function useRemoteDesktop(
       });
     };
     const trackpad = macGestures(send);
-    const coasts = coastReader();
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       releaseLiftedButtons(e);
@@ -3149,7 +3148,15 @@ export function useRemoteDesktop(
         return;
       }
       const wheel = wheelFromEvent(e);
-      if (wheel.unit === "pixel" && coasts(e) && takesGesturesRef.current) {
+      // Chrome 151 and later mark a trackpad's coasting after the fingers lift
+      // `momentum`; no other browser says where they lifted, and there the
+      // coasting goes as more of the glide.
+      const momentum = (e as WheelEvent & { momentum?: boolean }).momentum;
+      if (
+        wheel.unit === "pixel" &&
+        momentum === true &&
+        takesGesturesRef.current
+      ) {
         send({ type: "coast", dx: wheel.dx, dy: wheel.dy });
       } else {
         send({ type: "wheel", ...wheel });
