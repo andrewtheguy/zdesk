@@ -375,11 +375,19 @@ impl Backlog {
 /// is content, not motion, and goes out at once behind whatever was held, because
 /// it means what it means only where the pointer was.
 ///
-/// What is held goes out a glide's pixels first, whatever order the units
-/// came in. On an Apple target a glide held behind a wheel's scroll therefore
-/// goes out in the gesture that scroll would have ended, unless that gesture
-/// has gone idle meanwhile, which a hand moving from the wheel back to the
-/// touchpad takes longer than.
+/// On an Apple target this costs a glide's gesture some of its shape, accepted
+/// because it happens only while the Mac is not keeping up:
+///
+/// - What is held goes out a glide's pixels first, whatever order the units
+///   came in, so a glide held behind a wheel's scroll goes out in the gesture
+///   that scroll would have ended, unless that gesture has gone idle
+///   meanwhile, which a hand moving from the wheel back to the touchpad takes
+///   longer than.
+/// - A held glide is one sum, so a gesture it opens takes its axis from the
+///   sum rather than from its first scroll.
+/// - A gesture goes idle by when its scrolls go out, not when they came, so a
+///   swipe held past [`Wheel::GESTURE_IDLE`] goes on as a second gesture,
+///   whose axis its held sum chooses.
 #[derive(Default)]
 struct HeldMotion {
     pointer: Option<(i32, i32)>,
@@ -8399,6 +8407,11 @@ impl Wheel {
         let horizontal = dx.abs() > dy.abs();
         let kept = if horizontal { (px, 0) } else { (0, py) };
         if kept == (0, 0) {
+            // A point the other axis made waits for the gesture's axis to be
+            // chosen, or a slow glide that leans one way and then the other
+            // would spend every point it makes on the axis it is not taking.
+            pending.0 += px as f32;
+            pending.1 += py as f32;
             return None;
         }
         // The other axis' fraction goes with it: it is no part of this gesture.
@@ -8436,13 +8449,16 @@ impl Wheel {
     }
 
     /// The scroll that ends the open gesture, at `at`, if one is open.
+    /// What is left of a point goes with it, so the next gesture's axis is
+    /// its own scrolls' alone.
     fn end_gesture(&mut self, at: (u16, u16)) -> Option<Vec<u8>> {
-        let Self::Apple { gesture, .. } = self else {
+        let Self::Apple { pending, gesture } = self else {
             return None;
         };
-        gesture
-            .take()
-            .map(|_| vnc_apple::scroll_wheel((0, 0), at, vnc_apple::ScrollPhase::Ended))
+        gesture.take().map(|_| {
+            *pending = (0.0, 0.0);
+            vnc_apple::scroll_wheel((0, 0), at, vnc_apple::ScrollPhase::Ended)
+        })
     }
 
     /// A `wlshare` target's: not merely a wlshare server, since one reached as
@@ -12194,6 +12210,40 @@ mod tests {
     /// A gesture's axis is the one its first scroll moves more on as it came,
     /// not as the whole points it was spent as: 1.9 sideways and 1.1 down is
     /// a point on each, and sideways.
+    /// A slow glide whose scrolls lean one way and then the other keeps the
+    /// points it makes until its gesture's axis has one, and a gesture's
+    /// leftover fraction is not the next one's.
+    #[test]
+    fn a_slow_glide_opens_its_gesture_with_the_points_it_made() {
+        let mut wheel = Wheel::new(true);
+        let mut send = |wheel: &mut Wheel, dx, dy| {
+            translate_input(
+                ClientMsg::Wheel {
+                    dx,
+                    dy,
+                    unit: WheelUnit::Pixel,
+                },
+                &Buttons::Apple,
+                &mut 0,
+                &mut (10, 20),
+                &mut HashMap::new(),
+                wheel,
+                true,
+            )
+        };
+        assert!(send(&mut wheel, 0.0, 0.75).is_empty());
+        assert!(send(&mut wheel, 0.75, 0.5).is_empty());
+        assert_eq!(phases(&send(&mut wheel, 0.25, 0.5)), [1]);
+
+        // A vertical gesture ends with seven eighths of a point left over; the
+        // next one's tiny first scroll makes no point of it.
+        assert!(wheel.end_gesture((0, 0)).is_some());
+        assert_eq!(phases(&send(&mut wheel, 0.0, 1.875)), [1]);
+        assert!(wheel.end_gesture((0, 0)).is_some());
+        assert!(send(&mut wheel, 0.125, 0.25).is_empty());
+        assert_eq!(wheel.gesture_ends(), None);
+    }
+
     #[test]
     fn a_gesture_picks_its_axis_before_rounding() {
         let mut wheel = Wheel::new(true);
