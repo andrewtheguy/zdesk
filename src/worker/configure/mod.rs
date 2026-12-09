@@ -1614,16 +1614,22 @@ impl Configure {
                     given(&draft.size, &format!("{w}x{h}"), "configure.value.default")
                 }
                 Field::Egfx => switch(draft.egfx),
-                Field::VirtualDisplays => (
-                    draft.virtual_displays.to_string(),
-                    false,
-                    if draft.max_displays() == 1 {
-                        t!("configure.value.needs_pipeline")
-                    } else {
-                        t!("configure.value.displays_range", max = draft.max_displays())
-                    }
-                    .into_owned(),
-                ),
+                Field::VirtualDisplays => {
+                    let default = draft.virtual_displays == 1;
+                    let max = draft.max_displays();
+                    (
+                        draft.virtual_displays.to_string(),
+                        default,
+                        if max == 1 {
+                            t!("configure.value.needs_pipeline")
+                        } else if default {
+                            t!("configure.value.default_displays_range", max = max)
+                        } else {
+                            t!("configure.value.displays_range", max = max)
+                        }
+                        .into_owned(),
+                    )
+                }
                 Field::Relay => (
                     draft.relay.clone().unwrap_or_default(),
                     true,

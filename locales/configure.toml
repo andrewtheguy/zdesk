@@ -512,6 +512,11 @@ en = "← → 1 to %{max}"
 zh-CN = "← → 1 到 %{max}"
 zh-TW = "← → 1 到 %{max}"
 
+["configure.value.default_displays_range"]
+en = "the default; ← → 1 to %{max}"
+zh-CN = "默认；← → 1 到 %{max}"
+zh-TW = "預設；← → 1 到 %{max}"
+
 ["configure.value.relay"]
 en = "QA, set in the file"
 zh-CN = "QA 用，在文件中设置"
