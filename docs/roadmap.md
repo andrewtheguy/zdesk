@@ -33,6 +33,27 @@ to the same rate control:
   MS-RDPEMT text on network detection and multitransport say of it, read from
   the specifications rather than recalled.
 
+### H.264 full screen as the first choice for a host that encodes on its GPU
+
+A Windows host set up to encode its H.264 on its GPU
+([Setting a host up for 4:4:4](rdp-client.md#setting-a-host-up-for-444)) sends
+*H.264 full screen* at full chroma: AVC444v2's two pictures, which the page puts
+back together with WebGL 2. Checked by eye against a chroma test card in Safari
+on a Mac and on iOS (2026-12-10), the picture was 4:4:4. From such a host it is
+the better picture of the two. High quality's has shown artifacts now and then.
+It is also composed from the pipeline's codecs in the page's WebAssembly, where
+full screen is played by the browser's own video decoder.
+
+So once full screen is out of beta, the plan is to promote it in the picker
+and the guide as the preferred choice for a host that encodes on its GPU. That
+means listing it first among the picture choices, and rewording its note,
+High quality's and the guide to say it is the better picture from such a host.
+The note and the guide should also say that a host encoding in software sends
+it at 4:2:0, where High quality stays the better choice. That is advice to the
+user, who knows how their host is set up. Nothing detects how a host encodes,
+and the position is the same for every target. The choices offered and how one
+is picked stay as they are.
+
 ### A second display's tab that says when the session's page is gone
 
 On `rdp`, `ard-high-performance` and `wlshare` targets with two displays
