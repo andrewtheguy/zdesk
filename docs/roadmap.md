@@ -49,8 +49,10 @@ and the guide as the preferred choice for a host that encodes on its GPU. That
 means listing it first among the picture choices, and rewording its note,
 High quality's and the guide to say it is the better picture from such a host.
 The note and the guide should also say that a host encoding in software sends
-it at 4:2:0, where High quality stays the better choice. Nothing else changes:
-the choices offered and how one is picked stay as they are.
+it at 4:2:0, where High quality stays the better choice. That is advice to the
+user, who knows how their host is set up. Nothing detects how a host encodes,
+and the position is the same for every target. The choices offered and how one
+is picked stay as they are.
 
 ### A second display's tab that says when the session's page is gone
 
