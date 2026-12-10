@@ -28,6 +28,8 @@
 // Chrome 159's on an M4 Mac does, or left them as they were under a wrong label,
 // as Chrome 155's on an M2 Max Mac was measured drawing. The stream is black, so
 // its samples tell the two apart: 0 as coded, 16 converted (`limitedSamples`).
+// A decoder that holds its first picture back gives none to measure, and full
+// screen, which plays the stream as video, takes its pictures as full range.
 
 import { createEgfxVideo } from "./egfxVideo.ts";
 
