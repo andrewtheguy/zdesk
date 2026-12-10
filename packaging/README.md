@@ -186,6 +186,11 @@ builds native packages and tarballs for Linux x86-64, Linux arm64, and macOS
 arm64, and the MSI for Windows x86-64. The release is published only after the packages and common artifacts
 succeed.
 
+The macOS build runs on the organization's self-hosted `macvm` runner, whose
+runner group admits only this workflow as it is on `main`. Its `mac_runner`
+choice takes GitHub's `macos-latest` instead, for when that runner is down and
+for a prerelease from another branch, which the group never serves.
+
 Container images take their layout from the Linux tarballs, then replace
 `bin/zdesk` with the separately built container gateway. The build
 script, release smoke test, and Dockerfile all reject a binary that exposes

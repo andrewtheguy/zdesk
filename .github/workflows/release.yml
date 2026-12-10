@@ -2,6 +2,14 @@ name: Release zdesk
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "Runner for the macOS build: the self-hosted macvm runner, or GitHub's macos-latest when it is down or for a run from a branch other than main"
+        type: choice
+        options:
+          - macvm
+          - macos-latest
+        default: macvm
 
 permissions:
   contents: write
@@ -95,7 +103,9 @@ jobs:
             target-note: linux-x86_64
           - runner: ubuntu-26.04-arm
             target-note: linux-arm64
-          - runner: macos-latest
+          # The organization's macvm runner group takes only this file as it is
+          # on main: a prerelease from another branch picks macos-latest.
+          - runner: ${{ inputs.mac_runner }}
             target-note: macos-arm64
           # The Windows native package is an MSI: the same tree under %ProgramFiles%\zdesk,
           # reading %ProgramData%\zdesk\zdesk.toml. No container image.
