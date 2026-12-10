@@ -322,7 +322,7 @@ export const zhTW: Messages = {
   "choice.pipeline.highQuality": "高品質",
   "choice.pipeline.highQuality.note":
     "管線中 H.264 以外的編解碼器，由這個頁面合成。依影格速率自動調整：連線較慢時影格減少，但畫面不會變粗。主機原則為 Lossless 時完全精確，否則大部分一開始就是完整品質，其餘部分在靜止後片刻內變清晰。",
-  "choice.pipeline.desktop": "H.264 全螢幕（beta）",
+  "choice.pipeline.desktop": "H.264 全螢幕",
   "choice.pipeline.desktop.note":
     "整個桌面以 H.264 傳送，由主機配合連線，由這個瀏覽器自己的視訊解碼器播放，頁面中不合成圖形管線：三者中記憶體和處理器用量最少。主機在 GPU 上編碼 H.264 時為全色度（4:4:4），其兩幅畫面由這個頁面以 WebGL 2 還原。建議在手機或平板上使用。",
   "choice.pipeline.region": "H.264 區域（alpha）",

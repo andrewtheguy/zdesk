@@ -98,7 +98,7 @@ seamlessly of the three, since what RFB lacks is added to it.
 - **Windows 10 and 11's Remote Desktop** (`rdp`). Follows the window at its
   density and carries Opus or FLAC sound, with the camera and microphone beside
   it. Its picture is its graphics pipeline, passed through: high quality, H.264
-  full screen (beta) or H.264 region (alpha).
+  full screen or H.264 region (alpha).
 - **A Mac's High Performance Screen Sharing** (`vnc`,
   `subtype = "ard-high-performance"`). Follows the window at its density, on
   one virtual display or two, and always carries AAC-ELD sound. Its picture is

@@ -122,7 +122,7 @@ camera and microphone, and how its picture reaches the browser.
 
 | Server | Target | Displays | Sound | Camera and microphone | Picture |
 |---|---|---|---|---|---|
-| Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality, H.264 full screen (beta) or H.264 region (alpha); lossless when the host's policy requests it; tiles from the gateway on the bitmap path |
+| Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality, H.264 full screen or H.264 region (alpha); lossless when the host's policy requests it; tiles from the gateway on the bitmap path |
 | macOS Screen Sharing, High Performance | `vnc`, `subtype = "ard-high-performance"` | one virtual display, following the window at its density; or two, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | AAC-ELD, always | no | the Mac's HEVC or its H.264 (beta), passed through |
 | macOS Screen Sharing, Standard | `vnc`, `subtype = "ard"`, the unofficial `virtual_display = true` included | the Mac's physical displays, one or all, at their own size and density; the unofficial virtual display follows the window | none | no | tiles from the gateway of the Mac's lossless Full quality, which settle to lossless; or the Mac's Adaptive picture, passed through (beta) |
 | wlshare on Linux | `vnc`, `subtype = "wlshare"` | the compositor's outputs, switched from the picker or, on *All Displays* over two of them, the second shown in a browser tab of its own (beta); a headless one follows the window at its density | Opus or FLAC | yes, experimental | its own H.264 of the whole desktop, passed through, paced to the browser's link |
@@ -154,7 +154,7 @@ The host's own stream, passed through to the browser:
   nearly all of the picture's work off the gateway. It is tested against a
   physical Windows 11 computer, from a desktop browser and from a mobile browser
   on iOS, with sound and the clipboard beside it, and not yet with the camera or
-  the microphone. A session started with the picker's H.264 full screen (beta) or
+  the microphone. A session started with the picker's H.264 full screen or
   H.264 region (alpha) lets the host draw with H.264 on that pipeline, which the browser decodes,
   rate-controlled to the browser's link; with the default High quality the host
   draws with the pipeline's other codecs alone. See
@@ -876,7 +876,7 @@ gateway's tiles; with the pipeline on, the pipeline is the only picture, and no
 bitmap update is decoded or coded.
 
 How the host draws the pipeline is chosen at the picker: High quality, the
-pipeline's codecs without H.264, by default; *H.264 full screen* (beta), the
+pipeline's codecs without H.264, by default; *H.264 full screen*, the
 whole desktop in H.264; or *H.264 region* (alpha), H.264 only where the desktop
 moves like video, both rate-controlled by the host to the browser's link.
 The gateway has no H.264 decoder and is not given one. Either H.264 choice is
@@ -1839,7 +1839,8 @@ the pipeline.
   times smaller on planar drawing, 2.07 times on scrolling. A compression of the
   gateway's own does better
   ([Roadmap](roadmap.md#the-pipeline-compressed-again-for-the-browser)).
-- **H.264, where the session chose H.264 full screen** (BETA) **or H.264 region** (ALPHA). Otherwise the host is
+- **H.264, where the session chose H.264 full screen or H.264 region** (the
+  region ALPHA). Otherwise the host is
   told its client takes none. With it, a session
   whose page said it decodes H.264 advertises the capability sets that take it
   (`caps_advertise` in the graphics crate's `proto/gfx.rs`). Under *H.264 full
@@ -2667,11 +2668,17 @@ and `GET /api/targets` carries it:
   `src/config.rs`), offered by an `rdp` target with the pipeline on and refused
   elsewhere. The picker's Graphics group shows three: High quality, the
   pipeline's codecs without H.264, which is the default and which the host fits
-  to the link by frame rate alone; *H.264 full screen* (beta), the whole desktop
+  to the link by frame rate alone; *H.264 full screen*, the whole desktop
   in H.264 (`AVC_THINCLIENT`) the host rate-controls to the browser's link; and
   *H.264 region* (alpha), H.264 where the desktop moves like video, rate-controlled
   the same, and the pipeline's other codecs elsewhere, sent coarser while the
-  page is behind. Full screen's note recommends it on a phone or
+  page is behind. High quality stays first, though from a host that encodes
+  its H.264 on its GPU full screen is the better picture, at full chroma
+  ([Setting a host up for 4:4:4](rdp-client.md#setting-a-host-up-for-444)):
+  that encoding is not Windows' default but a policy set on the host, and
+  nothing tells the gateway before connecting whether a host has it, so the
+  position is the same for every target and the guide recommends full screen
+  for a host set up that way. Full screen's note recommends it on a phone or
   tablet and the region's says it is not recommended there, since nothing is
   composed under full screen and the region composes everything High quality
   does beside a video decoder

@@ -316,7 +316,7 @@ export const zhCN: Messages = {
   "choice.pipeline.highQuality": "高质量",
   "choice.pipeline.highQuality.note":
     "管道中除 H.264 以外的编解码器，由此页面合成。按帧率自适应：链路较慢时帧数减少，但画面不会变粗。主机策略为 Lossless 时完全精确，否则大部分一开始就是完整质量，其余部分在静止后片刻内变清晰。",
-  "choice.pipeline.desktop": "H.264 全屏（beta）",
+  "choice.pipeline.desktop": "H.264 全屏",
   "choice.pipeline.desktop.note":
     "整个桌面以 H.264 发送，由主机适应链路，由此浏览器自己的视频解码器播放，页面中不合成图形管道：三者中内存和处理器占用最少。主机在 GPU 上编码 H.264 时为全色度（4:4:4），其两幅画面由此页面用 WebGL 2 还原。推荐在手机或平板上使用。",
   "choice.pipeline.region": "H.264 区域（alpha）",

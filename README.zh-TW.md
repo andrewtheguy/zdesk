@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/fd0610bb-444a-4222-aa1d-76a39d09b3f0
 
 zDesk 以各平台原生的遠端桌面伺服器為核心打造：Windows 內建的遠端桌面、macOS 內建的螢幕共享，以及 Linux 上我們自己的 [wlshare](https://github.com/andrewtheguy/wlshare/blob/main/README.zh-TW.md)。Windows 和 macOS 優先：大多數人連線的是它們，所以功能先在它們上面測試和最佳化。wlshare 緊隨其後，不過它是三者中整合最無縫的，因為 RFB 缺少的功能都加到了它裡面。
 
-- **Windows 10 和 11 的遠端桌面**（`rdp`）。依密度跟隨視窗，傳輸 Opus 或 FLAC 聲音，同時支援攝影機和麥克風。畫面是其圖形管線，直通給瀏覽器：高品質、H.264 全螢幕（beta）或 H.264 區域（alpha）。
+- **Windows 10 和 11 的遠端桌面**（`rdp`）。依密度跟隨視窗，傳輸 Opus 或 FLAC 聲音，同時支援攝影機和麥克風。畫面是其圖形管線，直通給瀏覽器：高品質、H.264 全螢幕或 H.264 區域（alpha）。
 - **Mac 的高效能螢幕共享**（`vnc`，`subtype = "ard-high-performance"`）。依密度跟隨視窗，支援一個或兩個虛擬顯示器，一律傳輸 AAC-ELD 聲音。畫面是直通的 HEVC 或 H.264（beta），由 Mac 依自己的速率而非瀏覽器連線傳送：靜止畫面資料很少，移動時很多。H.264 需要瀏覽器具備 `VideoDecoder`，但頁面不需要額外元件；HEVC 則需要能解碼它的瀏覽器或頁面的軟體解碼器。
 - **Mac 的標準螢幕共享**（`vnc`，`subtype = "ard"`）。Mac 的實體顯示器，單一或全部，依其自身尺寸和密度顯示，畫面是閘道針對 Mac 無損 Full 品質編碼的圖塊，或直通的 Mac 自己的 Adaptive 畫面（beta）；不支援聲音、攝影機和麥克風。
 - **Linux 上的 wlshare**（`vnc`，`subtype = "wlshare"`）。由於伺服器是我們自己的，RFB 缺少的功能都加到了它裡面：它可以切換輸出、依密度跟隨視窗、傳輸 Opus 或 FLAC 聲音以及瀏覽器的攝影機和麥克風，並自行針對整個桌面編碼 H.264 供閘道直通，依瀏覽器連線調節節奏，也可以把這路視訊改為 4:4:4（alpha），保留文字的色彩，編碼為三個平面的 H.264，由主機的硬體 H.264 編碼器編碼，沒有硬體時使用 libx264，或者在 wlshare 的編碼代理程式執行於 Mac 上、且瀏覽器能解碼 4:4:4 的 HEVC（原生或透過 hevc-wasm）時編碼為 HEVC，但 Safari 除外，因為它會把色彩減半；或者在 Wi-Fi 或更好的連線上，使用它自己的無損圖塊，並為每個移動區域提供一路視訊串流，使用硬體或 libx264 編碼的 H.264，畫面靜止後恢復無損；或者在有線連線上，使用全程無損的圖塊（實驗性）。可以同時顯示兩個輸出，第二個在另一個瀏覽器分頁中（beta）。
