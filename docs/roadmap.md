@@ -44,13 +44,13 @@ the better picture of the two. High quality's has shown artifacts now and then.
 It is also composed from the pipeline's codecs in the page's WebAssembly, where
 full screen is played by the browser's own video decoder.
 
-So once full screen is out of beta, the plan is to promote it as the preferred
-choice for such a host: in the picker's note and the guide, and as the choice a
-target starts on. A host that encodes in software sends full screen at 4:2:0,
-and High quality stays its first choice. What is to be settled is how the picker
-knows which kind a host is before a session starts. The gateway learns it only
-when the first chroma view arrives, so either the target states it, or the
-gateway remembers what an earlier session saw.
+So once full screen is out of beta, the plan is to promote it in the picker
+and the guide as the preferred choice for a host that encodes on its GPU. That
+means listing it first among the picture choices, and rewording its note,
+High quality's and the guide to say it is the better picture from such a host.
+The note and the guide should also say that a host encoding in software sends
+it at 4:2:0, where High quality stays the better choice. Nothing else changes:
+the choices offered and how one is picked stay as they are.
 
 ### A second display's tab that says when the session's page is gone
 
