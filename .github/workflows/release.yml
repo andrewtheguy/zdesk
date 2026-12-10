@@ -123,6 +123,14 @@ jobs:
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+
+      - name: Restore the cargo target dir (self-hosted runner, restic)
+        # GitHub's cache is unreliable on a self-hosted runner, and GitHub's
+        # runners cannot reach the LAN restic repository: devtools'
+        # claude/github-runners.md, "Build cache".
+        if: runner.environment == 'self-hosted'
+        run: gha-cargo-cache restore release-${{ matrix.target-note }}
 
       - name: Install RPM packaging tools
         if: runner.os == 'Linux'
@@ -178,6 +186,10 @@ jobs:
           name: zdesk-container-${{ matrix.target-note }}
           path: tmp/container-bin/zdesk-container-${{ matrix.target-note }}
           if-no-files-found: error
+
+      - name: Save the cargo target dir (self-hosted runner, restic)
+        if: success() && runner.environment == 'self-hosted'
+        run: gha-cargo-cache save release-${{ matrix.target-note }}
 
   release:
     needs: [prepare, build]
