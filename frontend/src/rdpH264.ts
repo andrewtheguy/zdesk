@@ -21,6 +21,15 @@
 // Where it is no the picker greys adaptive, and it rides every session socket this
 // page opens (`gateway.ts`). Unlike the others it turns no session away: a page
 // that says no is passed a pipeline the host was told to keep H.264 out of.
+//
+// The same stream says what the decoder does to the stream's range. The host's
+// H.264 is full range, and the decoder is told so; one that labels its picture
+// limited range anyway may have converted the samples to limited range, as
+// Chrome 159's on an M4 Mac does, or left them as they were under a wrong label,
+// as Chrome 155's on an M2 Max Mac was measured drawing. The stream is black, so
+// its samples tell the two apart: 0 as coded, 16 converted (`limitedSamples`).
+// A decoder that holds its first picture back gives none to measure, and full
+// screen, which plays the stream as video, takes its pictures as full range.
 
 import { createEgfxVideo } from "./egfxVideo.ts";
 
@@ -32,23 +41,23 @@ const RDP_H264_PROBE = "avc1.4d4020";
 
 /**
  * Three access units of such a stream, a keyframe and the two after it, base64:
- * 1280×800 of one grey, since the size is part of what a browser picks a decoder
- * by. Its parameter sets say what the host's do — Annex B, an access unit
+ * 1280×800 of full-range black, since the size is part of what a browser picks a
+ * decoder by, and black is what a decoder converting to limited range moves. Its parameter sets say what the host's do — Annex B, an access unit
  * delimiter at each unit, the parameter sets inline at the keyframe, one reference
  * picture, `pic_order_cnt_type` 2 and `max_num_reorder_frames` 0 — so nothing in
  * it gives a decoder a reason to wait. Made with x264:
  *
- *     ffmpeg -f lavfi -i color=c=0x808080:s=1280x800:r=30 -frames:v 3 \
- *       -c:v libx264 -profile:v main -pix_fmt yuv420p -qp 30 -threads 1 \
+ *     ffmpeg -f lavfi -i color=c=black:s=1280x800:r=30 -frames:v 3 \
+ *       -vf scale=out_range=full -c:v libx264 -profile:v main -pix_fmt yuv420p -qp 30 -threads 1 \
  *       -x264-params bframes=0:ref=1:aud=1:keyint=infinite:scenecut=0:fullrange=on \
  *       -bsf:v filter_units=remove_types=6 -f h264 probe.h264
  */
 const PROBE_UNITS = [
-  "AAAAAQkQAAAAAWdNQCDaAUAZbAWyAAADAAIAAAMAeB4wZUAAAAABaO8ESyAAAAFliIQ//rXO7pN5" +
-    "hVZYdk4Y770JoAAAAwAAAwAAAwAAD5kEVkCMT23GgAAAAwAAuIABQwAC1gAI+AAdwACEAALIABHA" +
-    "AF8AAvAAEQAAiAAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAA" +
-    "AwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAA" +
-    "AwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwID",
+  "AAAAAQkQAAAAAWdNQCDaAUAZbAWyAAADAAIAAAMAeB4wZUAAAAABaO8ESyAAAAFliIQ//rXfMsaD" +
+    "7KDeYVWWHZOGO+9CaAAAAwAAAwAAAwAAAwPmQRWQIxPbcaAAAAMAAC4gAFDAALWAAj4AB3AAIQAA" +
+    "sgAEcAAXwAC8AARAACIAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA" +
+    "AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA" +
+    "AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAgIE=",
   "AAAAAQkwAAABQZomPwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAwIA==",
   "AAAAAQkwAAABQZpGPwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAwIQ==",
 ];
@@ -66,20 +75,54 @@ let patienceMs = 2000;
 let answer: boolean | null = null;
 
 /**
- * A corner of a decoded picture copied into shared memory, as the compositor is
- * handed a unit's window (`supply` in egfxCompositor.ts). Throws where it cannot
- * be, or where the picture is laid out in a way the compositor does not read.
+ * Whether the decoder labelled its picture of the stream limited range and gave
+ * its samples converted to it: black at 16, not 0.
  */
-async function copyIntoSharedMemory(frame: VideoFrame): Promise<void> {
-  if (frame.format !== "I420" && frame.format !== "NV12") {
-    throw new Error(`its H.264 decoder's pictures are ${frame.format}`);
-  }
-  const rect = {
+let squeezes = false;
+
+/**
+ * The most a black sample can be and still be the stream's own: past it, the
+ * decoder converted it to limited range, where black is 16.
+ */
+const BLACK_AS_CODED = 8;
+
+/** The corner of a decoded picture that is copied. */
+function corner(frame: VideoFrame): DOMRectInit {
+  return {
     x: frame.visibleRect?.x ?? 0,
     y: frame.visibleRect?.y ?? 0,
     width: PROBE_COPY,
     height: PROBE_COPY,
   };
+}
+
+/**
+ * Whether a decoded picture's black came back converted to limited range under a
+ * label that says so. Copied into memory of the page's own, not shared: full
+ * screen plays the stream as video on a page that cannot share memory, and needs
+ * the answer as much.
+ */
+async function convertsBlack(frame: VideoFrame): Promise<boolean> {
+  if (frame.colorSpace.fullRange !== false) {
+    return false;
+  }
+  const rect = corner(frame);
+  const room = new Uint8Array(frame.allocationSize({ rect }));
+  const [luma] = await frame.copyTo(room, { rect });
+  return luma !== undefined && room[luma.offset] > BLACK_AS_CODED;
+}
+
+/**
+ * A corner of a decoded picture copied into shared memory, as the compositor is
+ * handed a unit's window (`supply` in egfxCompositor.ts). Throws where it cannot
+ * be copied, or where the picture is laid out in a way the compositor does not
+ * read.
+ */
+async function copyIntoSharedMemory(frame: VideoFrame): Promise<void> {
+  if (frame.format !== "I420" && frame.format !== "NV12") {
+    throw new Error(`its H.264 decoder's pictures are ${frame.format}`);
+  }
+  const rect = corner(frame);
   const room = new Uint8Array(
     new SharedArrayBuffer(frame.allocationSize({ rect })),
   );
@@ -88,8 +131,9 @@ async function copyIntoSharedMemory(frame: VideoFrame): Promise<void> {
 
 /**
  * The stream through a session's decoders, each unit's picture awaited before the
- * next unit is handed over. Throws where the browser has no decoder for it, and
- * at the first unit that gives no picture in time.
+ * next unit is handed over, and whether a picture's black came back converted
+ * (`squeezes`), kept even where a later step throws. Throws where the browser has
+ * no decoder for it, and at the first unit that gives no picture in time.
  */
 async function decodeAUnitAtATime(): Promise<void> {
   const video = createEgfxVideo(patienceMs);
@@ -109,6 +153,7 @@ async function decodeAUnitAtATime(): Promise<void> {
         data,
       );
       try {
+        squeezes = (await convertsBlack(frame)) || squeezes;
         await copyIntoSharedMemory(frame);
       } finally {
         frame.close();
@@ -147,10 +192,37 @@ export function decodesRdpH264(): boolean {
 }
 
 /**
+ * Whether a decoded picture of an RDP host's H.264 holds samples converted to
+ * limited range, to be taken back to full range wherever the page copies them: it
+ * is labelled limited range, and the decoder was found converting the stream's
+ * black under that label. A picture so labelled by a decoder that was not found
+ * converting holds the stream's own full-range samples. False in a worker until
+ * `adoptDecoderRange` has told it what the page found.
+ */
+export function limitedSamples(frame: Pick<VideoFrame, "colorSpace">): boolean {
+  return squeezes && frame.colorSpace.fullRange === false;
+}
+
+/**
  * Test seam: forget the answer so the question can be asked again, with the wait
  * a test can afford.
  */
 export function resetRdpH264ForTests(timeoutMs = 2000): void {
   answer = null;
+  squeezes = false;
   patienceMs = timeoutMs;
+}
+
+/**
+ * Whether this page's decoder converts the stream's samples to limited range under
+ * a label that says so. Only valid after `chooseRdpH264` has resolved; told to the
+ * painter's worker, which does not share this module (`adoptDecoderRange`).
+ */
+export function convertsToLimited(): boolean {
+  return squeezes;
+}
+
+/** What the page found its decoder doing to the stream's range, in a worker. */
+export function adoptDecoderRange(converted: boolean): void {
+  squeezes = converted;
 }

@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import {
   chooseRdpH264,
+  convertsToLimited,
   decodesRdpH264,
+  limitedSamples,
   resetRdpH264ForTests,
 } from "./rdpH264.ts";
 
@@ -29,6 +31,10 @@ interface Browser {
   format: string;
   /** Whether a picture copies into shared memory. */
   copies: boolean;
+  /** Whether it labels its pictures full range. */
+  fullRange: boolean;
+  /** The sample the stream's black comes back as. */
+  black: number;
 }
 
 const page = globalThis as unknown as {
@@ -51,11 +57,13 @@ let decoders: { state: string }[] = [];
 
 /** A browser like `browser`, and the wait a test can afford for a picture. */
 function browserWith(browser: Partial<Browser> = {}): void {
-  const { takes, gives, format, copies }: Browser = {
+  const { takes, gives, format, copies, fullRange, black }: Browser = {
     takes: true,
     gives: "each",
     format: "NV12",
     copies: true,
+    fullRange: true,
+    black: 0,
     ...browser,
   };
   resetRdpH264ForTests(20);
@@ -67,6 +75,7 @@ function browserWith(browser: Partial<Browser> = {}): void {
     const frame = {
       closed: false,
       format,
+      colorSpace: { fullRange },
       visibleRect: { x: 0, y: 0, width: 1280, height: 800 },
       allocationSize: (options: { rect: { width: number; height: number } }) =>
         (options.rect.width * options.rect.height * 3) / 2,
@@ -74,14 +83,18 @@ function browserWith(browser: Partial<Browser> = {}): void {
         destination: Uint8Array,
         options: { rect: { width: number; height: number } },
       ) {
-        assert.ok(destination.buffer instanceof SharedArrayBuffer);
         assert.deepEqual(
           [options.rect.width, options.rect.height, destination.length],
           [16, 16, 384],
         );
-        return copies
-          ? Promise.resolve([])
-          : Promise.reject(new TypeError("not into shared memory"));
+        if (!copies && destination.buffer instanceof SharedArrayBuffer) {
+          return Promise.reject(new TypeError("not into shared memory"));
+        }
+        destination.fill(black, 0, 256);
+        return Promise.resolve([
+          { offset: 0, stride: 16 },
+          { offset: 256, stride: 16 },
+        ]);
       },
       close() {
         this.closed = true;
@@ -202,6 +215,37 @@ test("the stream it is asked with is shaped like a host's", async () => {
     ).join(""),
     "4d4020",
   );
+});
+
+test("a decoder that converts the stream's black to limited range, and says so, is found out; one that only says so is not", async () => {
+  const limited = { colorSpace: { fullRange: false } as VideoColorSpace };
+  const full = { colorSpace: { fullRange: true } as VideoColorSpace };
+  // Chrome's on an M4 Mac: black at 16, labelled limited range.
+  browserWith({ fullRange: false, black: 16 });
+  assert.equal(await chooseRdpH264(), true);
+  assert.equal(convertsToLimited(), true);
+  assert.deepEqual(
+    [limitedSamples(limited), limitedSamples(full)],
+    [true, false],
+  );
+
+  // Labelled limited range over the stream's own samples, as Chrome's on an M2
+  // Max Mac was measured drawing: a label not to be trusted.
+  browserWith({ fullRange: false, black: 0 });
+  assert.equal(await chooseRdpH264(), true);
+  assert.equal(convertsToLimited(), false);
+  assert.equal(limitedSamples(limited), false);
+
+  // Labelled full range: nothing found, whatever the samples.
+  browserWith({ fullRange: true, black: 16 });
+  assert.equal(await chooseRdpH264(), true);
+  assert.equal(convertsToLimited(), false);
+
+  // A page that cannot share memory has no region, but full screen plays the
+  // stream as video there and needs the answer as much.
+  browserWith({ fullRange: false, black: 16, copies: false });
+  assert.equal(await chooseRdpH264(), false);
+  assert.equal(convertsToLimited(), true);
 });
 
 test("a browser with no decoder for the stream says no", async () => {

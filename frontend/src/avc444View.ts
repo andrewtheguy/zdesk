@@ -27,6 +27,7 @@
 // canvas over the desktop's (glPicture.ts) shows that picture.
 import { openPictureCanvas } from "./glPicture.ts";
 import type { AvcView } from "./protocol.ts";
+import { limitedSamples } from "./rdpH264.ts";
 
 export interface Avc444View {
   /**
@@ -120,7 +121,10 @@ export class Avc444Placed {
 // own place in the planes, read whole with `texelFetch`: 0, a luma view alone; 1,
 // a chroma view put back together with the luma views kept, over `block`, the
 // rectangle drawn widened to whole macroblocks. 2, the kept picture onto the canvas, its top row at the top.
-// A plane's sample is 0 to 255 as decoded. NV12's chroma is one texture of two
+// A plane's sample is 0 to 255 as decoded, and taken back to the full range the
+// host coded it at where the decoder gave it at limited range (`mainLimited`,
+// `auxLimited`), each by the plane it came in: a chroma view's luma plane carries
+// chroma, but a decoder converts it as luma. NV12's chroma is one texture of two
 // channels, U then V; I420's two of one each.
 const FRAGMENT = `#version 300 es
 precision highp float;
@@ -134,6 +138,8 @@ uniform highp sampler2D auxV;
 uniform highp sampler2D picture;
 uniform bool mainNv12;
 uniform bool auxNv12;
+uniform bool mainLimited;
+uniform bool auxLimited;
 uniform int mode;
 uniform ivec4 block;
 uniform float top;
@@ -143,6 +149,25 @@ const int CUTOFF = 30;
 
 int level(float value) {
   return int(round(value * 255.0));
+}
+
+// A sample of span steps either side of zero back at the full range,
+// rounded half away from zero in whole numbers, as the compositor's tables are.
+int widened(int coded, int zero, int full, int span) {
+  int d = coded - zero;
+  int scaled = (abs(d) * 510 + span) / (span * 2);
+  return clamp(full + (d < 0 ? -scaled : scaled), 0, 255);
+}
+
+// A sample of a luma plane, and of a chroma plane, from a view of that range.
+int lumaPlane(float value, bool limited) {
+  int coded = level(value);
+  return limited ? widened(coded, 16, 0, 219) : coded;
+}
+
+int chromaPlane(float value, bool limited) {
+  int coded = level(value);
+  return limited ? widened(coded, 128, 128, 224) : coded;
 }
 
 bool inside(highp sampler2D plane, ivec2 at) {
@@ -158,14 +183,16 @@ ivec2 averaged(ivec2 at) {
   }
   vec4 u = texelFetch(mainU, c, 0);
   if (mainNv12) {
-    return ivec2(level(u.r), level(u.g));
+    return ivec2(chromaPlane(u.r, mainLimited), chromaPlane(u.g, mainLimited));
   }
-  return ivec2(level(u.r), level(texelFetch(mainV, c, 0).r));
+  return ivec2(
+    chromaPlane(u.r, mainLimited),
+    chromaPlane(texelFetch(mainV, c, 0).r, mainLimited));
 }
 
 // A sample of the chroma view's luma plane, -1 past it.
 int auxLuma(ivec2 at) {
-  return inside(auxY, at) ? level(texelFetch(auxY, at, 0).r) : -1;
+  return inside(auxY, at) ? lumaPlane(texelFetch(auxY, at, 0).r, auxLimited) : -1;
 }
 
 // A sample of the chroma view's U (0) or V (1) plane, -1 past it.
@@ -175,9 +202,9 @@ int auxChroma(int plane, ivec2 at) {
   }
   vec4 u = texelFetch(auxU, at, 0);
   if (auxNv12) {
-    return level(plane == 0 ? u.r : u.g);
+    return chromaPlane(plane == 0 ? u.r : u.g, auxLimited);
   }
-  return level(plane == 0 ? u.r : texelFetch(auxV, at, 0).r);
+  return chromaPlane(plane == 0 ? u.r : texelFetch(auxV, at, 0).r, auxLimited);
 }
 
 // The sample the chroma view carries at a place that is not an even row's even
@@ -239,7 +266,7 @@ void main() {
     return;
   }
   ivec2 at = ivec2(gl_FragCoord.xy);
-  int y = level(texelFetch(mainY, at, 0).r);
+  int y = lumaPlane(texelFetch(mainY, at, 0).r, mainLimited);
   ivec2 uv = mode == 1 ? combined(at) : averaged(at);
   int u = uv.x - 128;
   int v = uv.y - 128;
@@ -342,6 +369,7 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
   const uploadPlanes = (
     first: number,
     nv12: boolean,
+    limited: boolean,
     layout: PlaneLayout[],
     rects: Rect[],
   ) => {
@@ -369,6 +397,14 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     gl.uniform1i(uniform(first === 0 ? "mainNv12" : "auxNv12"), nv12 ? 1 : 0);
+    // The range is the view's latest, held for the samples kept from earlier
+    // pictures too: a decoder labels its whole stream one way, and a Mac's change
+    // from its hardware decoder to software changes NV12 for I420, which starts
+    // the planes again (`viewInto`).
+    gl.uniform1i(
+      uniform(first === 0 ? "mainLimited" : "auxLimited"),
+      limited ? 1 : 0,
+    );
   };
 
   // A view's planes allocated, `w` by `h`, in its textures from `first`.
@@ -449,6 +485,7 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
   const viewInto = (
     view: AvcView,
     nv12: boolean,
+    limited: boolean,
     layout: PlaneLayout[],
     w: number,
     h: number,
@@ -461,7 +498,13 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
       layouts[index] = format;
     }
     const rects = clipped(view.rects, w, h);
-    uploadPlanes(first, nv12, layout, view.chroma ? [[0, 0, w, h]] : rects);
+    uploadPlanes(
+      first,
+      nv12,
+      limited,
+      layout,
+      view.chroma ? [[0, 0, w, h]] : rects,
+    );
     drawInto(view.chroma ? COMBINED : ALONE, rects);
   };
 
@@ -488,7 +531,9 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
       if (placed.place(w, h, view.chroma)) {
         startPicture(w, h);
       }
-      viewInto(view, format === "NV12", layout, w, h);
+      // A decoder told the stream is full range may still give its samples at
+      // limited range: Chrome's on a Mac (rdpH264.ts).
+      viewInto(view, format === "NV12", limitedSamples(frame), layout, w, h);
       // WebGL reports a refused upload or draw as an error flag, not an
       // exception, and a texture it did not fill is black: so it is checked here.
       const error = gl.getError();

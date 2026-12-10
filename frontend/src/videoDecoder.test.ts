@@ -10,6 +10,7 @@
 // Run with `bun test src/videoDecoder.test.ts` from frontend/.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import { adoptDecoderRange } from "./rdpH264.ts";
 import {
   resetSoftwareDecodersForTests,
   type VideoDecoderLike,
@@ -337,7 +338,7 @@ test("a format that names another stream replaces the decoder", async () => {
   table.close();
 });
 
-test("a stream whose colour the gateway says is told it, and a picture labelled otherwise is put into it, in order", async () => {
+test("a stream whose colour the gateway says is told it, and a picture labelled otherwise is put into it at its own range, in order", async () => {
   const RDP: VideoColorSpaceInit = {
     primaries: "bt709",
     transfer: "iec61966-2-1",
@@ -345,6 +346,13 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     fullRange: true,
   };
   const BT601 = { ...RDP, matrix: "smpte170m" as const };
+  // Chrome's hardware decoder on a Mac: its samples converted to limited range.
+  const LIMITED = {
+    primaries: "bt709",
+    transfer: "bt709",
+    matrix: "bt709",
+    fullRange: false,
+  } as const;
   const made: { tag: number; colorSpace: VideoColorSpaceInit }[] = [];
   const before = (globalThis as { VideoFrame?: unknown }).VideoFrame;
   (globalThis as { VideoFrame?: unknown }).VideoFrame = class {
@@ -356,6 +364,8 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
       Object.assign(this, { tag: samples[0], close() {} });
     }
   };
+  // The page found its decoder converting to limited range (rdpH264.ts).
+  adoptDecoderRange(true);
   try {
     const table = createDesktopVideo(
       { onError: () => {}, onNeedsKeyframe: () => {} },
@@ -373,7 +383,7 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     for (const [tag, colorSpace] of [
       [0xa1, BT601],
       [0xa2, RDP],
-      [0xa3, BT601],
+      [0xa3, LIMITED],
     ] as const) {
       decoder.output({
         tag,
@@ -398,11 +408,12 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     );
     assert.deepEqual(made, [
       { tag: 0xa1, colorSpace: RDP },
-      { tag: 0xa3, colorSpace: RDP },
+      { tag: 0xa3, colorSpace: { ...RDP, fullRange: false } },
     ]);
     assert.deepEqual(closed, [0xa1, 0xa3], "each mislabelled one is let go");
     table.close();
   } finally {
+    adoptDecoderRange(false);
     (globalThis as { VideoFrame?: unknown }).VideoFrame = before;
   }
 });
