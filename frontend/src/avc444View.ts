@@ -152,21 +152,21 @@ int level(float value) {
 
 // A sample of span steps either side of zero back at the full range,
 // rounded half away from zero as the compositor's tables are.
-int widened(int sample, int zero, int full, float span) {
-  int d = sample - zero;
+int widened(int coded, int zero, int full, float span) {
+  int d = coded - zero;
   int scaled = int(floor(float(abs(d)) * 255.0 / span + 0.5));
   return clamp(full + (d < 0 ? -scaled : scaled), 0, 255);
 }
 
 // A sample of a luma plane, and of a chroma plane, from a view of that range.
 int lumaPlane(float value, bool limited) {
-  int sample = level(value);
-  return limited ? widened(sample, 16, 0, 219.0) : sample;
+  int coded = level(value);
+  return limited ? widened(coded, 16, 0, 219.0) : coded;
 }
 
 int chromaPlane(float value, bool limited) {
-  int sample = level(value);
-  return limited ? widened(sample, 128, 128, 224.0) : sample;
+  int coded = level(value);
+  return limited ? widened(coded, 128, 128, 224.0) : coded;
 }
 
 bool inside(highp sampler2D plane, ivec2 at) {
