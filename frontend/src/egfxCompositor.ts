@@ -46,6 +46,7 @@ import init, {
   WlshareTiles,
 } from "../wasm/egfx/pkg/zdesk_egfx.js";
 import type { PoolEvent, PoolSeat } from "./egfxPool.worker.ts";
+import { limitedSamples } from "./rdpH264.ts";
 
 /**
  * The most threads the tiles are decoded on. Past four the captured desktop this
@@ -594,8 +595,8 @@ export function loadEgfx(
                 layout.flatMap((plane) => [plane.offset, plane.stride]),
               ),
               // A decoder told the stream is full range may still give its
-              // samples at limited range, and say so: Chrome's on a Mac.
-              frame.colorSpace.fullRange === false,
+              // samples at limited range: Chrome's on a Mac (rdpH264.ts).
+              limitedSamples(frame),
             );
           },
           plan(commands: Uint8Array): RunPlan {

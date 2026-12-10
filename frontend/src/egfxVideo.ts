@@ -24,7 +24,8 @@
 // software decoder keeps a BT.601 label on the stream's own samples, and its
 // hardware decoder on a Mac converts the samples to limited range and labels them
 // so (measured on an M4, Chrome 159, 2026-12-10): their pictures are copied, and
-// a limited-range one's samples taken back to full range as they are.
+// a limited-range one's samples taken back to full range where the page found
+// its decoder converting them (`limitedSamples` in rdpH264.ts).
 //
 // **One picture for each unit, awaited.** The compositor composes a run's commands
 // in order and takes a unit's picture where its command is, so a unit is decoded

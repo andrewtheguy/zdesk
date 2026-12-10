@@ -362,8 +362,9 @@ impl Egfx {
     /// decoder's, and `layout` is where each of its planes starts in the room and
     /// the bytes between its rows: three pairs for a decoder that hands back Y, U
     /// and V apart (`I420`), two for one that interleaves the chroma (`NV12`).
-    /// `limited` says the decoder gave its samples at limited range, as its
-    /// picture's label says, and they are taken back to the stream's full range.
+    /// `limited` says the decoder gave its samples at limited range, as the page
+    /// found it doing (`limitedSamples` in rdpH264.ts), and they are taken back to
+    /// the stream's full range.
     #[expect(
         clippy::too_many_arguments,
         reason = "one wasm-bindgen call, its arguments numbers"

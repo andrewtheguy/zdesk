@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadEgfx } from "./egfxCompositor.ts";
+import { adoptDecoderRange } from "./rdpH264.ts";
 
 const module = readFileSync(
   new URL("../wasm/egfx/pkg/zdesk_egfx_bg.wasm", import.meta.url),
@@ -371,11 +372,21 @@ test("H.264 is found for the page to decode, and painted from the pictures it su
   assert.deepEqual(pixel(composed, 3, 3), [0, 0, 0, 0], "outside the mask");
 
   // A picture its decoder gave at limited range, and labelled so, as Chrome's
-  // does on a Mac: the same colour squeezed, painted as the full-range one was.
-  const limited = flatFrame([136, 95, 165], [], false);
-  await compositor.supply(first.number, first.unit.window, limited);
-  const recomposed = compositor.compose(frame);
-  assert.deepEqual(pixel(recomposed, 3, 1), [206, 127, 69, 0]);
+  // does on an M4 Mac: the same colour squeezed, painted as the full-range one
+  // was, where the page found its decoder converting (rdpH264.ts).
+  adoptDecoderRange(true);
+  try {
+    const limited = flatFrame([136, 95, 165], [], false);
+    await compositor.supply(first.number, first.unit.window, limited);
+    const recomposed = compositor.compose(frame);
+    assert.deepEqual(pixel(recomposed, 3, 1), [206, 127, 69, 0]);
+  } finally {
+    adoptDecoderRange(false);
+  }
+  // Where it was not, a limited-range label is over the stream's own samples.
+  const mislabelled = flatFrame([140, 90, 170], [], false);
+  await compositor.supply(first.number, first.unit.window, mislabelled);
+  assert.deepEqual(pixel(compositor.compose(frame), 3, 1), [206, 127, 69, 0]);
 
   // A unit with no picture supplied paints nothing, and a picture laid out in a
   // way the compositor does not read is refused.

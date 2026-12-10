@@ -38,6 +38,7 @@
 
 import { type PlainKey, t } from "./i18n/index.ts";
 import type { VideoStrip } from "./protocol.ts";
+import { limitedSamples } from "./rdpH264.ts";
 import {
   createSoftwareDecoder,
   type DecodedPicture,
@@ -83,9 +84,11 @@ function labelled(frame: VideoFrame, colour: VideoColorSpaceInit): boolean {
  * into a frame of their own, which states it, and `frame` closed. Chrome's
  * software decoder labels an RDP host's stream BT.601, though it was told
  * otherwise, and a picture drawn by that label is the wrong colours. Its hardware
- * decoder on a Mac (VideoToolbox) converts the samples to limited range and
- * labels them so, which is kept: a picture said to be at full range then shows
- * grey blacks and dim whites. A layout it cannot copy is left as labelled.
+ * decoder on a Mac labels the stream limited range, and may have converted the
+ * samples to it (`limitedSamples`), which is then kept: said to be at full range
+ * they show grey blacks and dim whites. Where it has not, the label is wrong, and
+ * the picture is said to be full range: drawn as limited it clips black and
+ * white. A layout it cannot copy is left as labelled.
  *
  * The samples go through `room`, which gives memory of the size asked for and
  * may give the same each time: a frame made of them copies them, and the copies
@@ -114,7 +117,7 @@ async function inColour(
       layout,
       colorSpace: {
         ...colour,
-        fullRange: frame.colorSpace.fullRange ?? colour.fullRange,
+        fullRange: limitedSamples(frame) ? false : colour.fullRange,
       },
     });
   } finally {

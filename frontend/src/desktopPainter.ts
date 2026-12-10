@@ -35,6 +35,7 @@ import { language } from "./i18n/index.ts";
 import { keepsEndedWorkers } from "./memoryBudget.ts";
 import type { MosaicView } from "./mosaic.ts";
 import { batchFrameSequence } from "./protocol.ts";
+import { convertsToLimited } from "./rdpH264.ts";
 import { runnableDecoders } from "./softwareSupport.ts";
 import type { VideoFormat } from "./videoDecoder.ts";
 
@@ -230,6 +231,7 @@ export function desktopPainterFor(
         runs: runnableDecoders(),
         nativeHevc: decodesAppleMedia(),
       },
+      convertsToLimited: convertsToLimited(),
       language: language(),
     },
     [offscreen, offscreenGraphics],

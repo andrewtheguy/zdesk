@@ -40,6 +40,7 @@ import { type Language, setLanguage } from "./i18n/index.ts";
 import type { MosaicView } from "./mosaic.ts";
 import { createPlanesPicture } from "./planesPicture.ts";
 import { batchFrameContinued, binaryFrameKind } from "./protocol.ts";
+import { adoptDecoderRange } from "./rdpH264.ts";
 import { endDecodeWorker } from "./softwareDecoder.ts";
 import type { PageDecoding } from "./softwareSupport.ts";
 import type { VideoFormat } from "./videoDecoder.ts";
@@ -64,6 +65,12 @@ export type PainterCommand =
       graphics: OffscreenCanvas;
       /** How this page decodes the streams it is sent (softwareSupport.ts). */
       decoding: PageDecoding;
+      /**
+       * Whether the page's H.264 decoder converts an RDP host's samples to
+       * limited range under a label that says so (`convertsToLimited` in
+       * rdpH264.ts), which a worker does not share.
+       */
+      convertsToLimited: boolean;
       /**
        * The page's language, which a worker does not share: what goes wrong with
        * the picture is said from here, in it (framePainter.ts).
@@ -318,6 +325,7 @@ export function createPainterWorker(
       switch (command.type) {
         case "init":
           setLanguage(command.language);
+          adoptDecoderRange(command.convertsToLimited);
           canvas = command.canvas;
           // `alpha: false` for the same reason the element's context asked for
           // it: the framebuffer is opaque. `desynchronized` does not come

@@ -27,6 +27,7 @@
 // canvas over the desktop's (glPicture.ts) shows that picture.
 import { openPictureCanvas } from "./glPicture.ts";
 import type { AvcView } from "./protocol.ts";
+import { limitedSamples } from "./rdpH264.ts";
 
 export interface Avc444View {
   /**
@@ -151,22 +152,22 @@ int level(float value) {
 }
 
 // A sample of span steps either side of zero back at the full range,
-// rounded half away from zero as the compositor's tables are.
-int widened(int coded, int zero, int full, float span) {
+// rounded half away from zero in whole numbers, as the compositor's tables are.
+int widened(int coded, int zero, int full, int span) {
   int d = coded - zero;
-  int scaled = int(floor(float(abs(d)) * 255.0 / span + 0.5));
+  int scaled = (abs(d) * 510 + span) / (span * 2);
   return clamp(full + (d < 0 ? -scaled : scaled), 0, 255);
 }
 
 // A sample of a luma plane, and of a chroma plane, from a view of that range.
 int lumaPlane(float value, bool limited) {
   int coded = level(value);
-  return limited ? widened(coded, 16, 0, 219.0) : coded;
+  return limited ? widened(coded, 16, 0, 219) : coded;
 }
 
 int chromaPlane(float value, bool limited) {
   int coded = level(value);
-  return limited ? widened(coded, 128, 128, 224.0) : coded;
+  return limited ? widened(coded, 128, 128, 224) : coded;
 }
 
 bool inside(highp sampler2D plane, ivec2 at) {
@@ -527,15 +528,8 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
         startPicture(w, h);
       }
       // A decoder told the stream is full range may still give its samples at
-      // limited range, and say so: Chrome's on a Mac.
-      viewInto(
-        view,
-        format === "NV12",
-        frame.colorSpace.fullRange === false,
-        layout,
-        w,
-        h,
-      );
+      // limited range: Chrome's on a Mac (rdpH264.ts).
+      viewInto(view, format === "NV12", limitedSamples(frame), layout, w, h);
       // WebGL reports a refused upload or draw as an error flag, not an
       // exception, and a texture it did not fill is black: so it is checked here.
       const error = gl.getError();

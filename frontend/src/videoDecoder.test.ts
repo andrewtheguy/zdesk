@@ -10,6 +10,7 @@
 // Run with `bun test src/videoDecoder.test.ts` from frontend/.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import { adoptDecoderRange } from "./rdpH264.ts";
 import {
   resetSoftwareDecodersForTests,
   type VideoDecoderLike,
@@ -363,6 +364,8 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
       Object.assign(this, { tag: samples[0], close() {} });
     }
   };
+  // The page found its decoder converting to limited range (rdpH264.ts).
+  adoptDecoderRange(true);
   try {
     const table = createDesktopVideo(
       { onError: () => {}, onNeedsKeyframe: () => {} },
@@ -410,6 +413,7 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     assert.deepEqual(closed, [0xa1, 0xa3], "each mislabelled one is let go");
     table.close();
   } finally {
+    adoptDecoderRange(false);
     (globalThis as { VideoFrame?: unknown }).VideoFrame = before;
   }
 });
