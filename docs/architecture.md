@@ -1951,11 +1951,14 @@ the pipeline.
 
   Its colour is said with it. The host's stream says it is full range and names
   no colour space, which MS-RDPEGFX makes full-range BT.709, and browsers read
-  it variously: Chrome's software decoder as BT.601, its hardware decoder as
-  limited range. So the `videoFormat` names the colour (`VideoColour::RDP`), the
-  page configures its decoder with it, and a picture the decoder still labels
-  otherwise is copied into a frame that states it before it is drawn, as the
-  compositor's copy converts it.
+  it variously: Chrome's software decoder as BT.601, and its hardware decoder on
+  a Mac converts the samples to limited range and labels them so. So the
+  `videoFormat` names the colour (`VideoColour::RDP`), the page configures its
+  decoder with it, and a picture the decoder still labels otherwise is copied
+  into a frame that states it before it is drawn, at the range the label says
+  its samples are. Every copy the page converts itself, the compositor's and the
+  AVC444 views', takes a limited-range picture's samples back to full range
+  first.
 
   The whole picture is what the masks show. A unit's metablock names the
   rectangles of its picture to show, and the page paints the whole picture: over

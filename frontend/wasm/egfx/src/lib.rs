@@ -362,6 +362,12 @@ impl Egfx {
     /// decoder's, and `layout` is where each of its planes starts in the room and
     /// the bytes between its rows: three pairs for a decoder that hands back Y, U
     /// and V apart (`I420`), two for one that interleaves the chroma (`NV12`).
+    /// `limited` says the decoder gave its samples at limited range, as its
+    /// picture's label says, and they are taken back to the stream's full range.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one wasm-bindgen call, its arguments numbers"
+    )]
     pub fn supply(
         &mut self,
         unit: u32,
@@ -370,6 +376,7 @@ impl Egfx {
         width: u32,
         height: u32,
         layout: &[u32],
+        limited: bool,
     ) -> Result<(), JsError> {
         let plane = |at: usize| Plane {
             offset: layout[at] as usize,
@@ -391,18 +398,18 @@ impl Egfx {
                 )));
             }
         };
-        let data = std::mem::take(&mut self.landing);
-        self.compositor.supply(
-            unit,
-            Picture {
-                data,
-                samples,
-                left,
-                top,
-                width,
-                height,
-            },
-        );
+        let mut picture = Picture {
+            data: std::mem::take(&mut self.landing),
+            samples,
+            left,
+            top,
+            width,
+            height,
+        };
+        if limited {
+            picture.expand_limited_range();
+        }
+        self.compositor.supply(unit, picture);
         Ok(())
     }
 

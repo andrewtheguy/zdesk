@@ -142,12 +142,12 @@ export type Scanned =
 
 /**
  * What `supply` needs of a decoded picture, which is a `VideoFrame`'s own: the
- * samples' layout, where the picture lies in what was coded, and a copy of a
- * part of it.
+ * samples' layout, their range, where the picture lies in what was coded, and a
+ * copy of a part of it.
  */
 export type DecodedFrame = Pick<
   VideoFrame,
-  "format" | "visibleRect" | "allocationSize" | "copyTo"
+  "format" | "colorSpace" | "visibleRect" | "allocationSize" | "copyTo"
 >;
 
 /** One of wlshare's lossless tiles, for `TilesDecoder.lossless`. */
@@ -593,6 +593,9 @@ export function loadEgfx(
               Uint32Array.from(
                 layout.flatMap((plane) => [plane.offset, plane.stride]),
               ),
+              // A decoder told the stream is full range may still give its
+              // samples at limited range, and say so: Chrome's on a Mac.
+              frame.colorSpace.fullRange === false,
             );
           },
           plan(commands: Uint8Array): RunPlan {

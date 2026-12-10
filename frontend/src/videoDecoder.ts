@@ -79,11 +79,13 @@ function labelled(frame: VideoFrame, colour: VideoColorSpaceInit): boolean {
 }
 
 /**
- * `frame` as a picture labelled `colour`: its samples copied into a frame of
- * their own, which states it, and `frame` closed. Chrome's software decoder
- * labels an RDP host's stream BT.601, and its hardware decoder on a Mac limited
- * range, telling either otherwise; a picture drawn by such a label is the wrong
- * colours, or clips its whites. A layout it cannot copy is left as labelled.
+ * `frame` as a picture labelled `colour`, at the range its samples are: copied
+ * into a frame of their own, which states it, and `frame` closed. Chrome's
+ * software decoder labels an RDP host's stream BT.601, though it was told
+ * otherwise, and a picture drawn by that label is the wrong colours. Its hardware
+ * decoder on a Mac (VideoToolbox) converts the samples to limited range and
+ * labels them so, which is kept: a picture said to be at full range then shows
+ * grey blacks and dim whites. A layout it cannot copy is left as labelled.
  *
  * The samples go through `room`, which gives memory of the size asked for and
  * may give the same each time: a frame made of them copies them, and the copies
@@ -110,7 +112,10 @@ async function inColour(
       displayHeight: frame.displayHeight,
       timestamp: frame.timestamp,
       layout,
-      colorSpace: colour,
+      colorSpace: {
+        ...colour,
+        fullRange: frame.colorSpace.fullRange ?? colour.fullRange,
+      },
     });
   } finally {
     frame.close();

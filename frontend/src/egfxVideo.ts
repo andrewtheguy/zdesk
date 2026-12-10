@@ -20,10 +20,11 @@
 // the compositor would, and can be drawn as the browser draws it, from the GPU a
 // hardware decoder made it on (`drawnAsCoded`). Measured (tmp/h264-gpu, 2026-10-20):
 // Chrome's hardware decoder on Windows takes the colour space and Safari's labels
-// the stream so untold, both drawing within a step of the compositor; Chrome's
-// hardware decoder on a Mac keeps its limited-range label, and its software
-// decoder a BT.601 matrix, and their pictures are copied and converted here as
-// before.
+// the stream so untold, both drawing within a step of the compositor. Chrome's
+// software decoder keeps a BT.601 label on the stream's own samples, and its
+// hardware decoder on a Mac converts the samples to limited range and labels them
+// so (measured on an M4, Chrome 159, 2026-12-10): their pictures are copied, and
+// a limited-range one's samples taken back to full range as they are.
 //
 // **One picture for each unit, awaited.** The compositor composes a run's commands
 // in order and takes a unit's picture where its command is, so a unit is decoded
