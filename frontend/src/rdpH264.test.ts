@@ -83,18 +83,18 @@ function browserWith(browser: Partial<Browser> = {}): void {
         destination: Uint8Array,
         options: { rect: { width: number; height: number } },
       ) {
-        assert.ok(destination.buffer instanceof SharedArrayBuffer);
         assert.deepEqual(
           [options.rect.width, options.rect.height, destination.length],
           [16, 16, 384],
         );
+        if (!copies && destination.buffer instanceof SharedArrayBuffer) {
+          return Promise.reject(new TypeError("not into shared memory"));
+        }
         destination.fill(black, 0, 256);
-        return copies
-          ? Promise.resolve([
-              { offset: 0, stride: 16 },
-              { offset: 256, stride: 16 },
-            ])
-          : Promise.reject(new TypeError("not into shared memory"));
+        return Promise.resolve([
+          { offset: 0, stride: 16 },
+          { offset: 256, stride: 16 },
+        ]);
       },
       close() {
         this.closed = true;
@@ -240,6 +240,12 @@ test("a decoder that converts the stream's black to limited range, and says so, 
   browserWith({ fullRange: true, black: 16 });
   assert.equal(await chooseRdpH264(), true);
   assert.equal(convertsToLimited(), false);
+
+  // A page that cannot share memory has no region, but full screen plays the
+  // stream as video there and needs the answer as much.
+  browserWith({ fullRange: false, black: 16, copies: false });
+  assert.equal(await chooseRdpH264(), false);
+  assert.equal(convertsToLimited(), true);
 });
 
 test("a browser with no decoder for the stream says no", async () => {

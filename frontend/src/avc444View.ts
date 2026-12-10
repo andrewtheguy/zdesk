@@ -397,6 +397,10 @@ export function createAvc444View(canvas: OffscreenCanvas): Avc444View {
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     gl.uniform1i(uniform(first === 0 ? "mainNv12" : "auxNv12"), nv12 ? 1 : 0);
+    // The range is the view's latest, held for the samples kept from earlier
+    // pictures too: a decoder labels its whole stream one way, and a Mac's change
+    // from its hardware decoder to software changes NV12 for I420, which starts
+    // the planes again (`viewInto`).
     gl.uniform1i(
       uniform(first === 0 ? "mainLimited" : "auxLimited"),
       limited ? 1 : 0,

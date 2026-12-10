@@ -84,41 +84,56 @@ let squeezes = false;
  */
 const BLACK_AS_CODED = 8;
 
-/**
- * A corner of a decoded picture copied into shared memory, as the compositor is
- * handed a unit's window (`supply` in egfxCompositor.ts), and whether its black
- * came back converted to limited range under a label that says so. Throws where it
- * cannot be copied, or where the picture is laid out in a way the compositor does
- * not read.
- */
-async function copyIntoSharedMemory(frame: VideoFrame): Promise<boolean> {
-  if (frame.format !== "I420" && frame.format !== "NV12") {
-    throw new Error(`its H.264 decoder's pictures are ${frame.format}`);
-  }
-  const rect = {
+/** The corner of a decoded picture that is copied. */
+function corner(frame: VideoFrame): DOMRectInit {
+  return {
     x: frame.visibleRect?.x ?? 0,
     y: frame.visibleRect?.y ?? 0,
     width: PROBE_COPY,
     height: PROBE_COPY,
   };
+}
+
+/**
+ * Whether a decoded picture's black came back converted to limited range under a
+ * label that says so. Copied into memory of the page's own, not shared: full
+ * screen plays the stream as video on a page that cannot share memory, and needs
+ * the answer as much.
+ */
+async function convertsBlack(frame: VideoFrame): Promise<boolean> {
+  if (frame.colorSpace.fullRange !== false) {
+    return false;
+  }
+  const rect = corner(frame);
+  const room = new Uint8Array(frame.allocationSize({ rect }));
+  const [luma] = await frame.copyTo(room, { rect });
+  return luma !== undefined && room[luma.offset] > BLACK_AS_CODED;
+}
+
+/**
+ * A corner of a decoded picture copied into shared memory, as the compositor is
+ * handed a unit's window (`supply` in egfxCompositor.ts). Throws where it cannot
+ * be copied, or where the picture is laid out in a way the compositor does not
+ * read.
+ */
+async function copyIntoSharedMemory(frame: VideoFrame): Promise<void> {
+  if (frame.format !== "I420" && frame.format !== "NV12") {
+    throw new Error(`its H.264 decoder's pictures are ${frame.format}`);
+  }
+  const rect = corner(frame);
   const room = new Uint8Array(
     new SharedArrayBuffer(frame.allocationSize({ rect })),
   );
-  const [luma] = await frame.copyTo(room, { rect });
-  return (
-    frame.colorSpace.fullRange === false &&
-    luma !== undefined &&
-    room[luma.offset] > BLACK_AS_CODED
-  );
+  await frame.copyTo(room, { rect });
 }
 
 /**
  * The stream through a session's decoders, each unit's picture awaited before the
- * next unit is handed over. Throws where the browser has no decoder for it, and
- * at the first unit that gives no picture in time.
+ * next unit is handed over, and whether a picture's black came back converted
+ * (`squeezes`), kept even where a later step throws. Throws where the browser has
+ * no decoder for it, and at the first unit that gives no picture in time.
  */
-async function decodeAUnitAtATime(): Promise<boolean> {
-  let converted = false;
+async function decodeAUnitAtATime(): Promise<void> {
   const video = createEgfxVideo(patienceMs);
   try {
     for (const [index, unit] of PROBE_UNITS.entries()) {
@@ -136,7 +151,8 @@ async function decodeAUnitAtATime(): Promise<boolean> {
         data,
       );
       try {
-        converted = (await copyIntoSharedMemory(frame)) || converted;
+        squeezes = (await convertsBlack(frame)) || squeezes;
+        await copyIntoSharedMemory(frame);
       } finally {
         frame.close();
       }
@@ -144,7 +160,6 @@ async function decodeAUnitAtATime(): Promise<boolean> {
   } finally {
     video.close();
   }
-  return converted;
 }
 
 /**
@@ -154,7 +169,7 @@ async function decodeAUnitAtATime(): Promise<boolean> {
 export async function chooseRdpH264(): Promise<boolean> {
   if (answer === null) {
     try {
-      squeezes = await decodeAUnitAtATime();
+      await decodeAUnitAtATime();
       answer = true;
     } catch {
       answer = false;
