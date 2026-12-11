@@ -726,47 +726,63 @@ the card drew there (the card is `tests/avc444/card.html`):
 | Chromium in WSL, software (2026-12-03) | 100% | clean |
 | Chrome 159 on a Mac (M4), software (`--disable-accelerated-video-decode`) | 97.8% or more | clean |
 | Chromium on Windows, Intel UHD Graphics 630 (`chrome://gpu`: video decode hardware accelerated) | 99.2% or more | clean |
-| Chrome 159 on a Mac (M4), VideoToolbox | 99% or more | dotted along its edges |
+| Chrome 159 on a Mac (M4), VideoToolbox, the stream as the host says it | 99% or more | dotted along its edges |
+| Chrome 159 on a Mac (M4), VideoToolbox, the stream handed over saying limited range | 98.2% or more | clean |
 | Safari 27.2 on a Mac and on iOS, VideoToolbox (2026-12-11, judged by eye) | | clean |
 
 None of the stripe pixels came back as the other colour of its pair, which a
 chroma view a pixel out of place would give. In Chrome on a Mac decoding in
-hardware the text is where it goes wrong: against the Mac's software picture,
-3,413 pixels of the text differ by more than 30 at the top-left of a 2x2 and
-1,804 on its odd row, the even columns, which take their chroma from the chroma
-view's U and V planes, against 2 on the odd columns, which take it from its luma
-plane. Windows' hardware picture differs from the Mac's software one by more
-than 30 at 863 pixels of the text, every one the top-left of a 2x2, the one
-place where the cutoff above can turn a small difference between decoders into
-a large one. Under VideoToolbox and in the 2026-12-03 software run alike, the
-card's moving box, once still, left dotted one-pixel lines of its colour where
-its edges had passed; not yet explained.
+hardware the text is where the stream as the host says it goes wrong: against
+the Mac's software picture, 3,413 pixels of the text differ by more than 30 at
+the top-left of a 2x2 and 1,804 on its odd row, the even columns, which take
+their chroma from the chroma view's U and V planes, against 2 on the odd
+columns, which take it from its luma plane. Windows' hardware picture differs
+from the Mac's software one by more than 30 at 863 pixels of the text, every one
+the top-left of a 2x2, the one place where the cutoff above can turn a small
+difference between decoders into a large one. Under VideoToolbox and in the
+2026-12-03 software run alike, the card's moving box, once still, left dotted
+one-pixel lines of its colour where its edges had passed; not yet explained.
 
-The fault is Chrome's, not VideoToolbox's. The decode check in `tests/avc444`
-decodes 64 units a host sent, luma and chroma views in order, with the browser's
-`VideoDecoder` under each `hardwareAcceleration` setting, and compares every
-sample with FFmpeg's decode of them. Chrome 159 on the M4 decoding in hardware
-gave NV12 converted to limited range. Allowing for that, its luma was right
-everywhere, within 1, in both views, but about 2% of its U and V samples were
-more than 2 off, by up to 35, in luma views and chroma views alike. Its first two
-pictures were right; the errors began with the third, and while the picture
-stood still the same samples stayed wrong, picture after picture, until the
-animation drew over them: they are carried from each picture to the next, as a
-decoder's are when it predicts from a reference it got wrong. Asked for
-`prefer-software`, it gave I420, every sample exact. Safari 27.2, on a Mac and on
-an iPhone, gave full-range NV12, every sample exact, whatever it was asked:
-WebKit decodes H.264 with VideoToolbox alone, on a Mac and on iOS, and reads
-`prefer-software` only for VP9 (WebKit main, 2026-12-11). A Chromium report of a
-remote desktop's H.264 decoded wrongly on Apple silicon in hardware, as stale
-blocks, and exactly in software, closed as infeasible with `prefer-software` as
-the advice, is [535696698](https://issues.chromium.org/issues/535696698). Where
-Chrome's hardware path goes wrong is not yet found.
+The Mac's decode is exact; what goes wrong is a conversion after it. The host's
+stream says it is full range, `video_full_range_flag` in its sequence parameter
+set. Chrome on a Mac asks VideoToolbox for video-range NV12 whatever the stream
+is, so VideoToolbox converts each picture it has decoded, and its conversion
+moves the chroma a quarter of a sample down as it squeezes the range: each U
+and V sample comes out as three quarters itself and a quarter the sample below
+it. A 4:4:4 picture is put back together sample by sample from both views' U
+and V planes, so the shift shows as dots along coloured text; a 4:2:0 picture
+only has its colour blurred a little downwards.
 
-So on a Mac, an iPhone or an iPad the page asks for a software decoder for full
-screen (`decodesInSoftware` in `frontend/src/videoDecoder.ts`). Chrome and Edge
-on a Mac then decode it in software, and show the text clean, as the M4 did
-with the hint alone; Safari and iOS, which have no software H.264 decoder, are
-not changed by it and do not need to be.
+The decode check in `tests/avc444` shows it. It decodes 64 units a host sent,
+luma and chroma views in order, with the browser's `VideoDecoder` under each
+`hardwareAcceleration` setting, and compares every sample with FFmpeg's decode
+of them. Chrome 159 on the M4 decoding in hardware gave NV12 converted to
+limited range. Allowing for that, its luma was right everywhere, within 1, in
+both views, but about 2% of its U and V samples were more than 2 off, by up to
+35, in luma views and chroma views alike, from the first picture with anything
+in it and for as long as a picture stood still. That filter over FFmpeg's
+samples accounts for every one of them, to within 1. A VideoToolbox session of
+our own on the same Mac (`tests/avc444/vtdec.m`) says whose conversion it is:
+asked for video-range NV12 it gives Chrome's samples, the same in every byte,
+and asked for full-range NV12, or for no format, it gives every sample exactly,
+which is what Safari 27.2 gets, on a Mac and on an iPhone, whatever setting it
+is asked for. Chrome's software decoder gives I420, every sample exact.
+
+A stream that says limited range leaves VideoToolbox nothing to convert. With
+that one flag cleared in each sequence parameter set, the check's last run,
+Chrome's hardware decoder on the M4 gave NV12 labelled limited range with every
+sample of the 64 pictures exact. The colour space a decoder is configured with
+changes none of this, either way.
+
+So where the page finds its decoder converting, by the black of a stream it
+decodes when it loads (`frontend/src/rdpH264.ts`), it hands the decoder every
+unit of a host's H.264 with the flag cleared in its parameter sets
+(`frontend/src/h264Range.ts`), in full screen and in the composed pipeline
+alike, and reads the pictures as the full-range samples they are. Through a
+session on 2026-12-10, the M4's Chrome decoding in hardware then showed the
+card's text clean: 1,196 of its pixels more than 30 off the Mac's software
+picture, all but 3 the top-left of a 2x2, as Windows' hardware picture is.
+Other decoders are handed the stream as it came.
 
 #### Setting a host up for 4:4:4
 

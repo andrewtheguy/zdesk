@@ -15,7 +15,8 @@ result as JSON on the page and posted back here, written under
 ``tmp/avc444/results/``. A last run decodes ``units-limited.bin`` in hardware:
 the same units with ``video_full_range_flag`` cleared in each sequence parameter
 set, made here, which is how the page hands the stream to a decoder that would
-otherwise convert its range (``frontend/src/h264Range.ts``).
+otherwise convert its range (``frontend/src/h264Range.ts``). ``vtdec.m`` decodes
+either file of units with VideoToolbox itself, apart from any browser.
 
 ``/card.html`` is the visual check, opened in a browser on the host, inside a
 session: one-pixel stripes of colour pairs of equal brightness, which 4:2:0

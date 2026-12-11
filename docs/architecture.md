@@ -1889,8 +1889,7 @@ the pipeline.
   decoder on Windows, told the colour, and Safari's on a Mac, untold, both draw
   within a step of the compositor; Chrome's hardware decoder on a Mac labels
   its pictures limited range, and its software decoder BT.601, and their
-  pictures are copied as before, a limited-range one's samples taken back to
-  full range where the decoder converted them. Chrome's conversion on
+  pictures are copied as before. Chrome's conversion on
   a Mac is to eight bits and clamped before anything sees it, so a float texture
   does not undo it. The browser fills in chroma between samples where the
   compositor repeats each, a difference only at a colour's edge, and at a mask
@@ -1953,18 +1952,26 @@ the pipeline.
   Its colour is said with it. The host's stream says it is full range and names
   no colour space, which MS-RDPEGFX makes full-range BT.709, and browsers read
   it variously: Chrome's software decoder as BT.601, and its hardware decoder on
-  a Mac converts the samples to limited range and labels them so. So the
-  `videoFormat` names the colour (`VideoColour::RDP`), the page configures its
-  decoder with it, and a picture the decoder still labels otherwise is copied
-  into a frame that states it before it is drawn. A limited-range label is
-  trusted only as far as the page has seen it: the stream the page decodes when
-  it loads (`frontend/src/rdpH264.ts`) is black, and a decoder that labels it
-  limited and gives black as 16 has converted it, as Chrome's on an M4 Mac does,
-  where one that gives 0 has only mislabelled it, as Chrome's on an M2 Max Mac
-  was measured drawing. Where it converted, the copy keeps the label, and every
-  copy the page converts itself, the compositor's and the AVC444 views', takes
-  the samples back to full range first; where it did not, the picture is said to
-  be full range.
+  a Mac as limited range. So the `videoFormat` names the colour
+  (`VideoColour::RDP`), the page configures its decoder with it, and a picture
+  the decoder still labels otherwise is copied into a frame that states it
+  before it is drawn.
+
+  A decoder that converts the stream is handed it saying limited range.
+  Chrome's hardware decoder on a Mac gives limited-range pictures whatever the
+  stream is, by having VideoToolbox convert each one it decoded, and that
+  conversion moves the chroma a quarter of a sample down as well, which an
+  AVC444 picture shows as dotted coloured text
+  ([4:4:4 and the host's policy](rdp-client.md#444-and-the-hosts-policy)). The
+  stream the page decodes when it loads (`frontend/src/rdpH264.ts`) is black and
+  says it is full range, as a host's does: a decoder that labels it limited and
+  gives black as 16 has converted it, as Chrome's on an M4 Mac does, where one
+  that gives 0 has only mislabelled it, as Chrome's on an M2 Max Mac was
+  measured drawing. Where it converted, every unit of a host's H.264 goes to the
+  decoder with `video_full_range_flag` cleared in its sequence parameter sets
+  (`frontend/src/h264Range.ts`), for full screen and for the composed pipeline
+  alike: the decoder then converts nothing, and its pictures hold the stream's
+  own samples, exactly. The gateway passes the stream as the host sent it.
 
   The whole picture is what the masks show. A unit's metablock names the
   rectangles of its picture to show, and the page paints the whole picture: over
