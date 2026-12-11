@@ -687,22 +687,65 @@ from the luma view's average of the four only where it differs from that
 average by the cutoff of 30 or more (MS-RDPEGFX 3.3.8.3.3), so a 2x2 across an
 edge between colours whose chroma differs by less keeps the average there: a
 tint on every other pixel along the edge, where it falls inside a 2x2. Red and
-blue pixels on grey are such an edge. The specification has it, so the compositor
-and the page show it alike.
+blue pixels on grey are such an edge. The specification gives the cutoff as a
+step a decoder should take and need not, against the artifacts of H.264's
+quantization ("an optional step and is not required in decoding"), and the
+compositor (`FILTER_CUTOFF` in `avc.rs`) and the page (`CUTOFF` in
+`frontend/src/avc444View.ts`) both take it, so they show it alike. What the
+picture is without it has not been measured.
 
-In H.264 full screen a 4:4:4 picture can also be shown at half chroma for a
-moment. The page shows the picture at the end of each batch it is sent, and the
-gateway ends a batch where a host's frame ends, but it also cuts one at 256 KiB
-(`MAX_BATCH_BYTES` in `src/wire.rs`), without marking it continued. The host
-sends a frame's luma and chroma views together: in 22 to 26 of the 115 to 219
-batches of each 1280×800 capture. The largest of those batches was 43 KB, but a
-3840×2400 keyframe runs to some 390 KB. So there a luma view can be shown alone,
-at half chroma, until the batch with its chroma view lands a few milliseconds
-later. A host does the same of its own accord when it sends the two views in
-frames of their own, so this is left as it is. Holding a cut batch for the rest
-of its frame would touch more than it is worth: the batching is shared with a
-Mac's units, which do not mark a frame's end the same way, and the page shows
-each batch it held as it draws it.
+A 4:4:4 session is at full chroma only where the desktop is still. A host
+encoding in hardware sends what moves in luma views alone, coarsely at first,
+and the chroma view for it once it stops. Measured on 2026-12-11 against a
+laptop encoding on its Intel GPU, H.264 full screen at 1280×800 at 1x in Chrome
+on a Mac, the Info card's row reading *H.264 at 4:4:4* throughout
+(`tmp/ghost-live`). A place counts as at half chroma from a luma view's
+rectangle over it until a chroma view's, which is how the page paints it:
+
+- **A video playing.** A 1080p video at 24 frames a second in Media Player,
+  maximised, over 17 s: 608 luma views, 36 a second, each over three quarters
+  of the picture on average, and 58 chroma views, 3.4 a second, half of them
+  over 6% of the picture or less and one over more than half. On average 91% of
+  the video's area was at half chroma. Of the luma views' coded macroblocks 40%
+  were at a quantizer of 38, 38% at 30 and 22% at 22; the chroma views' were
+  all at 22.
+- **The video paused.** Luma views went on for 0.3 s, most of their coded
+  macroblocks at 22, and then one chroma view named all of the 65% of the
+  picture still at half chroma, which left none of it so.
+- **An editor scrolled.** VS Code scrolled by the wheel for 4 s: 109 luma views
+  and 27 chroma views. The part that scrolled, a fifth to a quarter of the
+  picture, was at half chroma nearly throughout, its coded macroblocks at 38,
+  30 and 22 in 44%, 25% and 32% of them. The chroma view for it came 100 ms
+  after the scroll's last luma view, and in the page's picture it moved the
+  chroma of 38,804 pixels by more than 4 levels, 10,847 of them by more than
+  16, and the luma of 126.
+
+So coloured text is at half chroma, and coarser, for as long as it scrolls, and
+sharpens within a few tenths of a second of stopping; a video is at half chroma
+for as long as it plays. The row says what the host sends, not what each part
+of the picture is at.
+
+A host encoding in software does neither. `windows-ent-sandbox` in the same
+kind of session, the same day, coded the same video and an editor scrolled with
+every coded macroblock at 22, the finest of the three, which is what it does
+over a LAN once it is told the link
+([The connection sequence](#the-connection-sequence)), sent no chroma view, and
+sent its last unit 69 ms after the pause. The laptop, in the same kind of
+session over the same LAN, kept its three quantizers.
+
+A picture that is still can also be shown at half chroma for a moment, by the
+gateway's own doing. The page shows the picture at the end of each batch it is
+sent, and the gateway ends a batch where a host's frame ends, but it also cuts
+one at 256 KiB (`MAX_BATCH_BYTES` in `src/wire.rs`), without marking it
+continued. The host sends a frame's luma and chroma views together: in 22 to 26
+of the 115 to 219 batches of each 1280×800 capture. The largest of those
+batches was 43 KB, but a 3840×2400 keyframe runs to some 390 KB. So there a
+luma view can be shown alone, at half chroma, until the batch with its chroma
+view lands a few milliseconds later. A host does the same of its own accord
+when it sends the two views in frames of their own, so this is left as it is.
+Holding a cut batch for the rest of its frame would touch more than it is
+worth: the batching is shared with a Mac's units, which do not mark a frame's
+end the same way, and the page shows each batch it held as it draws it.
 
 The Info card's *Host's picture* row says whether a session's H.264 is at full
 chroma: *H.264 at 4:4:4* from the first chroma view on, and *H.264 at 4:2:0*
@@ -1052,7 +1095,11 @@ decoded with FFmpeg. So the caller shows each picture whole. That held of luma
 views alone, from a host encoding in software. Where chroma views come, the
 rectangles are what say where the picture is a luma view alone, at half chroma,
 and where it is put back together with a chroma view (MS-RDPEGFX 3.3.8.3.3),
-which is why they go on with each view.
+which is why they go on with each view. There the masks are needed: from a host
+encoding in hardware, over a code editor scrolled at 1280×800, the whole decoded
+picture of 273 of 280 luma views was not the picture painted through the masks,
+by up to 42 levels of luma, so the page paints such a host's views inside their
+rectangles only (`frontend/src/avc444View.ts`).
 
 A stream starts at an IDR picture, and the host sends one only where it creates
 a surface: none in 40 s of a desktop in use. Asking for one is
@@ -1072,6 +1119,98 @@ a surface: none in 40 s of a desktop in use. Asking for one is
 So `Input::keyframe` sends the layout the desktop has: the last one sent, or,
 where none has been, the monitors the host laid out at the scale the session
 opened at.
+
+### What a scroll leaves behind
+
+In H.264 full screen, text that has scrolled away can leave a faint trace of
+itself where the screen is now blank, and the trace stays until that part of
+the desktop is drawn again. High quality shows none. The traces are in the
+host's stream, and are not cleared, because the only thing that clears them is
+not cheap.
+
+Measured on 2026-12-11 in Chrome on a Mac, decoding in hardware, at 1280×800 at
+1x (`tmp/ghost-live`). Against `windows-ent-sandbox`, which encodes in software
+at 4:2:0: VS Code maximised in its dark theme, on a file of code with ten blank
+lines in every forty, scrolled by the wheel twenty notches down, up and down
+again, and the page's picture taken 0.5 s, 3.5 s and 8.5 s after the last
+notch.
+
+- **The picture a scroll ends on is the host's last word.** The three pictures
+  were the same: the host's last unit came as the scroll ended, and none
+  followed. Every unit, that one included, was coded at a quantizer of 22 in
+  every macroblock (FFmpeg's `-debug qp+mb_type`): told a LAN's link, the
+  software encoder takes none of the steps from 38 through 30 to 22
+  ([The connection sequence](#the-connection-sequence)). In the last unit
+  3,372 of the 4,000 macroblocks were skipped, 550 predicted from the picture
+  before and 78 coded on their own.
+- **What it leaves.** In the blank lines the luma was up to 12 levels off the
+  background's 18, in the shapes of the text that had been there. Counted over
+  the whole picture, in the 8×8 blocks that High quality's settled picture of
+  the same screen shows flat, 14,737 pixels in 840 blocks were more than 4
+  levels off their block's median. High quality's own count is 0.
+- **It is the stream.** FFmpeg's decode of the units the page was sent gave the
+  page's picture, and the picture painted through each unit's mask was the
+  whole decoded picture in all 130 units. So it is neither the browser's
+  decoder nor a rectangle the page should have left alone: the encoder predicts
+  each block from the picture before, and what is left of that picture after a
+  quantizer of 22 is small enough for it to send nothing more.
+
+A picture coded without the one before it is what clears them, and the host
+sends one only when asked in one of two ways:
+
+- **A keyframe** (`Input::keyframe`, the desktop's own layout sent again). The
+  host reset its graphics and sent the new surface's IDR, 3.4 KB of an empty
+  surface, and then the desktop in a P picture of 198 KB with 3,800 of its
+  4,000 macroblocks coded on their own. That left 833 pixels in 53 blocks. The
+  picture came 0.65 s after the page asked, and the page was black for 0.6 s of
+  it: the reset is said to the page as a resize, which clears its canvas, and
+  the IDR is the surface before anything is drawn on it.
+- **Suppress Output off and on** (`Input::refresh`). No reset: a P picture of
+  the whole surface, every macroblock coded on its own, black, 5.5 KB, and the
+  desktop 0.1 to 0.4 s later in one of 186 KB. That left 64 pixels in 4 blocks.
+  A rectangle smaller than the desktop in the PDU that allows updates again
+  brought the whole surface all the same. That PDU alone brought nothing, and
+  so did a Refresh Rect.
+
+Against a laptop encoding on its Intel GPU, at 4:4:4, over a Java file in
+VS Code scrolled fifteen notches each way: 5,999 pixels in 1,341 blocks after
+the scroll, and 2,950 in 593 after a keyframe, which is an IDR of 267 bytes,
+the luma view's picture 84 ms later in 140 KB and the chroma view's IDR 118 ms
+after that in 111 KB. What is left after it is around the text and at each
+2x2's top-left ([4:4:4 and the host's policy](#444-and-the-hosts-policy)), not
+where text had been. That host does step from 38 through 30 to 22 while the
+editor scrolls, and after the scroll every macroblock it coded was at 22, as
+the other host's are throughout: the traces are what 22 leaves on either.
+Suppress Output off and on is no use there: the host
+answered with five P pictures of the whole surface, 150 KB between them, and
+4,447 of 5,544 pixels were left.
+
+Each host answered a keyframe asked for every 5 s, ten times and eight, without
+ending the session.
+
+A video paused leaves no such trace. A 1080p video with subtitles, played for
+17 s in Media Player and paused, on both hosts: the paused picture differed
+from the picture a keyframe then brought by some 16 levels of luma at most, and
+a picture of the differences showed the paused frame's own shapes, not a
+frame's or a subtitle's from before it. On the host encoding in hardware the
+picture went on changing for 0.3 s after the pause, as its luma views reached
+22 and its chroma view came; on the other it was the same at 0.15 s, 3 s and 8
+s.
+
+So a client could clear the traces by asking for a keyframe once a desktop that
+moved has gone still, and zDesk does not. Each one resets the host's graphics
+and costs some 200 KB from a host encoding in software and 250 KB from one
+encoding in hardware at 1280×800, more at a larger size, after every scroll
+that pauses; a host made to reset too often ends the session
+(`KEYFRAME_UNANSWERED` in `src/rdp.rs`); and the page would first have to keep
+its picture up through the reset. What it would take, should it be built: the
+gateway counting the macroblocks each unit's rectangles cover since the last
+keyframe, and asking once they are many and no large unit has come for a
+second, no more often than every few seconds; a reset to the same size not
+said to the page as a resize; and the page decoding a keyframe of such a stream
+without showing it until the unit after it. Until then it is a
+[known issue](known-issues.md#traces-of-text-left-after-scrolling-in-h264-full-screen),
+and High quality is the picture without it.
 
 ### Bitmap updates
 

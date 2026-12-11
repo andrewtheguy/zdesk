@@ -40,7 +40,11 @@ A Windows host set up to encode its H.264 on its GPU
 *H.264 full screen* at full chroma: AVC444v2's two pictures, which the page puts
 back together with WebGL 2. The Info card's *Host's picture* row says which a
 session gets: *H.264 at 4:4:4* once the first chroma view has come, and *H.264 at
-4:2:0* before it and from a host that encodes in software.
+4:2:0* before it and from a host that encodes in software. Full chroma is for
+what is still: the host sends what moves at half chroma and coarser, a video
+for as long as it plays, and the rest of its chroma within a few tenths of a
+second of the picture stopping
+([4:4:4 and the host's policy](rdp-client.md#444-and-the-hosts-policy)).
 
 It is not the better picture of the two. From such a host, in Chrome on a Mac
 (2026-12-11), a code editor at 4:4:4 was softer than High quality's picture of
@@ -61,6 +65,14 @@ shows the text clean, handed the stream saying limited range: left to the
 stream's own word, VideoToolbox converts each picture for Chrome and moves its
 chroma, which dotted the text ([4:4:4 and the host's
 policy](rdp-client.md#444-and-the-hosts-policy)).
+
+Scrolling leaves traces of the text that was there, from either kind of host,
+until that part of the desktop is drawn again
+([What a scroll leaves behind](rdp-client.md#what-a-scroll-leaves-behind)). A
+keyframe asked of the host once the desktop goes still would clear them, at a
+reset of the host's graphics and the whole desktop sent again each time, and is
+not built: whether it is worth that is to be decided before full screen leaves
+beta.
 
 Full screen stays in beta while it is tested further. Out of beta it stays
 second in the picker, and High quality stays the choice for the picture, from a
