@@ -118,6 +118,16 @@
 //! ZDESK_UAT_TARGET=<rdp target> \
 //!   cargo run --example rdp_client_probe -- a_real_host_streams_the_whole_desktop_in_h264
 //! ```
+//!
+//! A Windows host codes a surface's picture uncropped, its height in whole
+//! macroblocks and its width in whole pairs of them, and [`fit_whole_desktop`]
+//! takes the desktop through sizes that are and are not, asserting the gateway
+//! would pass each picture as its surface's.
+//!
+//! ```sh
+//! ZDESK_UAT_TARGET=<rdp target> \
+//!   cargo run --example rdp_client_probe -- a_real_host_codes_each_size_as_a_picture_that_fits
+//! ```
 
 #[path = "../tests/common/mod.rs"]
 #[allow(dead_code)]
@@ -1616,6 +1626,110 @@ async fn a_real_host_streams_the_whole_desktop_in_h264() {
     stream_whole_desktop().await;
 }
 
+/// The sizes [`fit_whole_desktop`] takes the desktop through: sides that are
+/// whole macroblocks and sides that are not.
+const FITTED: &[(u32, u32)] = &[(1290, 800), (1304, 810), (1896, 902), (1920, 1080)];
+
+/// The whole desktop in H.264 at each size of [`FITTED`]: the picture the host
+/// codes each surface as is one the gateway passes as that surface's
+/// (`h264::Whole::macroblocks`).
+async fn fit_whole_desktop() {
+    common::init_logging();
+    let name = std::env::var(TARGET_ENV).unwrap_or_else(|_| {
+        panic!("set {TARGET_ENV} to the name of an rdp target in tmp/test_uat.toml")
+    });
+    let target = common::uat_target(&name);
+    println!(
+        "rdp_client_probe: {name} ({}:{}), the whole desktop in H.264 at each size",
+        target.host, target.port
+    );
+    let (session, mut events) = Session::start(Connect {
+        host: target.host.clone(),
+        port: target.port,
+        username: target.username.clone(),
+        password: target.password.as_str().to_owned(),
+        domain: target.domain.clone(),
+        width: OPENING.0,
+        height: OPENING.1,
+        scale_percent: 0,
+        monitors: 1,
+        placement: zdesk::config::Placement::Right,
+        resize: true,
+        egfx: true,
+        h264: H264::WholeDesktop,
+        cache: cache(),
+        autodetect: false,
+        multitransport: false,
+        paced: false,
+        audio: None,
+        camera: None,
+        microphone: None,
+    });
+    let input = session.input().clone();
+    let mut surfaces = std::collections::BTreeMap::new();
+    let mut ready = false;
+    let mut sizes = FITTED.iter().copied();
+    let mut wanted: Option<(u32, u32)> = None;
+    let mut refused = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        if ready && wanted.is_none() {
+            let Some(size) = sizes.next() else { break };
+            input.resize(&[size], &[100]);
+            wanted = Some(size);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        let event = tokio::time::timeout(left, events.recv())
+            .await
+            .unwrap_or_else(|_| panic!("no picture of {wanted:?} came"))
+            .expect("the event channel closed without an Ended");
+        match event {
+            Event::Surface { surface, rect } => match rect {
+                Some(rect) => {
+                    surfaces.insert(surface, (rect.width, rect.height));
+                }
+                None => {
+                    surfaces.remove(&surface);
+                }
+            },
+            Event::ResizeReady { .. } => ready = true,
+            Event::Video { units, frame } => {
+                for StreamedUnit { surface, unit, .. } in &units {
+                    let size = surfaces[surface];
+                    if Some(size) != wanted || !zdesk::h264::idr(unit) {
+                        continue;
+                    }
+                    let coded = zdesk::h264::nal_units(unit)
+                        .into_iter()
+                        .find(|nal| nal[0] & 0x1f == 7)
+                        .and_then(zdesk::vnc_apple_media::parse_h264_sps)
+                        .expect("a keyframe carries a sequence parameter set")
+                        .size;
+                    println!(
+                        "  a {}x{} surface is a {}x{} picture",
+                        size.0, size.1, coded.0, coded.1
+                    );
+                    let (w, h) = (size.0 as u16, size.1 as u16);
+                    if let Err(e) = zdesk::h264::Whole::macroblocks().pass(w, h, unit) {
+                        refused.push(format!("{e:#}"));
+                    }
+                    wanted = None;
+                }
+                input.frame_composed(frame);
+            }
+            Event::Ended(result) => panic!("the session ended: {result:?}"),
+            _ => {}
+        }
+    }
+    assert!(refused.is_empty(), "pictures refused: {refused:#?}");
+    drop(session);
+}
+
+/// A case: Drives a real RDP host named in tmp/test_uat.toml.
+async fn a_real_host_codes_each_size_as_a_picture_that_fits() {
+    fit_whole_desktop().await;
+}
+
 /// A case: Drives a real RDP host named in tmp/test_uat.toml.
 async fn a_real_host_paints_and_resizes() {
     case().await;
@@ -1640,6 +1754,7 @@ async fn a_real_host_records_the_microphone() {
 const CASES: &[&str] = &[
     "a_real_host_draws_video_with_h264",
     "a_real_host_streams_the_whole_desktop_in_h264",
+    "a_real_host_codes_each_size_as_a_picture_that_fits",
     "a_real_host_paints_and_resizes",
     "a_real_host_round_trips_the_clipboard",
     "a_real_host_streams_the_camera",
@@ -1662,6 +1777,9 @@ async fn main() {
             "a_real_host_draws_video_with_h264" => a_real_host_draws_video_with_h264().await,
             "a_real_host_streams_the_whole_desktop_in_h264" => {
                 a_real_host_streams_the_whole_desktop_in_h264().await
+            }
+            "a_real_host_codes_each_size_as_a_picture_that_fits" => {
+                a_real_host_codes_each_size_as_a_picture_that_fits().await
             }
             "a_real_host_paints_and_resizes" => a_real_host_paints_and_resizes().await,
             "a_real_host_round_trips_the_clipboard" => {
