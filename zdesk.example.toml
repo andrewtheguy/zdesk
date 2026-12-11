@@ -290,7 +290,7 @@ site_passwd_hash = ""
 #
 # Graphics is how an "rdp" host draws its pipeline, one of three. High quality,
 # the default, is the pipeline's codecs without H.264, for a LAN, where a slow
-# link gets fewer frames and none of them coarser. H.264 full screen has
+# link gets fewer frames and none of them coarser. H.264 full screen, BETA, has
 # the host draw the whole desktop in H.264 (AVC_THINCLIENT, MS-RDPEGFX 2.2.3.6),
 # which a Windows host answers in AVC444v2 and rate-controls all of: behind a
 # 1 Mbit/s page, 17.5 frames a second at 6.4 KB. The browser plays it with its
