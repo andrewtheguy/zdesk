@@ -55,13 +55,12 @@ stream's own word, VideoToolbox converts each picture for Chrome and moves its
 chroma, which dotted the text ([4:4:4 and the host's
 policy](rdp-client.md#444-and-the-hosts-policy)).
 
-Full screen stays in beta while it is tested further, and the dotted lines a
-moving box left behind want explaining first. Out of beta it stays second in the
-picker: encoding on the GPU is a host's own policy, not Windows' default, and
-nothing tells the gateway before connecting whether a host has it. Its note and
-the guide would then recommend it for a host set up that way, and say that a
-host encoding in software sends it at 4:2:0, where High quality stays the better
-choice. The choices offered and how one is picked stay as they are.
+Full screen stays in beta while it is tested further. Out of beta it stays
+second in the picker: encoding on the GPU is a host's own policy, not Windows'
+default, and nothing tells the gateway before connecting whether a host has it.
+Its note and the guide would then recommend it for a host set up that way, and
+say that a host encoding in software sends it at 4:2:0, where High quality stays
+the better choice. The choices offered and how one is picked stay as they are.
 
 ### A second display's tab that says when the session's page is gone
 

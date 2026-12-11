@@ -739,9 +739,19 @@ their chroma from the chroma view's U and V planes, against 2 on the odd
 columns, which take it from its luma plane. Windows' hardware picture differs
 from the Mac's software one by more than 30 at 863 pixels of the text, every one
 the top-left of a 2x2, the one place where the cutoff above can turn a small
-difference between decoders into a large one. Under VideoToolbox and in the
-2026-12-03 software run alike, the card's moving box, once still, left dotted
-one-pixel lines of its colour where its edges had passed; not yet explained.
+difference between decoders into a large one.
+
+The card's moving box, once still, showed two things in the grey around it.
+Where VideoToolbox converted the stream, dotted one-pixel lines of the box's
+colour lay where its edges had passed, some 300 pixels a shot. No other run has
+them, not the software ones, Windows' hardware one, nor the Mac's hardware one
+handed the stream saying limited range: they went with the conversion. And in
+every run alike a dotted line lies against the box's own edge wherever that edge
+falls inside a 2x2: every other pixel of the row or column beside it, each the
+top-left of its 2x2, close to (174, 110, 174) where the ground is (128, 128,
+128). That one is the cutoff above, and no decoder's fault. Across such a 2x2,
+two grey pixels, a red and a blue, the average is 24.6 from grey in U and 29.0
+in V, both under 30, so the top-left keeps the average, which is that colour.
 
 The Mac's decode is exact; what goes wrong is a conversion after it. The host's
 stream says it is full range, `video_full_range_flag` in its sequence parameter
