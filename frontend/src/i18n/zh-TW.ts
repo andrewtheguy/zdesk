@@ -43,6 +43,7 @@ export const zhTW: Messages = {
   "info.waitingForTarget": "正在等待目標",
   "info.hostPicture.nothing": "尚未繪製任何內容",
   "info.hostPicture.lossless": "無損（{codecs}）",
+  "info.hostPicture.h264Chroma": "H.264 為 {chroma}",
   "info.hostPicture.lossy": "有損（{codecs}）：主機的影像品質原則不是 Lossless",
   "info.video.standard": "未使用：Mac 的 Adaptive 畫面由這個頁面解碼",
   "info.video.oversize": "未使用：桌面超出其視訊串流能承載的大小",

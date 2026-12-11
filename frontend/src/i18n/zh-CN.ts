@@ -42,6 +42,7 @@ export const zhCN: Messages = {
   "info.waitingForTarget": "正在等待目标",
   "info.hostPicture.nothing": "尚未绘制任何内容",
   "info.hostPicture.lossless": "无损（{codecs}）",
+  "info.hostPicture.h264Chroma": "H.264 为 {chroma}",
   "info.hostPicture.lossy": "有损（{codecs}）：主机的图像质量策略不是 Lossless",
   "info.video.standard": "未使用：Mac 的 Adaptive 画面由此页面解码",
   "info.video.oversize": "未使用：桌面超出了其视频流能承载的尺寸",

@@ -395,7 +395,12 @@ export type ControlMsg =
   // only when its image quality policy is set to Lossless, and nothing
   // else in the protocol says so. Sent whenever the host draws with something it
   // had not, and again on a repaint; a pipeline's `graphicsStart` starts it over.
-  | { type: "hostPicture"; lossless: boolean; codecs: string[] }
+  | {
+      type: "hostPicture";
+      lossless: boolean;
+      codecs: string[];
+      h264Chroma: "4:4:4" | "4:2:0" | null;
+    }
   // A High Performance Mac is being resized and the picture is not the
   // window's yet: true from the window's new size until the Mac's answering
   // layout has held still. The page covers the desktop meanwhile, as Apple's

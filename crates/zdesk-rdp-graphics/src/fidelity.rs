@@ -18,6 +18,12 @@
 //!
 //! A codec this list does not name is counted as not lossless: "lossless" is said only of
 //! what is known to be.
+//!
+//! H.264 is 4:2:0 on its own. AVC444 and AVC444v2 make it 4:4:4 only with their
+//! chroma views, and a Windows host sends those only when it encodes on its GPU: one
+//! encoding in software sends AVC444v2's luma views alone, which are 4:2:0. So
+//! which of the two a session's H.264 is is told by whether a chroma view has come
+//! ([`Fidelity::h264_chroma`]), not by the codec's name.
 
 use std::collections::BTreeSet;
 
@@ -120,16 +126,52 @@ fn carries_nsc(data: &[u8]) -> bool {
     read().unwrap_or(false)
 }
 
+/// The chroma of the H.264 a pipeline has drawn with ([`Fidelity::h264_chroma`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum H264Chroma {
+    /// Full chroma: an AVC444 or AVC444v2 chroma view has come.
+    Full,
+    /// Half: H.264 with no chroma view yet, AVC420 or AVC444's luma views alone.
+    Half,
+}
+
+impl H264Chroma {
+    /// As the gateway's log and the browser's `hostPicture` name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Full => "4:4:4",
+            Self::Half => "4:2:0",
+        }
+    }
+}
+
+/// Whether an AVC444 or AVC444v2 payload carries a chroma view: its `LC` field, the
+/// top two bits of its first word, is 0 (both views) or 2 (the chroma view alone),
+/// not 1 (the luma view alone) ([MS-RDPEGFX] 2.2.4.5 and 2.2.4.6). A payload too
+/// short to say is taken not to.
+fn carries_chroma_view(data: &[u8]) -> bool {
+    data.first_chunk::<4>()
+        .is_some_and(|info| matches!(u32::from_le_bytes(*info) >> 30, 0 | 2))
+}
+
 /// What a pipeline has drawn with so far.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fidelity {
     seen: BTreeSet<Drawn>,
+    /// Whether an AVC444 or AVC444v2 chroma view has come.
+    chroma_view: bool,
 }
 
 impl Fidelity {
-    /// Count one draw, and say whether it was made with something not seen before.
+    /// Count one draw, and say whether it was made with something not seen before:
+    /// a codec, or the first chroma view.
     pub fn saw(&mut self, codec: u16, data: &[u8]) -> bool {
-        self.seen.insert(Drawn::of(codec, data))
+        let drawn = Drawn::of(codec, data);
+        let chroma_view = !self.chroma_view
+            && matches!(drawn, Drawn::Avc444 | Drawn::Avc444v2)
+            && carries_chroma_view(data);
+        self.chroma_view |= chroma_view;
+        self.seen.insert(drawn) || chroma_view
     }
 
     /// Whether everything drawn so far is lossless. True of a pipeline that has
@@ -147,6 +189,15 @@ impl Fidelity {
         self.seen
             .iter()
             .any(|drawn| matches!(drawn, Drawn::Avc420 | Drawn::Avc444 | Drawn::Avc444v2))
+    }
+
+    /// The chroma of the H.264 drawn so far, none where there was no H.264.
+    pub fn h264_chroma(&self) -> Option<H264Chroma> {
+        match (self.h264(), self.chroma_view) {
+            (false, _) => None,
+            (true, true) => Some(H264Chroma::Full),
+            (true, false) => Some(H264Chroma::Half),
+        }
     }
 
     /// Whether what was drawn is what a host set to Lossless draws with: something,
@@ -219,6 +270,38 @@ mod tests {
             fidelity.names(),
             ["ClearCodec with NSCodec", "RemoteFX Progressive"]
         );
+    }
+
+    /// An AVC444v2 payload's first word, `LC` over an empty first stream.
+    fn avc444(lc: u32) -> [u8; 4] {
+        (lc << 30).to_le_bytes()
+    }
+
+    #[test]
+    fn avc444v2_is_full_chroma_only_once_a_chroma_view_comes() {
+        let mut fidelity = Fidelity::default();
+        assert_eq!(fidelity.h264_chroma(), None);
+        assert!(fidelity.saw(gfx::CODEC_AVC444_V2, &avc444(1)));
+        assert!(!fidelity.saw(gfx::CODEC_AVC444_V2, &avc444(1)));
+        assert_eq!(fidelity.h264_chroma(), Some(H264Chroma::Half));
+        // The first chroma view is news; the next, alone or beside a luma view, is not.
+        assert!(fidelity.saw(gfx::CODEC_AVC444_V2, &avc444(2)));
+        assert!(!fidelity.saw(gfx::CODEC_AVC444_V2, &avc444(0)));
+        assert_eq!(fidelity.h264_chroma(), Some(H264Chroma::Full));
+        assert_eq!(fidelity.names(), ["AVC444v2"]);
+    }
+
+    #[test]
+    fn both_views_at_once_are_full_chroma_and_avc420_is_half() {
+        let mut both = Fidelity::default();
+        both.saw(gfx::CODEC_AVC444, &avc444(0));
+        assert_eq!(both.h264_chroma(), Some(H264Chroma::Full));
+        let mut avc420 = Fidelity::default();
+        avc420.saw(gfx::CODEC_AVC420, &avc444(0));
+        assert_eq!(avc420.h264_chroma(), Some(H264Chroma::Half));
+        let mut short = Fidelity::default();
+        short.saw(gfx::CODEC_AVC444_V2, &[0]);
+        assert_eq!(short.h264_chroma(), Some(H264Chroma::Half));
     }
 
     #[test]

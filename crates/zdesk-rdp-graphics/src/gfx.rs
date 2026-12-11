@@ -1197,12 +1197,16 @@ impl Graphics {
         if self.fidelity.saw(codec, data) {
             let names = self.fidelity.names();
             info!(
-                "rdp: the host has drawn with {} so far, {}",
+                "rdp: the host has drawn with {} so far, {}{}",
                 names.join(", "),
                 if self.fidelity.lossless() {
                     "lossless"
                 } else {
                     "not lossless"
+                },
+                match self.fidelity.h264_chroma() {
+                    Some(chroma) => format!(", its H.264 at {}", chroma.name()),
+                    None => String::new(),
                 }
             );
             updates.push(Update::Drawn(self.fidelity.clone()));
