@@ -19,7 +19,9 @@
 chroma views, in order) with this browser's <code>VideoDecoder</code>, once for
 each <code>hardwareAcceleration</code> setting, and compares every sample with
 FFmpeg's decode. A decoder that converts to limited range is compared with
-FFmpeg's samples converted the same way.</p>
+FFmpeg's samples converted the same way. The last run hands a hardware decoder
+the same units saying limited range, as the page does where a decoder converts
+(<code>frontend/src/h264Range.ts</code>).</p>
 <div id="verdict" class="verdict">Running…</div>
 <div id="out"></div>
 <pre id="log"></pre>
@@ -38,9 +40,8 @@ function codecOf(unit) {
   throw new Error("no sequence parameter set in the first unit");
 }
 
-async function load() {
-  const meta = await (await fetch("units.json")).json();
-  const raw = new Uint8Array(await (await fetch("units.bin")).arrayBuffer());
+async function unitsOf(file, meta) {
+  const raw = new Uint8Array(await (await fetch(file)).arrayBuffer());
   const units = [];
   let at = 0;
   for (const m of meta) {
@@ -48,10 +49,17 @@ async function load() {
     units.push({ ...m, data: raw.slice(at + 5, at + 5 + n) });
     at += 5 + n;
   }
+  return units;
+}
+
+async function load() {
+  const meta = await (await fetch("units.json")).json();
+  const units = await unitsOf("units.bin", meta);
+  const limited = await unitsOf("units-limited.bin", meta);
   const gz = (await fetch("ref.yuv.gz")).body.pipeThrough(new DecompressionStream("gzip"));
   const ref = new Uint8Array(await new Response(gz).arrayBuffer());
   if (ref.length !== FS * units.length) throw new Error(`reference is ${ref.length} bytes`);
-  return { units, ref };
+  return { units, limited, ref };
 }
 
 // The picture's Y, U and V planes, whatever layout copyTo gives.
@@ -98,9 +106,11 @@ function off(got, ref, to) {
   return { off: n, max, of: got.length };
 }
 
-async function run(mode, units, ref) {
+// `name` is the run's, where it is not the setting's own.
+async function run(setting, units, ref, name = setting) {
+  const mode = name;
   const config = { codec: codecOf(units[0].data), optimizeForLatency: true };
-  if (mode !== "default") config.hardwareAcceleration = mode;
+  if (setting !== "default") config.hardwareAcceleration = setting;
   let supported;
   try { supported = (await VideoDecoder.isConfigSupported(config)).supported; } catch (e) { supported = `threw ${e.name}`; }
   if (supported !== true) return { mode, supported };
@@ -168,11 +178,17 @@ function summary(r) {
 }
 
 try {
-  const { units, ref } = await load();
+  const { units, limited, ref } = await load();
   log(`${units.length} units, views ${units.map((u) => u.view).join("")}`);
   const results = [];
-  for (const mode of ["default", "prefer-hardware", "prefer-software"]) {
-    const r = await run(mode, units, ref);
+  const runs = [
+    ["default", units],
+    ["prefer-hardware", units],
+    ["prefer-software", units],
+    ["prefer-hardware", limited, "prefer-hardware, said limited"],
+  ];
+  for (const [setting, stream, name] of runs) {
+    const r = await run(setting, stream, ref, name);
     results.push(r);
     log(`${summary(r)}  [${r.frames ?? 0} frames, ${r.fmt ?? "-"}, ${r.ms ?? "-"} ms]`);
   }

@@ -67,10 +67,11 @@ export type PainterCommand =
       decoding: PageDecoding;
       /**
        * Whether the page's H.264 decoder converts an RDP host's samples to
-       * limited range under a label that says so (`convertsToLimited` in
-       * rdpH264.ts), which a worker does not share.
+       * limited range (`convertsToLimited` in rdpH264.ts), which a worker does
+       * not share: unless it was found not to, the host's stream is handed to
+       * it saying limited range.
        */
-      convertsToLimited: boolean;
+      convertsToLimited: boolean | null;
       /**
        * The page's language, which a worker does not share: what goes wrong with
        * the picture is said from here, in it (framePainter.ts).

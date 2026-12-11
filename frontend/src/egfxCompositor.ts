@@ -46,7 +46,6 @@ import init, {
   WlshareTiles,
 } from "../wasm/egfx/pkg/zdesk_egfx.js";
 import type { PoolEvent, PoolSeat } from "./egfxPool.worker.ts";
-import { limitedSamples } from "./rdpH264.ts";
 
 /**
  * The most threads the tiles are decoded on. Past four the captured desktop this
@@ -143,12 +142,12 @@ export type Scanned =
 
 /**
  * What `supply` needs of a decoded picture, which is a `VideoFrame`'s own: the
- * samples' layout, their range, where the picture lies in what was coded, and a
- * copy of a part of it.
+ * samples' layout, where the picture lies in what was coded, and a copy of a
+ * part of it.
  */
 export type DecodedFrame = Pick<
   VideoFrame,
-  "format" | "colorSpace" | "visibleRect" | "allocationSize" | "copyTo"
+  "format" | "visibleRect" | "allocationSize" | "copyTo"
 >;
 
 /** One of wlshare's lossless tiles, for `TilesDecoder.lossless`. */
@@ -594,9 +593,6 @@ export function loadEgfx(
               Uint32Array.from(
                 layout.flatMap((plane) => [plane.offset, plane.stride]),
               ),
-              // A decoder told the stream is full range may still give its
-              // samples at limited range: Chrome's on a Mac (rdpH264.ts).
-              limitedSamples(frame),
             );
           },
           plan(commands: Uint8Array): RunPlan {

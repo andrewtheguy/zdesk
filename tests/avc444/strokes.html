@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chroma stroke test</title>
+<style>
+/* VOICE: a bench instrument, one reading: is colour as sharp as black and white.
+   IDEA: the patterns of the chroma subsampling test at burnintest.org, pixel for
+   pixel, drawn here so the check needs no outside page.
+   PICTURE: mid grey, tiled edge to edge with lettering of square pixels and a
+   checker, each beside its black-and-white reference; a thin bar of controls above.
+   COLOUR and TYPE: only the patterns carry colour; the bar is small grey system sans.
+   LAYOUT: the bar, then the patterns over all the rest; full screen shows them alone. */
+html,body{margin:0;height:100%;overflow:hidden;background:#808080;color:#c8c8c8;
+  font:13px/1.3 system-ui,"Segoe UI",sans-serif}
+header{position:fixed;inset:0 0 auto 0;height:40px;box-sizing:border-box;display:flex;
+  align-items:center;gap:12px;padding:0 12px;background:#1c1c1c;border-bottom:1px solid #333;
+  white-space:nowrap;overflow:hidden}
+h1{font-size:14px;margin:0;color:#fff}
+fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:4px}
+legend{float:left;padding:0;margin-right:6px}
+button{font:inherit;color:#e6e6e6;background:#2c2c2c;border:1px solid #555;border-radius:4px;
+  padding:3px 10px;cursor:pointer}
+button[aria-pressed="true"]{background:#e6e6e6;color:#000;border-color:#e6e6e6}
+button:focus-visible{outline:2px solid #6cf;outline-offset:1px}
+#reading{color:#9a9a9a;overflow:hidden;text-overflow:ellipsis}
+#stage{position:fixed;inset:40px 0 0 0;background:#808080;cursor:zoom-in}
+#stage:fullscreen{inset:0;cursor:zoom-out}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<header>
+  <h1>Chroma stroke test</h1>
+  <fieldset>
+    <legend>Pattern</legend>
+    <button type="button" data-mode="mixed" aria-pressed="true">Text and fine lines</button>
+    <button type="button" data-mode="text" aria-pressed="false">Pixel text</button>
+    <button type="button" data-mode="lines" aria-pressed="false">Fine detail</button>
+  </fieldset>
+  <fieldset>
+    <legend>Stroke</legend>
+    <button type="button" data-stroke="1" aria-pressed="true">1 px</button>
+    <button type="button" data-stroke="2" aria-pressed="false">2 px</button>
+    <button type="button" data-stroke="3" aria-pressed="false">3 px</button>
+  </fieldset>
+  <button type="button" id="full">Full screen</button>
+  <span id="reading" role="status"></span>
+</header>
+<div id="stage">
+  <canvas id="test" aria-label="Red, blue and magenta pixel lettering over a black row of the same lettering, and a red and blue checker beside a white and black one, on mid grey, at strokes of one, two or three device pixels"></canvas>
+</div>
+<script>
+{
+  // The patterns are those of https://burnintest.org/tools/chroma-subsampling-test/
+  // (read 2026-12-10), so that what was judged there can be judged here: the same
+  // tiles in the same places, from the canvas's top-left corner, in device pixels.
+  //
+  // Lettering of square pixels, five wide and seven tall, six to a letter's place.
+  const GLYPHS = {
+    R: "####.#...##...#####.#.#..#..#.#...#",
+    G: ".#####....#....#.####...##...#.###.",
+    B: "####.#...##...#####.#...##...#####.",
+    C: ".#####....#....#....#....#.....####",
+    H: "#...##...##...#######...##...##...#",
+    O: ".###.#...##...##...##...##...#.###.",
+    M: "#...###.###.#.##.#.##...##...##...#",
+    A: ".###.#...##...#######...##...##...#",
+    4: "#..#.#..#.#..#.#####...#....#....#.",
+  };
+  const GREY = [128, 128, 128], BLACK = [0, 0, 0], WHITE = [255, 255, 255];
+  const RED = [255, 0, 0], BLUE = [0, 0, 255], MAGENTA = [255, 0, 255];
+  // The lettering tile, in strokes: what is written, where, and in what colour.
+  // The black row under the coloured ones is their reference.
+  const TEXT_W = 92, TEXT_H = 34;
+  const WRITTEN = [
+    ["RGB444", 2, 2, RED],
+    ["CHROMA", 46, 2, BLUE],
+    ["RGB444", 2, 13, MAGENTA],
+    ["RGB444 CHROMA", 2, 24, BLACK],
+  ];
+  // The checker tile, in strokes: red and blue on its left half, white and
+  // black, the reference, on its right.
+  const CHECK = 8;
+  const checkerAt = (x, y) => (x < 4 ? ((x + y) & 1 ? RED : BLUE) : ((x + y) & 1 ? WHITE : BLACK));
+
+  const textTile = Array.from({ length: TEXT_W * TEXT_H }, () => GREY);
+  for (const [words, x0, y0, colour] of WRITTEN) {
+    [...words].forEach((character, at) => {
+      const glyph = GLYPHS[character];
+      if (!glyph) return;
+      for (let i = 0; i < 35; i++) {
+        if (glyph[i] === "#") textTile[(y0 + Math.floor(i / 5)) * TEXT_W + x0 + at * 6 + (i % 5)] = colour;
+      }
+    });
+  }
+
+  const canvas = document.getElementById("test");
+  const stage = document.getElementById("stage");
+  const reading = document.getElementById("reading");
+  let mode = "mixed", stroke = 1;
+  // The canvas in device pixels.
+  let W = 0, H = 0;
+
+  const draw = () => {
+    if (W < 1 || H < 1) return;
+    canvas.width = W; canvas.height = H;
+    const context = canvas.getContext("2d");
+    const picture = context.createImageData(W, H);
+    const data = picture.data;
+    // Lettering above the line and the checker from it down; each tile repeats
+    // from the canvas's own corner, whichever part of the canvas shows it.
+    const line = mode === "mixed" ? Math.floor(H / 2) : mode === "text" ? H : 0;
+    for (let y = 0; y < H; y++) {
+      const ty = Math.floor((y % (TEXT_H * stroke)) / stroke) * TEXT_W;
+      const cy = Math.floor((y % (CHECK * stroke)) / stroke);
+      for (let x = 0; x < W; x++) {
+        const colour = y < line
+          ? textTile[ty + Math.floor((x % (TEXT_W * stroke)) / stroke)]
+          : checkerAt(Math.floor((x % (CHECK * stroke)) / stroke), cy);
+        const i = (y * W + x) * 4;
+        data[i] = colour[0]; data[i + 1] = colour[1]; data[i + 2] = colour[2]; data[i + 3] = 255;
+      }
+    }
+    context.putImageData(picture, 0, 0);
+    const u = window.devicePixelRatio || 1;
+    const pinch = window.visualViewport?.scale ?? 1;
+    const scaled = Number.isInteger(u) ? "" : ", a fractional scale, which blurs on its own";
+    const pinched = Math.abs(pinch - 1) > 0.01 ? " Pinch zoom is on: set it back to 1 first." : "";
+    reading.textContent =
+      `${W} × ${H} device pixels at ${u.toFixed(2)} to a CSS pixel${scaled}.${pinched} ` +
+      "Compare the red, blue and magenta lettering with the black row under it, and the red and blue checker with the white and black one beside it.";
+  };
+
+  const press = (attribute, value) => {
+    for (const button of document.querySelectorAll(`[data-${attribute}]`)) {
+      button.setAttribute("aria-pressed", String(button.dataset[attribute] === String(value)));
+    }
+  };
+  const setMode = (to) => { mode = to; press("mode", to); draw(); };
+  const setStroke = (to) => { stroke = to; press("stroke", to); draw(); };
+  const fullScreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else stage.requestFullscreen().catch(() => {});
+  };
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.addEventListener("click", () => setMode(button.dataset.mode));
+  }
+  for (const button of document.querySelectorAll("[data-stroke]")) {
+    button.addEventListener("click", () => setStroke(Number(button.dataset.stroke)));
+  }
+  document.getElementById("full").addEventListener("click", fullScreen);
+  stage.addEventListener("click", fullScreen);
+  addEventListener("keydown", (event) => {
+    if (event.key >= "1" && event.key <= "3") setStroke(Number(event.key));
+    if (event.key === "f" || event.key === "F") fullScreen();
+  });
+  window.visualViewport?.addEventListener("resize", draw);
+
+  // The size in device pixels as the browser reports it, so a scaled display
+  // gets no row or column of the canvas stretched, where it reports one that
+  // agrees with the scale (an emulated scale leaves it at 1); else rounded.
+  const sized = new ResizeObserver(([entry]) => {
+    const device = entry.devicePixelContentBoxSize?.[0];
+    const u = window.devicePixelRatio || 1;
+    const w = entry.contentRect.width * u, h = entry.contentRect.height * u;
+    const agrees = device && Math.abs(device.inlineSize - w) <= 1 && Math.abs(device.blockSize - h) <= 1;
+    W = Math.max(1, agrees ? device.inlineSize : Math.round(w));
+    H = Math.max(1, agrees ? device.blockSize : Math.round(h));
+    draw();
+  });
+  try {
+    sized.observe(canvas, { box: "device-pixel-content-box" });
+  } catch {
+    sized.observe(canvas);
+  }
+}
+</script>
+</body>
+</html>

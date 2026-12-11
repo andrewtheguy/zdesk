@@ -915,8 +915,7 @@ impl VideoColour {
     /// An RDP host's H.264: full-range BT.709, as MS-RDPEGFX gives it, with the
     /// desktop's own sRGB transfer. The host's stream says it is full range and
     /// names no colour space, which browsers read variously: Chrome's software
-    /// decoder as BT.601, and its hardware decoder on a Mac converts it to
-    /// limited range, which the page takes back.
+    /// decoder as BT.601, and its hardware decoder on a Mac as limited range.
     pub const RDP: Self = Self {
         primaries: "bt709",
         transfer: "iec61966-2-1",

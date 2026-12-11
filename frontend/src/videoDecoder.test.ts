@@ -17,11 +17,7 @@ import {
   type VideoDecoderLikeInit,
 } from "./softwareDecoder.ts";
 import type { PageDecoding } from "./softwareSupport.ts";
-import {
-  createDesktopVideo,
-  createVideoStream,
-  decodesInSoftware,
-} from "./videoDecoder.ts";
+import { createDesktopVideo, createVideoStream } from "./videoDecoder.ts";
 
 /** A frame the fake decoder emitted, so a test can see it was handed over and closed. */
 interface FakeFrame {
@@ -36,7 +32,7 @@ let built: FakeDecoder[] = [];
 // so it is this fake's normal behaviour and `emit` is the explicit opposite.
 class FakeDecoder {
   readonly output: (frame: unknown) => void;
-  readonly chunks: { type: string }[] = [];
+  readonly chunks: { type: string; data: Uint8Array }[] = [];
   state = "unconfigured";
   configures = 0;
   closes = 0;
@@ -57,7 +53,7 @@ class FakeDecoder {
     this.state = "configured";
   }
 
-  decode(chunk: { type: string }) {
+  decode(chunk: { type: string; data: Uint8Array }) {
     this.chunks.push(chunk);
   }
 
@@ -91,8 +87,10 @@ beforeEach(() => {
   globals.VideoDecoder = FakeDecoder;
   globals.EncodedVideoChunk = class {
     type: string;
-    constructor(init: { type: string }) {
+    data: Uint8Array;
+    constructor(init: { type: string; data: Uint8Array }) {
       this.type = init.type;
+      this.data = init.data;
     }
   };
 });
@@ -342,7 +340,7 @@ test("a format that names another stream replaces the decoder", async () => {
   table.close();
 });
 
-test("a stream whose colour the gateway says is told it, and a picture labelled otherwise is put into it at its own range, in order", async () => {
+test("a stream whose colour the gateway says is told it, and a picture labelled otherwise is put into it, in order", async () => {
   const RDP: VideoColorSpaceInit = {
     primaries: "bt709",
     transfer: "iec61966-2-1",
@@ -350,7 +348,7 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     fullRange: true,
   };
   const BT601 = { ...RDP, matrix: "smpte170m" as const };
-  // Chrome's hardware decoder on a Mac: its samples converted to limited range.
+  // Chrome's hardware decoder on a Mac: limited range, whatever the stream is.
   const LIMITED = {
     primaries: "bt709",
     transfer: "bt709",
@@ -368,8 +366,6 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
       Object.assign(this, { tag: samples[0], close() {} });
     }
   };
-  // The page found its decoder converting to limited range (rdpH264.ts).
-  adoptDecoderRange(true);
   try {
     const table = createDesktopVideo(
       { onError: () => {}, onNeedsKeyframe: () => {} },
@@ -412,36 +408,51 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     );
     assert.deepEqual(made, [
       { tag: 0xa1, colorSpace: RDP },
-      { tag: 0xa3, colorSpace: { ...RDP, fullRange: false } },
+      { tag: 0xa3, colorSpace: RDP },
     ]);
     assert.deepEqual(closed, [0xa1, 0xa3], "each mislabelled one is let go");
     table.close();
   } finally {
-    adoptDecoderRange(false);
     (globalThis as { VideoFrame?: unknown }).VideoFrame = before;
   }
 });
 
-test("an RDP host's H.264 full screen is asked of a software decoder on a Mac, an iPhone or an iPad, and nothing else is", () => {
+test("an RDP host's stream goes to a decoder found converting its range saying limited range, and no other stream does", () => {
+  // A Windows host's sequence parameter set, saying full range and saying
+  // limited (h264Range.test.ts).
+  const full = "274d00209590050065b0144804c4b4011e1a30046d0e1924";
+  const limited = "274d00209590050065b0140804c4b4011e1a30046d0e1924";
+  const key = (set: string) =>
+    Uint8Array.from([
+      ...[0, 0, 0, 1, 0x09, 0x10],
+      ...[0, 0, 0, 1, ...Buffer.from(set, "hex")],
+      ...[0, 0, 0, 1, 0x28, 0xee, 0x3c, 0x80],
+      ...[0, 0, 0, 1, 0x65, 0x88],
+    ]);
+  const handed = (format: { decode: string; colour?: VideoColorSpaceInit }) => {
+    const table = createDesktopVideo(
+      { onError: () => {}, onNeedsKeyframe: () => {} },
+      STALL_MS,
+    );
+    table.setFormat(format);
+    void table.decode(size, key(full), true);
+    const [chunk] = built[built.length - 1].chunks;
+    table.close();
+    return Buffer.from(chunk.data).toString("hex");
+  };
   const RDP = { decode: "avc1.4d4020", colour: { fullRange: true } };
-  const mac = {
-    platform: "MacIntel",
-    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-  };
-  const iphone = {
-    platform: "iPhone",
-    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)",
-  };
-  const windows = {
-    platform: "Win32",
-    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-  };
-  assert.equal(decodesInSoftware(RDP, mac), true);
-  assert.equal(decodesInSoftware(RDP, iphone), true);
-  assert.equal(decodesInSoftware(RDP, windows), false);
-  assert.equal(
-    decodesInSoftware({ decode: "avc1.640033" }, mac),
-    false,
-    "a Mac's or wlshare's stream names no colour",
-  );
+  const asItCame = Buffer.from(key(full)).toString("hex");
+  adoptDecoderRange(false);
+  assert.equal(handed(RDP), asItCame, "a decoder found not converting");
+  adoptDecoderRange(true);
+  try {
+    assert.equal(handed(RDP), Buffer.from(key(limited)).toString("hex"));
+    assert.equal(
+      handed({ decode: "avc1.640033" }),
+      asItCame,
+      "a Mac's or wlshare's stream names no colour",
+    );
+  } finally {
+    adoptDecoderRange(null);
+  }
 });

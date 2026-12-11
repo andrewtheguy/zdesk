@@ -4,11 +4,12 @@
 // memory. Anything else, a browser that throws included, is a no.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { sayingLimitedRange } from "./h264Range.ts";
 import {
   chooseRdpH264,
   convertsToLimited,
   decodesRdpH264,
-  limitedSamples,
+  forDecoder,
   resetRdpH264ForTests,
 } from "./rdpH264.ts";
 
@@ -215,26 +216,34 @@ test("the stream it is asked with is shaped like a host's", async () => {
     ).join(""),
     "4d4020",
   );
+  // And says it is full range, as a host's does: what a decoder that converts
+  // the range is found by.
+  assert.notDeepEqual(sayingLimitedRange(key), key);
 });
 
-test("a decoder that converts the stream's black to limited range, and says so, is found out; one that only says so is not", async () => {
-  const limited = { colorSpace: { fullRange: false } as VideoColorSpace };
-  const full = { colorSpace: { fullRange: true } as VideoColorSpace };
+test("a decoder that converts the stream's black to limited range, and says so, is found out and handed the host's stream saying limited range; one that only says so is not", async () => {
+  // A keyframe of a Windows host's: its sequence parameter set says full range,
+  // and the same set saying limited (h264Range.test.ts).
+  const key = (set: string) =>
+    Uint8Array.from([
+      ...[0, 0, 0, 1, 0x09, 0x10],
+      ...[0, 0, 0, 1, ...Buffer.from(set, "hex")],
+      ...[0, 0, 0, 1, 0x65, 0x88],
+    ]);
+  const full = key("274d00209590050065b0144804c4b4011e1a30046d0e1924");
+  const limited = key("274d00209590050065b0140804c4b4011e1a30046d0e1924");
   // Chrome's on an M4 Mac: black at 16, labelled limited range.
   browserWith({ fullRange: false, black: 16 });
   assert.equal(await chooseRdpH264(), true);
   assert.equal(convertsToLimited(), true);
-  assert.deepEqual(
-    [limitedSamples(limited), limitedSamples(full)],
-    [true, false],
-  );
+  assert.deepEqual(forDecoder(full), limited);
 
   // Labelled limited range over the stream's own samples, as Chrome's on an M2
-  // Max Mac was measured drawing: a label not to be trusted.
+  // Max Mac was measured drawing: nothing to keep it from.
   browserWith({ fullRange: false, black: 0 });
   assert.equal(await chooseRdpH264(), true);
   assert.equal(convertsToLimited(), false);
-  assert.equal(limitedSamples(limited), false);
+  assert.equal(forDecoder(full), full);
 
   // Labelled full range: nothing found, whatever the samples.
   browserWith({ fullRange: true, black: 16 });
@@ -251,6 +260,15 @@ test("a decoder that converts the stream's black to limited range, and says so, 
 test("a browser with no decoder for the stream says no", async () => {
   browserWith({ takes: false });
   assert.equal(await chooseRdpH264(), false);
+  // Nothing was measured, and full screen may still be played: the stream is
+  // handed over saying limited range, which no decoder converts.
+  assert.equal(convertsToLimited(), null);
+  const set = (hex: string) =>
+    Uint8Array.from([0, 0, 0, 1, ...Buffer.from(hex, "hex")]);
+  assert.deepEqual(
+    forDecoder(set("274d00209590050065b0144804c4b4011e1a30046d0e1924")),
+    set("274d00209590050065b0140804c4b4011e1a30046d0e1924"),
+  );
   assert.equal(decodesRdpH264(), false);
   assert.deepEqual(chunks, [], "nothing was handed to a decoder it has not");
 });

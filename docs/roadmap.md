@@ -49,22 +49,18 @@ Against such a host (2026-12-10 and 11), a card of one-pixel colour stripes came
 back pixel for pixel, and its coloured text clean, in Chromium decoding in
 software and in Chromium on Windows decoding on an Intel GPU; in Safari on a Mac
 and on iOS the text looked clean too, and their decoders gave every sample of a
-recorded stream exactly. Chrome on a Mac decoding in hardware dotted the
-coloured text, its own fault rather than VideoToolbox's, and is now asked for
-its software decoder ([4:4:4 and the host's
+recorded stream exactly. Chrome on a Mac decodes it in hardware as exactly, and
+shows the text clean, handed the stream saying limited range: left to the
+stream's own word, VideoToolbox converts each picture for Chrome and moves its
+chroma, which dotted the text ([4:4:4 and the host's
 policy](rdp-client.md#444-and-the-hosts-policy)).
 
-So full screen stays in beta, and what it mainly waits on is Chrome's hardware
-path: finding where Chrome on a Mac gets the samples wrong (`tests/avc444` shows
-it), so that Chrome there decodes full screen in hardware, as every other
-browser does, rather than in software as a stopgap. The dotted lines a moving
-box left behind want explaining too. Neither is for the release that brings the
-Info row and the stopgap. Out of beta it stays second in the picker: encoding on
-the GPU is a host's own policy, not Windows' default, and nothing tells the
-gateway before connecting whether a host has it. Its note and the guide would
-then recommend it for a host set up that way, and say that a host encoding in
-software sends it at 4:2:0, where High quality stays the better choice. The
-choices offered and how one is picked stay as they are.
+Full screen stays in beta while it is tested further. Out of beta it stays
+second in the picker: encoding on the GPU is a host's own policy, not Windows'
+default, and nothing tells the gateway before connecting whether a host has it.
+Its note and the guide would then recommend it for a host set up that way, and
+say that a host encoding in software sends it at 4:2:0, where High quality stays
+the better choice. The choices offered and how one is picked stay as they are.
 
 ### A second display's tab that says when the session's page is gone
 

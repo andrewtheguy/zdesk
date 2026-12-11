@@ -38,7 +38,7 @@
 
 import { type PlainKey, t } from "./i18n/index.ts";
 import type { VideoStrip } from "./protocol.ts";
-import { limitedSamples } from "./rdpH264.ts";
+import { forDecoder } from "./rdpH264.ts";
 import {
   createSoftwareDecoder,
   type DecodedPicture,
@@ -80,15 +80,14 @@ function labelled(frame: VideoFrame, colour: VideoColorSpaceInit): boolean {
 }
 
 /**
- * `frame` as a picture labelled `colour`, at the range its samples are: copied
- * into a frame of their own, which states it, and `frame` closed. Chrome's
- * software decoder labels an RDP host's stream BT.601, though it was told
- * otherwise, and a picture drawn by that label is the wrong colours. Its hardware
- * decoder on a Mac labels the stream limited range, and may have converted the
- * samples to it (`limitedSamples`), which is then kept: said to be at full range
- * they show grey blacks and dim whites. Where it has not, the label is wrong, and
- * the picture is said to be full range: drawn as limited it clips black and
- * white. A layout it cannot copy is left as labelled.
+ * `frame` as a picture labelled `colour`: its samples copied into a frame of
+ * their own, which states it, and `frame` closed. Chrome's software decoder
+ * labels an RDP host's stream BT.601, though it was told otherwise, and a
+ * picture drawn by that label is the wrong colours. Its hardware decoder on a
+ * Mac labels its pictures limited range whatever the stream is, over the
+ * stream's own full-range samples, the stream handed to it so that it converts
+ * none (`forDecoder` in rdpH264.ts): drawn as limited they clip black and white.
+ * A layout it cannot copy is left as labelled.
  *
  * The samples go through `room`, which gives memory of the size asked for and
  * may give the same each time: a frame made of them copies them, and the copies
@@ -115,10 +114,7 @@ async function inColour(
       displayHeight: frame.displayHeight,
       timestamp: frame.timestamp,
       layout,
-      colorSpace: {
-        ...colour,
-        fullRange: limitedSamples(frame) ? false : colour.fullRange,
-      },
+      colorSpace: colour,
     });
   } finally {
     frame.close();
@@ -424,39 +420,6 @@ interface Pending {
   ) => void;
 }
 
-/** What `decodesInSoftware` reads of the browser. */
-type Device = Pick<Navigator, "userAgent" | "platform">;
-
-/**
- * Whether the stream is asked of a software decoder: an RDP host's H.264 full
- * screen, the one stream the gateway names a colour for, on a Mac, an iPhone or an
- * iPad, whatever the browser. A host that encodes on its GPU sends it at 4:4:4, as
- * a luma view and a chroma view the page puts back together (avc444View.ts), and
- * Chrome's hardware decoder on a Mac gets their colour wrong: Chrome 159 on an M4,
- * decoding a host's recorded stream (tests/avc444), had about 2% of its chroma
- * samples more than 2 off FFmpeg's decode of it after its conversion to limited
- * range is allowed for, where its software decoder, and Safari's VideoToolbox,
- * were exact (docs/rdp-client.md, 4:4:4 and the host's policy).
- *
- * A preference, not a demand, and only Chrome and Edge on a Mac have a software
- * decoder to give it. Safari, on a Mac or not, and every browser on an iPhone or
- * iPad decode H.264 with VideoToolbox whatever is asked: WebKit reads
- * `prefer-software` only for VP9 on a Mac, and has no software H.264 decoder
- * (WebKit main, 2026-12-11), though `isConfigSupported` answers yes. It is asked
- * there too, at no cost, for the day WebKit honours it. An iPad that asks for
- * desktop pages names itself a Mac, which this counts as Apple's either way.
- */
-export function decodesInSoftware(
-  format: VideoFormat,
-  device: Device = navigator,
-): boolean {
-  return (
-    format.colour !== undefined &&
-    (/^(Mac|iPhone|iPad|iPod)/.test(device.platform) ||
-      /Macintosh|iPhone|iPad|iPod/.test(device.userAgent))
-  );
-}
-
 /**
  * Build one decoder, configured from the format the gateway announced.
  *
@@ -628,19 +591,23 @@ export function createVideoStream(
     // labels its pictures so, and one that does not is put into it (`output`).
     ...(format.colour ? { colorSpace: format.colour } : {}),
     optimizeForLatency: true,
-    // Software only where a hardware decoder is known to get the stream wrong
-    // (`decodesInSoftware`). Everywhere else a browser decodes the stream however it
-    // decodes the codec. What makes a hardware decoder safe on this dial is the
-    // gateway rather than a hint. The decoder that goes quiet is the GPU-process one
-    // — that is the signature of every stall, silence where a decode error belongs
-    // and then a failed end-of-stream flush (see `stalled`), where a software
-    // decoder answers every chunk on the calling thread, error and all — and what it
-    // goes quiet under is churn: decode sessions built and torn down in quick
-    // succession. The desktop's one stream is rebuilt only by a resize. The stall
-    // backstop above stands whatever ends up decoding.
-    ...(decodesInSoftware(format)
-      ? { hardwareAcceleration: "prefer-software" as const }
-      : {}),
+    // `hardwareAcceleration` is deliberately left out, so a browser decodes this
+    // however it decodes the codec. Asking for software here is a hint by
+    // specification — WebKit falls back past it, Firefox disregards it — and on iOS
+    // and iPadOS it is a hint with nothing behind it at all: WebKit maps
+    // `prefer-software` to `HardwareAcceleration::No`, and the clause routing that to
+    // a local software decoder is compiled `#if PLATFORM(MAC)` (measured against
+    // WebKit main, 2026-08-21), so a preference stated here buys one platform's
+    // decoder at most.
+    //
+    // What makes a hardware decoder safe on this dial is the gateway rather than a
+    // hint. The decoder that goes quiet is the GPU-process one — that is the signature
+    // of every stall, silence where a decode error belongs and then a failed
+    // end-of-stream flush (see `stalled`), where a software decoder answers every
+    // chunk on the calling thread, error and all — and what it goes quiet under is churn:
+    // decode sessions built and torn down in quick succession. The desktop's one
+    // stream is rebuilt only by a resize. The stall backstop above stands whatever
+    // ends up decoding.
   });
 
   return {
@@ -661,7 +628,11 @@ export function createVideoStream(
           new EncodedVideoChunk({
             timestamp,
             type: keyframe ? "key" : "delta",
-            data: data as Uint8Array<ArrayBuffer>,
+            // An RDP host's stream, the one the gateway names a colour for, goes
+            // in saying the range this decoder leaves alone (`forDecoder`).
+            data: (format.colour
+              ? forDecoder(data)
+              : data) as Uint8Array<ArrayBuffer>,
           }),
           strip,
         );
