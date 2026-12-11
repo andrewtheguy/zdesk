@@ -47,9 +47,11 @@ jobs:
           [ "$GITHUB_REF_NAME" = "main" ] || IS_PRERELEASE="true"
           # The bare version (no leading v) is the tarball/container filename
           # component and the Dockerfile's VERSION build-arg.
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Abort if tag already exists
         run: |
