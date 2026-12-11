@@ -946,14 +946,20 @@ changed and ended, after its gesture's end.
 
 ### Double-click is chained by the Mac, at a login-time threshold
 
-An RFB pointer event carries no click count, so the Mac decides which presses
-chain into a double-click. They chain when they land on the same spot within its
-double-click interval. That interval is read once at login: changing the
-preference has no effect on a live session until logout or reboot. A Mac that
-double-clicks in Apple's client but not through zDesk has a stale or very short
-threshold. Set `defaults write -g com.apple.mouse.doubleClickThreshold -float 0.5`
-on the Mac and reboot. zDesk forwards clicks as they happened, with no
-compensation.
+zDesk sends the pointer as a plain RFB pointer event in both modes. That event
+carries no click count, so the Mac decides which presses chain into a
+double-click. They chain when they land on the same spot within its double-click
+interval. That interval is read once at login: changing the preference has no
+effect on a live session until logout or reboot.
+
+Apple's viewer is not held to that interval. It sends the pointer in
+`EncryptedInputEvent` (`0x10`, see [Other messages](#other-messages)), and the
+Mac chains those clicks itself, even at gaps well past the session's interval.
+So a Mac that double-clicks in Apple's client but not through zDesk has a stale
+or very short threshold. Until zDesk sends its pointer the same way, the
+workaround is on the Mac: set
+`defaults write -g com.apple.mouse.doubleClickThreshold -float 0.5` and reboot.
+zDesk forwards clicks as they happened, with no compensation.
 
 ## Other messages
 
