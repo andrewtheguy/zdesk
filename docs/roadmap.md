@@ -71,15 +71,17 @@ until that part of the desktop is drawn again
 ([What a scroll leaves behind](rdp-client.md#what-a-scroll-leaves-behind)). A
 keyframe asked of the host once the desktop goes still would clear them, at a
 reset of the host's graphics and the whole desktop sent again each time, and is
-not built: whether it is worth that is to be decided before full screen leaves
-beta.
+not built.
 
 Full screen stays in beta while it is tested further. Out of beta it stays
 second in the picker, and High quality stays the choice for the picture, from a
 host encoding on its GPU as from one encoding in software, which sends full
-screen at 4:2:0. Its note and the guide go on recommending it where memory is
-short, on a phone or tablet. The choices offered and how one is picked stay as
-they are.
+screen at 4:2:0. Leaving beta does not change that, because what holds full
+screen's picture back is the host's encoder, which a client has no say over:
+softer text, a coarser picture at half chroma for whatever moves, and the
+traces a scroll leaves. Its note and the guide go on recommending it where
+memory is short, on a phone or tablet. The choices offered and how one is
+picked stay as they are.
 
 ### A second display's tab that says when the session's page is gone
 
