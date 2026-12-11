@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AVC444 decode check</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1.2rem; max-width: 52rem; }
+  .verdict { font-size: 1.25rem; font-weight: 600; margin: 1rem 0; }
+  table { border-collapse: collapse; font-size: 13px; }
+  td, th { border: 1px solid #bbb; padding: 3px 6px; text-align: right; }
+  th { background: #f2f2f2; }
+  pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>AVC444 decode check</h1>
+<p>Decodes 64 units a Windows host sent for H.264 full screen at 4:4:4 (luma and
+chroma views, in order) with this browser's <code>VideoDecoder</code>, once for
+each <code>hardwareAcceleration</code> setting, and compares every sample with
+FFmpeg's decode. A decoder that converts to limited range is compared with
+FFmpeg's samples converted the same way.</p>
+<div id="verdict" class="verdict">Running…</div>
+<div id="out"></div>
+<pre id="log"></pre>
+<script type="module">
+const log = (s) => { document.getElementById("log").textContent += s + "\n"; };
+const W = 1280, H = 800, YS = W * H, CS = YS / 4, FS = YS + 2 * CS;
+const PLANES = ["LY", "LU", "LV", "CY", "CU", "CV"];
+
+function codecOf(unit) {
+  for (let i = 0; i + 6 < unit.length; i++) {
+    if (unit[i] === 0 && unit[i + 1] === 0 && unit[i + 2] === 1 && (unit[i + 3] & 0x1f) === 7) {
+      const hex = (b) => b.toString(16).padStart(2, "0");
+      return "avc1." + hex(unit[i + 4]) + hex(unit[i + 5]) + hex(unit[i + 6]);
+    }
+  }
+  throw new Error("no sequence parameter set in the first unit");
+}
+
+async function load() {
+  const meta = await (await fetch("units.json")).json();
+  const raw = new Uint8Array(await (await fetch("units.bin")).arrayBuffer());
+  const units = [];
+  let at = 0;
+  for (const m of meta) {
+    const n = new DataView(raw.buffer, at + 1, 4).getUint32(0, true);
+    units.push({ ...m, data: raw.slice(at + 5, at + 5 + n) });
+    at += 5 + n;
+  }
+  const gz = (await fetch("ref.yuv.gz")).body.pipeThrough(new DecompressionStream("gzip"));
+  const ref = new Uint8Array(await new Response(gz).arrayBuffer());
+  if (ref.length !== FS * units.length) throw new Error(`reference is ${ref.length} bytes`);
+  return { units, ref };
+}
+
+// The picture's Y, U and V planes, whatever layout copyTo gives.
+async function planesOf(frame) {
+  const fmt = frame.format;
+  if (fmt !== "NV12" && fmt !== "I420") return { fmt };
+  const buf = new Uint8Array(frame.allocationSize());
+  const layout = await frame.copyTo(buf);
+  const y = new Uint8Array(YS), u = new Uint8Array(CS), v = new Uint8Array(CS);
+  const rows = (plane, into, width, height) => {
+    for (let r = 0; r < height; r++) {
+      const o = layout[plane].offset + r * layout[plane].stride;
+      into.set(buf.subarray(o, o + width), r * width);
+    }
+  };
+  rows(0, y, W, H);
+  if (fmt === "I420") {
+    rows(1, u, W / 2, H / 2);
+    rows(2, v, W / 2, H / 2);
+  } else {
+    for (let r = 0; r < H / 2; r++) {
+      const o = layout[1].offset + r * layout[1].stride;
+      for (let c = 0; c < W / 2; c++) {
+        u[r * W / 2 + c] = buf[o + 2 * c];
+        v[r * W / 2 + c] = buf[o + 2 * c + 1];
+      }
+    }
+  }
+  return { fmt, y, u, v };
+}
+
+const same = (s) => s;
+const limitedY = (s) => Math.round(16 + (s * 219) / 255);
+const limitedC = (s) => Math.round(128 + ((s - 128) * 224) / 255);
+
+// Samples more than 2 off `ref` as `to` takes it, and the largest difference.
+function off(got, ref, to) {
+  let n = 0, max = 0;
+  for (let i = 0; i < got.length; i++) {
+    const d = Math.abs(got[i] - to(ref[i]));
+    if (d > 2) n++;
+    if (d > max) max = d;
+  }
+  return { off: n, max, of: got.length };
+}
+
+async function run(mode, units, ref) {
+  const config = { codec: codecOf(units[0].data), optimizeForLatency: true };
+  if (mode !== "default") config.hardwareAcceleration = mode;
+  let supported;
+  try { supported = (await VideoDecoder.isConfigSupported(config)).supported; } catch (e) { supported = `threw ${e.name}`; }
+  if (supported !== true) return { mode, supported };
+  const frames = [];
+  let failure = null;
+  const decoder = new VideoDecoder({
+    output: (f) => frames.push(f),
+    error: (e) => { failure = `${e.name}: ${e.message}`; },
+  });
+  decoder.configure(config);
+  const t0 = performance.now();
+  units.forEach((u, i) => decoder.decode(new EncodedVideoChunk({ type: u.key ? "key" : "delta", timestamp: i, data: u.data })));
+  try { await decoder.flush(); } catch (e) { failure ??= `flush ${e.name}: ${e.message}`; }
+  const ms = Math.round(performance.now() - t0);
+  const pictures = [];
+  for (const f of frames) {
+    pictures.push({ colour: f.colorSpace.toJSON(), ...(await planesOf(f)) });
+    f.close();
+  }
+  decoder.close();
+  const fmt = pictures[0]?.fmt ?? null;
+  if (!pictures[0]?.y) return { mode, supported, config, frames: frames.length, fmt, ms, failure };
+  // A decoder that converts to limited range is judged against FFmpeg's samples
+  // converted so, when its first picture's luma fits them better.
+  const first = ref.subarray(0, YS);
+  const limited = off(pictures[0].y, first, limitedY).off < off(pictures[0].y, first, same).off;
+  const [toY, toC] = limited ? [limitedY, limitedC] : [same, same];
+  const totals = Object.fromEntries(PLANES.map((k) => [k, { off: 0, max: 0, of: 0 }]));
+  const perFrame = [];
+  pictures.forEach((p, i) => {
+    if (i >= units.length) return;
+    const base = i * FS, view = units[i].view;
+    const got = {
+      Y: off(p.y, ref.subarray(base, base + YS), toY),
+      U: off(p.u, ref.subarray(base + YS, base + YS + CS), toC),
+      V: off(p.v, ref.subarray(base + YS + CS, base + FS), toC),
+    };
+    for (const [plane, c] of Object.entries(got)) {
+      const t = totals[view + plane];
+      t.off += c.off; t.of += c.of; t.max = Math.max(t.max, c.max);
+    }
+    perFrame.push(`${i}${view}:${got.Y.off}/${got.U.off}/${got.V.off}`);
+  });
+  return { mode, supported, config, frames: frames.length, fmt, colour: pictures[0].colour, limited, ms, failure, totals, perFrame };
+}
+
+function summary(r) {
+  if (r.supported !== true) return `${r.mode}: not supported (${r.supported})`;
+  if (r.failure) return `${r.mode}: decoder failed, ${r.failure}`;
+  if (!r.totals) return `${r.mode}: pictures in ${r.fmt}, not comparable`;
+  const range = r.limited ? ", converted to limited range" : "";
+  const bad = PLANES.filter((k) => r.totals[k].off > 0);
+  if (!bad.length) {
+    const exact = PLANES.every((k) => r.totals[k].max === 0);
+    return `${r.mode}: ${exact ? "bit-exact" : "every sample within 2"}${range}`;
+  }
+  const pct = (k) => ((100 * r.totals[k].off) / r.totals[k].of).toFixed(1);
+  return `${r.mode}: WRONG${range}, ${bad.map((k) => `${k} ${pct(k)}%`).join(", ")}`;
+}
+
+try {
+  const { units, ref } = await load();
+  log(`${units.length} units, views ${units.map((u) => u.view).join("")}`);
+  const results = [];
+  for (const mode of ["default", "prefer-hardware", "prefer-software"]) {
+    const r = await run(mode, units, ref);
+    results.push(r);
+    log(`${summary(r)}  [${r.frames ?? 0} frames, ${r.fmt ?? "-"}, ${r.ms ?? "-"} ms]`);
+  }
+  document.getElementById("verdict").textContent = results.map(summary).join(" · ");
+  const rows = results.filter((r) => r.totals).map((r) =>
+    `<tr><th>${r.mode}</th>${PLANES.map((k) => `<td>${r.totals[k].off} (max ${r.totals[k].max})</td>`).join("")}<td>${r.fmt}${r.limited ? ", limited" : ""}</td><td>${r.ms}</td></tr>`).join("");
+  document.getElementById("out").innerHTML =
+    `<table><tr><th>setting</th><th>luma view Y</th><th>U</th><th>V</th><th>chroma view Y</th><th>U</th><th>V</th><th>output</th><th>ms</th></tr>${rows}</table>` +
+    `<p>Samples more than 2 off FFmpeg's, of ${units.filter((u) => u.view === "L").length} luma and ${units.filter((u) => u.view === "C").length} chroma views. Per frame below: Y/U/V samples off.</p>`;
+  for (const r of results) if (r.perFrame) log(`${r.mode}: ${r.perFrame.join(" ")}`);
+  await fetch("result", { method: "POST", body: JSON.stringify({ ua: navigator.userAgent, platform: navigator.platform, results }) });
+  log("result sent");
+} catch (e) {
+  document.getElementById("verdict").textContent = `Error: ${e}`;
+  await fetch("result", { method: "POST", body: JSON.stringify({ ua: navigator.userAgent, error: String(e) }) }).catch(() => {});
+}
+</script>
+</body>
+</html>

@@ -704,6 +704,70 @@ of its frame would touch more than it is worth: the batching is shared with a
 Mac's units, which do not mark a frame's end the same way, and the page shows
 each batch it held as it draws it.
 
+The Info card's *Host's picture* row says whether a session's H.264 is at full
+chroma: *H.264 at 4:4:4* from the first chroma view on, and *H.264 at 4:2:0*
+before it, read off each AVC444 command's `LC` (MS-RDPEGFX 2.2.4.5 and 2.2.4.6).
+The codec's name says nothing of it: AVC444v2 from a host encoding in software
+is 4:2:0, as above. A session from a host encoding in hardware opens at 4:2:0
+too, since its first luma views come before its first chroma view. A host with
+no GPU, `windows-ent-sandbox`, stays at 4:2:0 whatever its policies, so a 4:4:4
+check against it can only show 4:2:0.
+
+What the page shows of a 4:4:4 picture depends on the browser's decoder. Tested
+on 2026-12-10 against a Windows laptop encoding on its Intel GPU, H.264 full
+screen at 1280×800 at 1x, the row reading *H.264 at 4:4:4*: a still card of
+one-pixel columns, rows and checkers in four pairs of colours of equal
+brightness, beside coloured text on grounds of equal brightness, shown on the
+host, and each screenshot of the page scored pixel by pixel against the colour
+the card drew there (the card is `tests/avc444/card.html`):
+
+| Browser and decoder | Stripe pixels right | Coloured text |
+|---|---|---|
+| Chromium in WSL, software (2026-12-03) | 100% | clean |
+| Chrome 159 on a Mac (M4), software (`--disable-accelerated-video-decode`) | 97.8% or more | clean |
+| Chromium on Windows, Intel UHD Graphics 630 (`chrome://gpu`: video decode hardware accelerated) | 99.2% or more | clean |
+| Chrome 159 on a Mac (M4), VideoToolbox | 99% or more | dotted along its edges |
+| Safari 27.2 on a Mac and on iOS, VideoToolbox (2026-12-11, judged by eye) | | clean |
+
+None of the stripe pixels came back as the other colour of its pair, which a
+chroma view a pixel out of place would give. In Chrome on a Mac decoding in
+hardware the text is where it goes wrong: against the Mac's software picture,
+3,413 pixels of the text differ by more than 30 at the top-left of a 2x2 and
+1,804 on its odd row, the even columns, which take their chroma from the chroma
+view's U and V planes, against 2 on the odd columns, which take it from its luma
+plane. Windows' hardware picture differs from the Mac's software one by more
+than 30 at 863 pixels of the text, every one the top-left of a 2x2, the one
+place where the cutoff above can turn a small difference between decoders into
+a large one. Under VideoToolbox and in the 2026-12-03 software run alike, the
+card's moving box, once still, left dotted one-pixel lines of its colour where
+its edges had passed; not yet explained.
+
+The fault is Chrome's, not VideoToolbox's. The decode check in `tests/avc444`
+decodes 64 units a host sent, luma and chroma views in order, with the browser's
+`VideoDecoder` under each `hardwareAcceleration` setting, and compares every
+sample with FFmpeg's decode of them. Chrome 159 on the M4 decoding in hardware
+gave NV12 converted to limited range. Allowing for that, its luma was right
+everywhere, within 1, in both views, but about 2% of its U and V samples were
+more than 2 off, by up to 35, in luma views and chroma views alike. Its first two
+pictures were right; the errors began with the third, and while the picture
+stood still the same samples stayed wrong, picture after picture, until the
+animation drew over them: they are carried from each picture to the next, as a
+decoder's are when it predicts from a reference it got wrong. Asked for
+`prefer-software`, it gave I420, every sample exact. Safari 27.2, on a Mac and on
+an iPhone, gave full-range NV12, every sample exact, whatever it was asked:
+WebKit decodes H.264 with VideoToolbox alone, on a Mac and on iOS, and reads
+`prefer-software` only for VP9 (WebKit main, 2026-12-11). A Chromium report of a
+remote desktop's H.264 decoded wrongly on Apple silicon in hardware, as stale
+blocks, and exactly in software, closed as infeasible with `prefer-software` as
+the advice, is [535696698](https://issues.chromium.org/issues/535696698). Where
+Chrome's hardware path goes wrong is not yet found.
+
+So on a Mac, an iPhone or an iPad the page asks for a software decoder for full
+screen (`decodesInSoftware` in `frontend/src/videoDecoder.ts`). Chrome and Edge
+on a Mac then decode it in software, and show the text clean, as the M4 did
+with the hint alone; Safari and iOS, which have no software H.264 decoder, are
+not changed by it and do not need to be.
+
 #### Setting a host up for 4:4:4
 
 A host needs a GPU with an H.264 encoder that Windows uses for Remote Desktop,
@@ -727,7 +791,9 @@ guest, cannot: the policy falls back to software and sends no chroma view.
 4. Check the host's `Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational`
    log after a session starts: event 170 names the hardware encoder in use, as
    "AVC hardware encoder enabled: 1, encoder name is …". Event 162's initial
-   profile of 2048 does not show 4:4:4 on its own.
+   profile of 2048 does not show 4:4:4 on its own. From the client, start a
+   session with *H.264 full screen*: the Info card's *Host's picture* row reads
+   *H.264 at 4:4:4* once the first chroma view has come.
 
 The image quality policy (`ImageQuality`) is not needed for chroma views. Both
 policies are machine-wide and change every Remote Desktop client of the host.

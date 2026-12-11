@@ -17,7 +17,11 @@ import {
   type VideoDecoderLikeInit,
 } from "./softwareDecoder.ts";
 import type { PageDecoding } from "./softwareSupport.ts";
-import { createDesktopVideo, createVideoStream } from "./videoDecoder.ts";
+import {
+  createDesktopVideo,
+  createVideoStream,
+  decodesInSoftware,
+} from "./videoDecoder.ts";
 
 /** A frame the fake decoder emitted, so a test can see it was handed over and closed. */
 interface FakeFrame {
@@ -416,4 +420,28 @@ test("a stream whose colour the gateway says is told it, and a picture labelled 
     adoptDecoderRange(false);
     (globalThis as { VideoFrame?: unknown }).VideoFrame = before;
   }
+});
+
+test("an RDP host's H.264 full screen is asked of a software decoder on a Mac, an iPhone or an iPad, and nothing else is", () => {
+  const RDP = { decode: "avc1.4d4020", colour: { fullRange: true } };
+  const mac = {
+    platform: "MacIntel",
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  };
+  const iphone = {
+    platform: "iPhone",
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)",
+  };
+  const windows = {
+    platform: "Win32",
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+  };
+  assert.equal(decodesInSoftware(RDP, mac), true);
+  assert.equal(decodesInSoftware(RDP, iphone), true);
+  assert.equal(decodesInSoftware(RDP, windows), false);
+  assert.equal(
+    decodesInSoftware({ decode: "avc1.640033" }, mac),
+    false,
+    "a Mac's or wlshare's stream names no colour",
+  );
 });
