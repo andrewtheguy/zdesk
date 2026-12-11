@@ -1770,6 +1770,10 @@ pub enum ServerMsg {
     HostPicture {
         lossless: bool,
         codecs: Vec<&'static str>,
+        /// The chroma of the H.264 among them, `4:4:4` once a chroma view has
+        /// come and `4:2:0` before; none without H.264
+        /// ([`zdesk_rdp_graphics::fidelity::H264Chroma`]).
+        h264_chroma: Option<&'static str>,
     },
     /// The part of an RDP host's passed graphics pipeline this display shows, in
     /// the pixels of the picture the page composes from it: the column of the
@@ -2042,6 +2046,8 @@ enum ControlMsg<'a> {
     HostPicture {
         lossless: bool,
         codecs: &'a [&'static str],
+        #[serde(rename = "h264Chroma")]
+        h264_chroma: Option<&'static str>,
     },
     Resizing {
         active: bool,
@@ -2316,9 +2322,14 @@ impl ServerMsg {
                 macos: *macos,
                 gestures: *gestures,
             }),
-            ServerMsg::HostPicture { lossless, codecs } => control(&ControlMsg::HostPicture {
+            ServerMsg::HostPicture {
+                lossless,
+                codecs,
+                h264_chroma,
+            } => control(&ControlMsg::HostPicture {
                 lossless: *lossless,
                 codecs,
+                h264_chroma: *h264_chroma,
             }),
             ServerMsg::Resizing { active } => control(&ControlMsg::Resizing { active: *active }),
             ServerMsg::ScreenUnavailable { active } => {
@@ -3074,12 +3085,24 @@ mod tests {
         let msg = ServerMsg::HostPicture {
             lossless: false,
             codecs: vec!["Planar", "RemoteFX Progressive"],
+            h264_chroma: None,
         };
         assert!(msg.is_display());
         assert_eq!(
             msg.text_frame().as_deref(),
             Some(
-                r#"{"type":"hostPicture","lossless":false,"codecs":["Planar","RemoteFX Progressive"]}"#
+                r#"{"type":"hostPicture","lossless":false,"codecs":["Planar","RemoteFX Progressive"],"h264Chroma":null}"#
+            )
+        );
+        let msg = ServerMsg::HostPicture {
+            lossless: false,
+            codecs: vec!["AVC444v2"],
+            h264_chroma: Some("4:4:4"),
+        };
+        assert_eq!(
+            msg.text_frame().as_deref(),
+            Some(
+                r#"{"type":"hostPicture","lossless":false,"codecs":["AVC444v2"],"h264Chroma":"4:4:4"}"#
             )
         );
     }
