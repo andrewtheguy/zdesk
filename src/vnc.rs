@@ -8762,16 +8762,45 @@ enum Buttons {
     /// The RFB convention: bit 2 = middle, bit 3 = right.
     Rfb,
     /// A Mac's positional reading on 003.889: bit 2 = right, bit 3 = middle.
-    /// A press or release goes in Apple's encrypted input event, under this
-    /// cipher, which carries its click count ([`vnc_apple::EventCipher::click`]).
-    /// Boxed: an AES key schedule, many times the size of the other variant.
-    Apple(Box<vnc_apple::EventCipher>),
+    /// A press or release goes in Apple's encrypted input event, with its click
+    /// count ([`ApplePointer`]). Boxed: an AES key schedule, many times the size
+    /// of the other variant.
+    Apple(Box<ApplePointer>),
+}
+
+/// A Mac's buttons on Apple's revision: the cipher a press or release goes under
+/// ([`vnc_apple::EventCipher::click`]), and the click count each button was last
+/// pressed with, which its release repeats as AppKit's mouse-up does. A release
+/// the page or the session makes up for a button it lost track of says one
+/// click, whatever the press was.
+struct ApplePointer {
+    cipher: vnc_apple::EventCipher,
+    /// By mask bit: left, then the two the Mac reads as right and middle.
+    presses: std::cell::Cell<[u8; 3]>,
+}
+
+impl ApplePointer {
+    /// The encrypted event for `bit` going down or up, with the mask it leaves.
+    fn click(&self, bit: u8, pressed: bool, clicks: u8, mask: u8, at: (u16, u16)) -> Vec<u8> {
+        let mut presses = self.presses.get();
+        let button = bit.trailing_zeros() as usize;
+        if pressed {
+            presses[button] = clicks;
+            self.presses.set(presses);
+        }
+        self.cipher.click(mask, at, presses[button])
+    }
 }
 
 impl Buttons {
     /// Apple's revision when its session has the cipher of its input events.
     fn new(apple: Option<vnc_apple::EventCipher>) -> Self {
-        apple.map_or(Self::Rfb, |cipher| Self::Apple(Box::new(cipher)))
+        apple.map_or(Self::Rfb, |cipher| {
+            Self::Apple(Box::new(ApplePointer {
+                cipher,
+                presses: std::cell::Cell::new([1; 3]),
+            }))
+        })
     }
 
     /// The mask bit this button sets, or `None` for a button no server reads.
@@ -8852,7 +8881,7 @@ fn translate_input(
             // A click is no part of a scroll's gesture.
             let ended = wheel.end_gesture(*last_pos);
             let event = match buttons {
-                Buttons::Apple(cipher) => cipher.click(*button_mask, *last_pos, clicks),
+                Buttons::Apple(apple) => apple.click(bit, pressed, clicks, *button_mask, *last_pos),
                 Buttons::Rfb => pointer_event(*button_mask, *last_pos).to_vec(),
             };
             ended.into_iter().chain([event]).collect()
@@ -12100,7 +12129,7 @@ mod tests {
         // What a press of mask `bit` is on each dialect's wire.
         let event = |buttons: &Buttons, bit| match buttons {
             Buttons::Rfb => pointer_event(bit, (10, 20)).to_vec(),
-            Buttons::Apple(cipher) => cipher.click(bit, (10, 20), 1),
+            Buttons::Apple(apple) => apple.cipher.click(bit, (10, 20), 1),
         };
         for (buttons, right_bit, middle_bit) in [
             (Buttons::Rfb, 0x04u8, 0x02u8),
@@ -12152,14 +12181,16 @@ mod tests {
         Buttons::new(Some(vnc_apple::EventCipher::new(&[0; 16])))
     }
 
-    /// A Mac is given the browser's click count with each press and release, in
-    /// Apple's encrypted input event; a move stays a plain pointer event.
+    /// A Mac is given the browser's click count with each press, in Apple's
+    /// encrypted input event, and the release repeats it, even one made up
+    /// with a count of one; a move stays a plain pointer event.
     #[test]
     fn a_macs_click_carries_the_browsers_count() {
         let buttons = apple_buttons();
-        let Buttons::Apple(cipher) = &buttons else {
+        let Buttons::Apple(apple) = &buttons else {
             unreachable!()
         };
+        let cipher = &apple.cipher;
         let mut mask = 0u8;
         let mut pos = (0, 0);
         let mut keys = HashMap::new();
@@ -12173,12 +12204,12 @@ mod tests {
             send(ClientMsg::MouseMove { x: 30, y: 40 }),
             vec![pointer_event(0, (30, 40)).to_vec()]
         );
-        for (pressed, mask) in [(true, 0x01), (false, 0x00)] {
+        for (pressed, clicks, mask) in [(true, 2, 0x01), (false, 1, 0x00)] {
             assert_eq!(
                 send(ClientMsg::MouseButton {
                     button: MouseButton::Left,
                     pressed,
-                    clicks: 2,
+                    clicks,
                 }),
                 vec![cipher.click(mask, (30, 40), 2)]
             );

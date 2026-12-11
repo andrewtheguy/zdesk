@@ -960,6 +960,13 @@ release goes as `0x10` with the browser's click count, and a move stays a plain
 pointer event. A session is refused on a Mac whose ServerInit does not list
 `0x10`.
 
+A release repeats its press's count, as AppKit's mouse-up does, so the release
+of a button the page or the session lost track of still matches its press.
+
+One case is not covered: in Combined Display a press between screens reaches no
+screen, but the browser still counts it. A press just inside a screen soon after
+can therefore arrive as the second click of a double-click.
+
 `0x10` is 18 bytes, numbers big-endian:
 
 | Bytes | |
