@@ -260,6 +260,15 @@ test("a decoder that converts the stream's black to limited range, and says so, 
 test("a browser with no decoder for the stream says no", async () => {
   browserWith({ takes: false });
   assert.equal(await chooseRdpH264(), false);
+  // Nothing was measured, and full screen may still be played: the stream is
+  // handed over saying limited range, which no decoder converts.
+  assert.equal(convertsToLimited(), null);
+  const set = (hex: string) =>
+    Uint8Array.from([0, 0, 0, 1, ...Buffer.from(hex, "hex")]);
+  assert.deepEqual(
+    forDecoder(set("274d00209590050065b0144804c4b4011e1a30046d0e1924")),
+    set("274d00209590050065b0140804c4b4011e1a30046d0e1924"),
+  );
   assert.equal(decodesRdpH264(), false);
   assert.deepEqual(chunks, [], "nothing was handed to a decoder it has not");
 });

@@ -442,7 +442,8 @@ test("an RDP host's stream goes to a decoder found converting its range saying l
   };
   const RDP = { decode: "avc1.4d4020", colour: { fullRange: true } };
   const asItCame = Buffer.from(key(full)).toString("hex");
-  assert.equal(handed(RDP), asItCame, "a decoder not found converting");
+  adoptDecoderRange(false);
+  assert.equal(handed(RDP), asItCame, "a decoder found not converting");
   adoptDecoderRange(true);
   try {
     assert.equal(handed(RDP), Buffer.from(key(limited)).toString("hex"));
@@ -452,6 +453,6 @@ test("an RDP host's stream goes to a decoder found converting its range saying l
       "a Mac's or wlshare's stream names no colour",
     );
   } finally {
-    adoptDecoderRange(false);
+    adoptDecoderRange(null);
   }
 });

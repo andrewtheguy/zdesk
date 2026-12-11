@@ -129,8 +129,6 @@ def said_limited(sps: bytes) -> bytes:
 def limited_units() -> None:
     """The units with every sequence parameter set saying limited range."""
     out = WORK / "units-limited.bin"
-    if out.exists():
-        return
     raw, at, units = (HERE / "units.bin").read_bytes(), 0, bytearray()
     while at < len(raw):
         (n,) = struct.unpack_from("<I", raw, at + 1)

@@ -1889,12 +1889,10 @@ the pipeline.
   decoder on Windows, told the colour, and Safari's on a Mac, untold, both draw
   within a step of the compositor; Chrome's hardware decoder on a Mac labels
   its pictures limited range, and its software decoder BT.601, and their
-  pictures are copied as before. Chrome's conversion on
-  a Mac is to eight bits and clamped before anything sees it, so a float texture
-  does not undo it. The browser fills in chroma between samples where the
-  compositor repeats each, a difference only at a colour's edge, and at a mask
-  rectangle's edge it fills from the sample past the mask, which holds whatever
-  the host's encoder left there. A still picture is the same either way; in
+  pictures are copied as before. The browser fills in chroma between samples
+  where the compositor repeats each, a difference only at a colour's edge, and
+  at a mask rectangle's edge it fills from the sample past the mask, which holds
+  whatever the host's encoder left there. A still picture is the same either way; in
   motion a flat colour can show a faint line along a mask edge, one pixel wide,
   that the copy never shows, since the compositor reads nothing past a mask.
 
@@ -1971,7 +1969,8 @@ the pipeline.
   decoder with `video_full_range_flag` cleared in its sequence parameter sets
   (`frontend/src/h264Range.ts`), for full screen and for the composed pipeline
   alike: the decoder then converts nothing, and its pictures hold the stream's
-  own samples, exactly. The gateway passes the stream as the host sent it.
+  own samples, exactly. A decoder that gave the page no picture to measure is
+  handed the stream the same way, since full screen may still be played on it. The gateway passes the stream as the host sent it.
 
   The whole picture is what the masks show. A unit's metablock names the
   rectangles of its picture to show, and the page paints the whole picture: over

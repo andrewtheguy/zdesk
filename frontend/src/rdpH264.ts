@@ -81,9 +81,12 @@ let answer: boolean | null = null;
 /**
  * Whether the decoder labelled its picture of the stream limited range and gave
  * its samples converted to it: black at 16, not 0. Found on the stream as it
- * says itself, before anything is handed over saying otherwise.
+ * says itself, before anything is handed over saying otherwise. `null` while no
+ * picture of it has been measured, which is where a decoder that gave none in
+ * time is left: full screen is offered on the browser's word alone
+ * (`decodesRdpVideo` in videoCodecs.ts), so such a decoder may still play one.
  */
-let squeezes = false;
+let squeezes: boolean | null = null;
 
 /**
  * The most a black sample can be and still be the stream's own: past it, the
@@ -158,7 +161,7 @@ async function decodeAUnitAtATime(): Promise<void> {
         data,
       );
       try {
-        squeezes = (await convertsBlack(frame)) || squeezes;
+        squeezes = (await convertsBlack(frame)) || squeezes === true;
         await copyIntoSharedMemory(frame);
       } finally {
         frame.close();
@@ -200,12 +203,15 @@ export function decodesRdpH264(): boolean {
  * An access unit of an RDP host's H.264 as this page's decoder is handed it:
  * saying limited range where the decoder was found converting a stream that says
  * full range, so that it converts nothing and its pictures hold the stream's own
- * samples (h264Range.ts); as it came everywhere else. Every unit goes through
- * here, since a host may send its parameter sets again at any of them. As it
- * came in a worker until `adoptDecoderRange` has told it what the page found.
+ * samples (h264Range.ts); as it came where it was found leaving the samples
+ * alone. A decoder that was not measured is handed it saying limited range too:
+ * that costs one that would not have converted only its pictures' label, which
+ * the page states itself, where the stream as it came would cost one that does
+ * convert the picture. Every unit goes through here, since a host may send its
+ * parameter sets again at any of them.
  */
 export function forDecoder(unit: Uint8Array): Uint8Array {
-  return squeezes ? sayingLimitedRange(unit) : unit;
+  return squeezes === false ? unit : sayingLimitedRange(unit);
 }
 
 /**
@@ -214,21 +220,21 @@ export function forDecoder(unit: Uint8Array): Uint8Array {
  */
 export function resetRdpH264ForTests(timeoutMs = 2000): void {
   answer = null;
-  squeezes = false;
+  squeezes = null;
   patienceMs = timeoutMs;
 }
 
 /**
  * Whether this page's decoder converts a stream that says full range to limited
- * range, under a label that says so. Only valid after `chooseRdpH264` has
- * resolved; told to the painter's worker, which does not share this module
- * (`adoptDecoderRange`).
+ * range, under a label that says so, and `null` where no picture of it was
+ * measured. Only valid after `chooseRdpH264` has resolved; told to the painter's
+ * worker, which does not share this module (`adoptDecoderRange`).
  */
-export function convertsToLimited(): boolean {
+export function convertsToLimited(): boolean | null {
   return squeezes;
 }
 
 /** What the page found its decoder doing to the stream's range, in a worker. */
-export function adoptDecoderRange(converted: boolean): void {
+export function adoptDecoderRange(converted: boolean | null): void {
   squeezes = converted;
 }
