@@ -23,12 +23,12 @@ session: one-pixel stripes of colour pairs of equal brightness, which 4:2:0
 turns grey, coloured text on grounds of equal brightness, and a card that moves
 for five seconds and rests for five. Look at it through the session at 1x.
 
-``/strokes.html`` is a second visual check, opened the same way: lettering of
-square pixels and line patches, in white as the reference and in saturated
-colours on black and on each other, at strokes of one, two or three device
-pixels. With full chroma every coloured row is as sharp as the white one and
-each line patch is its two colours; with chroma lost its lines are left as light
-and dark of one colour, grey for magenta and green, purple for red and blue.
+``/strokes.html`` is a second visual check, opened the same way: the patterns of
+https://burnintest.org/tools/chroma-subsampling-test/, pixel for pixel, drawn
+here so the check needs no outside page. Red, blue and magenta pixel lettering
+on mid grey over a black row of the same lettering, and a red and blue checker
+beside a white and black one, at strokes of one, two or three device pixels:
+compare each colour with its black-and-white reference.
 
     uv run tests/avc444/serve.py [--port 52899]
 
