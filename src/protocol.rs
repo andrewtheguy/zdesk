@@ -225,10 +225,9 @@ pub enum ClientMsg {
     /// Pointer moved to framebuffer coordinates (x, y).
     MouseMove { x: i32, y: i32 },
     /// A mouse button was pressed or released. `clicks` is the client's own click
-    /// count for the press — `MouseEvent.detail` in the browser — which still
-    /// rides the wire for any engine that has somewhere to put it, but neither
-    /// current engine does: RDP and VNC carry button state alone and leave the
-    /// guest to count.
+    /// count for the press — `MouseEvent.detail` in the browser. A Mac on Apple's
+    /// revision is given it with the press and the release; RDP and plain RFB
+    /// carry button state alone and leave the guest to count.
     MouseButton {
         button: MouseButton,
         pressed: bool,

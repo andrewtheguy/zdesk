@@ -551,6 +551,12 @@ enum MacRequest {
     },
     /// A PointerEvent's button mask.
     Pointer(u8),
+    /// An encrypted input event's pointer: its button mask and the click count
+    /// its count byte carries.
+    Click {
+        mask: u8,
+        clicks: u8,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1103,6 +1109,7 @@ async fn serve_fake_mac(
         records,
         write_half,
         writer,
+        keys.key,
         answer,
         requests,
         &mut actions,
@@ -1126,10 +1133,14 @@ async fn serve_fake_mac(
 }
 
 /// The record-layer half of [`serve_fake_mac`]: everything after the rekey.
+#[allow(clippy::too_many_arguments)]
 async fn serve_fake_mac_records(
     mut records: zdesk::vnc_record::RecordReader<tokio::net::tcp::OwnedReadHalf>,
     mut write_half: tokio::net::tcp::OwnedWriteHalf,
     mut writer: zdesk::vnc_record::RecordWriter,
+    // The record layer's key, which the encrypted input event's block is under:
+    // the Mac keys its decryptor for the event by the rekey it sends.
+    record_key: [u8; 16],
     answer: MacStream,
     requests: mpsc::UnboundedSender<MacRequest>,
     actions: &mut mpsc::UnboundedReceiver<MacAction>,
@@ -1290,6 +1301,23 @@ async fn serve_fake_mac_records(
                 let mut body = [0u8; 5];
                 records.read_exact(&mut body).await?;
                 let _ = requests.send(MacRequest::Pointer(body[0]));
+            }
+            // EncryptedInputEvent: a count byte, then one block under the record
+            // key in ECB, read by the daemon's offsets.
+            0x10 => {
+                use aes::Aes128;
+                use aes::cipher::{BlockCipherDecrypt as _, KeyInit as _};
+                let mut body = [0u8; 17];
+                records.read_exact(&mut body).await?;
+                let mut block: [u8; 16] = body[1..].try_into().unwrap();
+                Aes128::new(&record_key.into()).decrypt_block((&mut block).into());
+                assert_eq!(block[0], 0, "an encrypted pointer carries no key");
+                assert_eq!(block[10], 0xff, "an encrypted pointer is marked");
+                assert_eq!(body[0] & 1, 1, "a click carries its count");
+                let _ = requests.send(MacRequest::Click {
+                    mask: block[11],
+                    clicks: body[0] >> 1 & 7,
+                });
             }
             // SetServerScaling: a reserved byte and a big-endian `f64`, which the
             // Standard session asks for whenever its density differs from the
@@ -2857,7 +2885,8 @@ async fn standard_refuses_a_virtual_display_the_mac_does_not_offer() {
 /// cleartext prelude and record layer as High Performance, with no virtual display
 /// asked for — the session is the Mac's own screen, and arms the Mac's sender only
 /// once the screen's layout has come. A right-click rides the bit a Mac reads as
-/// its right button on this revision.
+/// its right button on this revision, in the encrypted input event with the
+/// browser's click count.
 #[tokio::test]
 async fn standard_speaks_apples_revision_on_the_physical_screen() {
     let (mac_port, mut requests, _actions, fake_mac) = spawn_fake_mac().await;
@@ -2898,7 +2927,7 @@ async fn standard_speaks_apples_revision_on_the_physical_screen() {
             let mask = loop {
                 match next_mac_request(&mut requests).await {
                     MacRequest::IncrementalFramebuffer => {}
-                    MacRequest::Pointer(mask) => break mask,
+                    MacRequest::Click { mask, clicks: 1 } => break mask,
                     other => panic!("expected the {button} button, got {other:?}"),
                 }
             };

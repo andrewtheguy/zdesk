@@ -59,6 +59,8 @@
 
 use std::collections::HashMap;
 
+use aes::Aes128;
+use aes::cipher::{BlockCipherEncrypt as _, KeyInit as _};
 use log::{debug, warn};
 
 use crate::config::StandardQuality;
@@ -451,6 +453,49 @@ pub fn scroll_wheel(
     msg
 }
 
+/// The cipher of Apple's encrypted input event (`0x10`): AES-128 in ECB under
+/// the record layer's key. The Mac keys the event's decryptor by authentication
+/// first, and again by each rekey it sends, from the key that rekey carries; the
+/// session's one rekey comes before any input, and a later one ends it.
+pub struct EventCipher(Aes128);
+
+impl EventCipher {
+    pub fn new(key: &[u8; 16]) -> Self {
+        Self(Aes128::new(key.into()))
+    }
+
+    /// A press or release of the pointer's buttons, as Apple's encrypted input
+    /// event (`0x10`) carries it: with the click count the press belongs to.
+    /// The plain pointer event carries none, and the Mac then chains clicks
+    /// itself, by a double-click interval its agent read when the user logged
+    /// in; given a count, it posts the event with that count and chains
+    /// nothing. So a double-click is one where the browser saw one, as in
+    /// Apple's viewer. See docs/apple-vnc-889.md, "A click carries its count".
+    ///
+    /// The message is the type, a byte of the count, then one AES block: no
+    /// key (byte 0 is 0), no time of the viewer's (bytes 6–9 all ones, which
+    /// the agent reads as "time it yourself"), and the pointer, marked by byte
+    /// 10, with its mask and position.
+    pub fn click(&self, mask: u8, (x, y): (u16, u16), clicks: u8) -> Vec<u8> {
+        /// The count's three bits.
+        const MAX_CLICKS: u8 = 7;
+        /// The low bit of the count's byte, saying the count is there.
+        const HAS_COUNT: u8 = 0x01;
+        let mut block = [0u8; 16];
+        block[6..10].copy_from_slice(&u32::MAX.to_be_bytes());
+        block[10] = 0xff;
+        block[11] = mask;
+        block[12..14].copy_from_slice(&x.to_be_bytes());
+        block[14..16].copy_from_slice(&y.to_be_bytes());
+        self.0.encrypt_block((&mut block).into());
+        let mut msg = Vec::with_capacity(18);
+        msg.push(ENCRYPTED_INPUT_EVENT);
+        msg.push(HAS_COUNT | clicks.clamp(1, MAX_CLICKS) << 1);
+        msg.extend_from_slice(&block);
+        msg
+    }
+}
+
 /// A glide's scroll, as a trackpad makes it: the scroll inside a series of the
 /// trackpad's own gesture events, which the Mac posts beside it. The series'
 /// start comes before a gesture's first scroll and its end after its last, and
@@ -790,6 +835,15 @@ const EVENT_2: u8 = 0x17;
 /// it by the wheel bits and sends it no gesture.
 pub fn takes_scroll(commands: &[u8; 16]) -> bool {
     accepts(commands, EVENT_2)
+}
+
+/// Apple's encrypted input event, which [`EventCipher::click`] builds.
+const ENCRYPTED_INPUT_EVENT: u8 = 0x10;
+
+/// Whether a Mac takes [`EventCipher::click`]: the command bitmap of its
+/// enhanced ServerInit lists the encrypted input event.
+pub fn takes_click_counts(commands: &[u8; 16]) -> bool {
+    accepts(commands, ENCRYPTED_INPUT_EVENT)
 }
 
 /// Whether the command bitmap lists client message `kind`, most significant bit
@@ -1508,6 +1562,51 @@ mod tests {
         without[2] &= !0x01;
         assert!(!takes_scroll(&without));
         assert!(holds_high_performance(&without), "nothing else is cleared");
+    }
+
+    #[test]
+    fn a_click_count_needs_the_mac_to_accept_the_encrypted_input_event() {
+        let macvm = [
+            0xbf, 0xf6, 0xe7, 0x2f, 0xec, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert!(takes_click_counts(&macvm));
+        let mut without = macvm;
+        without[2] &= !0x80;
+        assert!(!takes_click_counts(&without));
+        assert!(takes_scroll(&without), "nothing else is cleared");
+    }
+
+    /// The block decrypted the way the Mac decrypts it, AES-128-ECB under the
+    /// same key, and read by the daemon's offsets.
+    #[test]
+    fn a_click_is_the_pointer_in_an_encrypted_block_with_its_count() {
+        use aes::cipher::BlockCipherDecrypt as _;
+        let key = *b"0123456789abcdef";
+        let msg = EventCipher::new(&key).click(0x01, (0x0102, 0x0304), 2);
+        assert_eq!(msg.len(), 18);
+        assert_eq!(msg[0], 0x10);
+        assert_eq!(msg[1] & 1, 1, "a count is given");
+        assert_eq!(msg[1] >> 1 & 7, 2);
+        let mut block: [u8; 16] = msg[2..].try_into().unwrap();
+        assert_ne!(block[10], 0xff, "the block goes encrypted");
+        Aes128::new(&key.into()).decrypt_block((&mut block).into());
+        assert_eq!(
+            block,
+            [
+                0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x01, 0x02, 0x03, 0x04
+            ]
+        );
+    }
+
+    #[test]
+    fn a_click_count_fits_its_three_bits() {
+        let cipher = EventCipher::new(&[0; 16]);
+        let count = |clicks| cipher.click(0, (0, 0), clicks)[1] >> 1;
+        assert_eq!(count(1), 1);
+        assert_eq!(count(3), 3);
+        assert_eq!(count(7), 7);
+        assert_eq!(count(9), 7);
+        assert_eq!(count(255), 7);
     }
 
     #[test]

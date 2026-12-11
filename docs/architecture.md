@@ -3864,7 +3864,10 @@ asks for that layer only under a preference that is off by default; zDesk always
 does. `src/vnc_record.rs` is that transport, exposed to the rest of the engine as
 an ordinary `AsyncRead` and a per-message sink; `src/vnc_apple.rs` is the message
 and payload layer above it. The Mac reads the pointer mask positionally on this
-revision, so right and middle swap bits for both subtypes.
+revision, so right and middle swap bits for both subtypes. A press or release goes
+in Apple's encrypted input event with the browser's click count, so the Mac never
+chains clicks by its own login-time double-click interval (see
+[A click carries its count](apple-vnc-889.md#a-click-carries-its-count)).
 
 **High Performance mode is a virtual-display mode.** (So, unofficially, is `ard`
 with `virtual_display = true`: everything in this paragraph about the display and

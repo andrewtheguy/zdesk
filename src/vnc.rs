@@ -2611,11 +2611,12 @@ async fn session(
         width,
         height,
         macos,
-        apple,
+        apple: events,
         poll,
         media,
         passthrough,
     } = connected;
+    let apple = events.is_some();
     info!("vnc: connected, desktop {width}x{height} px (macos={macos})");
     if sink
         .msg(ServerMsg::Resize {
@@ -2665,6 +2666,7 @@ async fn session(
                 .then(|| config.opening_size(choices.size, display)),
             hp_opening: virtual_display.then(|| config.opening_size(choices.size, display)),
             apple,
+            events,
             virtual_display,
             wlshare_audio,
             audio_rate: crate::config::AudioPlan::default().bitrate_bps,
@@ -2732,6 +2734,9 @@ struct Flags {
     /// Apple subtypes negotiate: the read loop's ZRLE stream, cursor cache and
     /// display list, and the Mac's reading of the pointer mask.
     apple: bool,
+    /// The cipher of Apple's encrypted input event, which carries a click's
+    /// count to the Mac: on Apple's revision, and `None` everywhere else.
+    events: Option<vnc_apple::EventCipher>,
     /// Whether the session opened one of the Mac's virtual displays during setup —
     /// High Performance mode, or `ard` with the unofficial `virtual_display` key —
     /// which is what a resize replaces the mode of. Plain `ard` shares the
@@ -2789,8 +2794,10 @@ struct Connected {
     height: u16,
     /// Whether the server is macOS Screen Sharing — see [`is_macos_server`].
     macos: bool,
-    /// Whether the preface negotiated Apple's display/cursor encodings.
-    apple: bool,
+    /// Apple's revision: the preface negotiated Apple's display/cursor
+    /// encodings, and the Mac takes the pointer's clicks in its encrypted input
+    /// event, under this cipher. `None` from every other server.
+    apple: Option<vnc_apple::EventCipher>,
     /// Whether the client drives the update cycle: one request, one update, repeat.
     ///
     /// True on High Performance, where a pending pasteboard fetch pauses the next
@@ -3222,7 +3229,7 @@ async fn rfb38_preface(
         width: server.width,
         height: server.height,
         macos,
-        apple: false,
+        apple: None,
         poll: true,
         media: None,
         passthrough,
@@ -3546,6 +3553,17 @@ async fn apple_preface(
          list the second event message (0x17), which is how a scroll is sent to a Mac. \
          Connect it as a plain VNC server, without a subtype"
     );
+    // A click goes to a Mac with its count, in Apple's encrypted input event, so
+    // that the Mac's own double-click interval never decides it.
+    anyhow::ensure!(
+        server
+            .apple_commands
+            .as_ref()
+            .is_some_and(vnc_apple::takes_click_counts),
+        "this Mac does not take Screen Sharing's encrypted input event: its ServerInit \
+         does not list message 0x10, which is how a click's count is sent to a Mac. \
+         Connect it as a plain VNC server, without a subtype"
+    );
     // How many virtual displays the session asks for. The Mac says how many it
     // will create, and holds a configuration naming more to that many without a
     // word, which would leave this side waiting on a display that never comes.
@@ -3637,7 +3655,7 @@ async fn apple_preface(
         width: server.width,
         height: server.height,
         macos,
-        apple: true,
+        apple: Some(vnc_apple::EventCipher::new(&keys.key)),
         poll: media_stream,
         media: receive.map(|receive| MediaStream::new(route, receive, displays)),
         passthrough: None,
@@ -3728,6 +3746,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
         kept,
         hp_opening,
         apple,
+        events,
         virtual_display,
         wlshare_audio,
         audio_rate,
@@ -3918,7 +3937,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
     // tracked here — every key event carries the browser's authoritative lock
     // state (see [`ClientMsg::Key`]).
     let mut pressed_keys: HashMap<String, u32> = HashMap::new();
-    let buttons = Buttons::new(apple);
+    let buttons = Buttons::new(events);
     let mut held = HeldMotion::default();
     // The pointer is between Combined Display's screens, where it was last moved.
     let mut off_screen = false;
@@ -8743,12 +8762,45 @@ enum Buttons {
     /// The RFB convention: bit 2 = middle, bit 3 = right.
     Rfb,
     /// A Mac's positional reading on 003.889: bit 2 = right, bit 3 = middle.
-    Apple,
+    /// A press or release goes in Apple's encrypted input event, with its click
+    /// count ([`ApplePointer`]). Boxed: an AES key schedule, many times the size
+    /// of the other variant.
+    Apple(Box<ApplePointer>),
+}
+
+/// A Mac's buttons on Apple's revision: the cipher a press or release goes under
+/// ([`vnc_apple::EventCipher::click`]), and the click count each button was last
+/// pressed with, which its release repeats as AppKit's mouse-up does. A release
+/// the page or the session makes up for a button it lost track of says one
+/// click, whatever the press was.
+struct ApplePointer {
+    cipher: vnc_apple::EventCipher,
+    /// By mask bit: left, then the two the Mac reads as right and middle.
+    presses: std::cell::Cell<[u8; 3]>,
+}
+
+impl ApplePointer {
+    /// The encrypted event for `bit` going down or up, with the mask it leaves.
+    fn click(&self, bit: u8, pressed: bool, clicks: u8, mask: u8, at: (u16, u16)) -> Vec<u8> {
+        let mut presses = self.presses.get();
+        let button = bit.trailing_zeros() as usize;
+        if pressed {
+            presses[button] = clicks;
+            self.presses.set(presses);
+        }
+        self.cipher.click(mask, at, presses[button])
+    }
 }
 
 impl Buttons {
-    fn new(apple: bool) -> Self {
-        if apple { Self::Apple } else { Self::Rfb }
+    /// Apple's revision when its session has the cipher of its input events.
+    fn new(apple: Option<vnc_apple::EventCipher>) -> Self {
+        apple.map_or(Self::Rfb, |cipher| {
+            Self::Apple(Box::new(ApplePointer {
+                cipher,
+                presses: std::cell::Cell::new([1; 3]),
+            }))
+        })
     }
 
     /// The mask bit this button sets, or `None` for a button no server reads.
@@ -8761,8 +8813,8 @@ impl Buttons {
             (_, MouseButton::Left) => Some(0x01),
             (Self::Rfb, MouseButton::Middle) => Some(0x02),
             (Self::Rfb, MouseButton::Right) => Some(0x04),
-            (Self::Apple, MouseButton::Middle) => Some(0x04),
-            (Self::Apple, MouseButton::Right) => Some(0x02),
+            (Self::Apple(_), MouseButton::Middle) => Some(0x04),
+            (Self::Apple(_), MouseButton::Right) => Some(0x02),
             (_, MouseButton::Back | MouseButton::Forward) => None,
         }
     }
@@ -8810,10 +8862,13 @@ fn translate_input(
             *last_pos = (clamp_u16(x), clamp_u16(y));
             vec![pointer_event(*button_mask, *last_pos).to_vec()]
         }
-        // `clicks` goes nowhere: RFB carries a button mask alone, and the guest
-        // counts the clicks itself from the events it receives.
+        // RFB carries a button mask alone, and the server counts the clicks
+        // itself from the events it receives. A Mac on Apple's revision is given
+        // the browser's count instead, in Apple's encrypted input event.
         ClientMsg::MouseButton {
-            button, pressed, ..
+            button,
+            pressed,
+            clicks,
         } => {
             let Some(bit) = buttons.bit(button) else {
                 return Vec::new();
@@ -8825,10 +8880,11 @@ fn translate_input(
             }
             // A click is no part of a scroll's gesture.
             let ended = wheel.end_gesture(*last_pos);
-            ended
-                .into_iter()
-                .chain([pointer_event(*button_mask, *last_pos).to_vec()])
-                .collect()
+            let event = match buttons {
+                Buttons::Apple(apple) => apple.click(bit, pressed, clicks, *button_mask, *last_pos),
+                Buttons::Rfb => pointer_event(*button_mask, *last_pos).to_vec(),
+            };
+            ended.into_iter().chain([event]).collect()
         }
         ClientMsg::Wheel { dx, dy, unit } => {
             // A wheel pulse is a press+release of buttons 4-7 (mask bits 3-6):
@@ -12070,9 +12126,15 @@ mod tests {
     /// macOS 26.6: see [`Buttons`].
     #[test]
     fn apples_revision_swaps_the_middle_and_right_mask_bits() {
-        for (buttons, right_bit, middle_bit) in
-            [(Buttons::Rfb, 0x04u8, 0x02u8), (Buttons::Apple, 0x02, 0x04)]
-        {
+        // What a press of mask `bit` is on each dialect's wire.
+        let event = |buttons: &Buttons, bit| match buttons {
+            Buttons::Rfb => pointer_event(bit, (10, 20)).to_vec(),
+            Buttons::Apple(apple) => apple.cipher.click(bit, (10, 20), 1),
+        };
+        for (buttons, right_bit, middle_bit) in [
+            (Buttons::Rfb, 0x04u8, 0x02u8),
+            (apple_buttons(), 0x02, 0x04),
+        ] {
             for (button, bit) in [
                 (MouseButton::Right, right_bit),
                 (MouseButton::Middle, middle_bit),
@@ -12092,7 +12154,7 @@ mod tests {
                     &mut Wheel::new(true),
                     false,
                 );
-                assert_eq!(bytes, vec![pointer_event(bit, (10, 20)).to_vec()]);
+                assert_eq!(bytes, vec![event(&buttons, bit)]);
             }
             // Left is bit 1 in both dialects.
             let mut mask = 0u8;
@@ -12110,7 +12172,47 @@ mod tests {
                 &mut Wheel::new(true),
                 false,
             );
-            assert_eq!(bytes, vec![pointer_event(0x01, (10, 20)).to_vec()]);
+            assert_eq!(bytes, vec![event(&buttons, 0x01)]);
+        }
+    }
+
+    /// A Mac on Apple's revision, its input events under a key of zeros.
+    fn apple_buttons() -> Buttons {
+        Buttons::new(Some(vnc_apple::EventCipher::new(&[0; 16])))
+    }
+
+    /// A Mac is given the browser's click count with each press, in Apple's
+    /// encrypted input event, and the release repeats it, even one made up
+    /// with a count of one; a move stays a plain pointer event.
+    #[test]
+    fn a_macs_click_carries_the_browsers_count() {
+        let buttons = apple_buttons();
+        let Buttons::Apple(apple) = &buttons else {
+            unreachable!()
+        };
+        let cipher = &apple.cipher;
+        let mut mask = 0u8;
+        let mut pos = (0, 0);
+        let mut keys = HashMap::new();
+        let mut wheel = Wheel::new(true);
+        let mut send = |input| {
+            translate_input(
+                input, &buttons, &mut mask, &mut pos, &mut keys, &mut wheel, true,
+            )
+        };
+        assert_eq!(
+            send(ClientMsg::MouseMove { x: 30, y: 40 }),
+            vec![pointer_event(0, (30, 40)).to_vec()]
+        );
+        for (pressed, clicks, mask) in [(true, 2, 0x01), (false, 1, 0x00)] {
+            assert_eq!(
+                send(ClientMsg::MouseButton {
+                    button: MouseButton::Left,
+                    pressed,
+                    clicks,
+                }),
+                vec![cipher.click(mask, (30, 40), 2)]
+            );
         }
     }
 
@@ -12242,7 +12344,7 @@ mod tests {
                     dy: dy / Wheel::LINE_PX,
                     unit: WheelUnit::Line,
                 },
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut 0x01,
                 &mut (0x0190, 0x012C),
                 &mut HashMap::new(),
@@ -12301,7 +12403,7 @@ mod tests {
         let send = |wheel: &mut Wheel, input| {
             translate_input(
                 input,
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut 0,
                 &mut (0x0102, 0x0304),
                 &mut HashMap::new(),
@@ -12334,7 +12436,7 @@ mod tests {
         let send = |wheel: &mut Wheel, input| {
             translate_input(
                 input,
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut 0,
                 &mut (10, 20),
                 &mut HashMap::new(),
@@ -12393,7 +12495,7 @@ mod tests {
         let send = |wheel: &mut Wheel, input| {
             translate_input(
                 input,
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut 0,
                 &mut (0x0102, 0x0304),
                 &mut HashMap::new(),
@@ -12438,7 +12540,7 @@ mod tests {
         let mut send = |wheel: &mut Wheel, input| {
             translate_input(
                 input,
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut mask,
                 &mut (10, 20),
                 &mut HashMap::new(),
@@ -12509,7 +12611,11 @@ mod tests {
             },
         );
         assert_eq!(phases(&sent), [4]);
-        assert_eq!(sent.last().map(Vec::len), Some(6), "the click after it");
+        assert_eq!(
+            sent.last().map(|click| (click[0], click.len())),
+            Some((0x10, 18)),
+            "the click after it, in the encrypted input event"
+        );
         assert!(wheel.end_gesture((0, 0)).is_empty());
     }
 
@@ -12528,7 +12634,7 @@ mod tests {
         };
         let opened = translate_input(
             swipe(8.0, 1.0),
-            &Buttons::Apple,
+            &apple_buttons(),
             &mut 0,
             &mut pos,
             &mut HashMap::new(),
@@ -12552,7 +12658,7 @@ mod tests {
         assert!(held.holds_scroll());
         let sent = held_messages(
             &mut held,
-            &Buttons::Apple,
+            &apple_buttons(),
             &mut 0,
             &mut pos,
             &mut HashMap::new(),
@@ -12583,7 +12689,7 @@ mod tests {
                     dy,
                     unit: WheelUnit::Pixel,
                 },
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut 0,
                 &mut (10, 20),
                 &mut HashMap::new(),
@@ -12626,7 +12732,7 @@ mod tests {
         let mut send = |dy: f32, unit| {
             translate_input(
                 ClientMsg::Wheel { dx: 0.0, dy, unit },
-                &Buttons::Apple,
+                &apple_buttons(),
                 &mut 0,
                 &mut (10, 20),
                 &mut HashMap::new(),
@@ -12652,7 +12758,7 @@ mod tests {
                 dy: 1.1,
                 unit: WheelUnit::Pixel,
             },
-            &Buttons::Apple,
+            &apple_buttons(),
             &mut 0,
             &mut (10, 20),
             &mut HashMap::new(),
