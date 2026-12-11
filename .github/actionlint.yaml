@@ -1,0 +1,7 @@
+# actionlint 1.7.12 (the latest release) does not know GitHub's ubuntu-26.04
+# runner images yet; release.yml pins them. Listing them here stops the
+# unknown-label error. Remove the list once actionlint knows them.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm
