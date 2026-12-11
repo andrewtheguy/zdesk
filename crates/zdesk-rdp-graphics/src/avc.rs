@@ -316,65 +316,6 @@ pub struct Picture {
     pub height: u32,
 }
 
-/// A limited-range luma sample, 16 to 235, back at the full range the stream has.
-const LUMA_FROM_LIMITED: [u8; 256] = from_limited(16, 219);
-/// A limited-range chroma sample, 16 to 240 about 128, back at the full range.
-const CHROMA_FROM_LIMITED: [u8; 256] = from_limited(128, 224);
-
-/// The table taking a sample of `span` steps from `zero` up to the full 255,
-/// rounded half away from zero.
-const fn from_limited(zero: i32, span: i32) -> [u8; 256] {
-    let full_zero = if zero == 16 { 0 } else { 128 };
-    let mut table = [0; 256];
-    let mut at = 0;
-    while at < 256 {
-        let d = at as i32 - zero;
-        let scaled = (d.abs() * 255 * 2 + span) / (span * 2);
-        let n = full_zero + if d < 0 { -scaled } else { scaled };
-        table[at] = if n < 0 {
-            0
-        } else if n > 255 {
-            255
-        } else {
-            n as u8
-        };
-        at += 1;
-    }
-    table
-}
-
-impl Picture {
-    /// Take samples a decoder squeezed into limited range back to the full range
-    /// the host coded them at, which is what the compositor reads. A browser's
-    /// decoder may convert the range though it was told the stream's, and say so in
-    /// its picture's label: Chrome's on a Mac, through VideoToolbox. Rows outside
-    /// the bytes are left alone; reading the picture reports them.
-    pub fn expand_limited_range(&mut self) {
-        let (width, height) = (self.width as usize, self.height as usize);
-        let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
-        let luma = (height, width, &LUMA_FROM_LIMITED);
-        let chroma = |row_bytes| (chroma_height, row_bytes, &CHROMA_FROM_LIMITED);
-        let planes = match self.samples {
-            Samples::I420 { y, u, v } => vec![
-                (y, luma),
-                (u, chroma(chroma_width)),
-                (v, chroma(chroma_width)),
-            ],
-            Samples::Nv12 { y, uv } => vec![(y, luma), (uv, chroma(chroma_width * 2))],
-        };
-        for (plane, (rows, row_bytes, table)) in planes {
-            for row in 0..rows {
-                let start = plane.offset + row * plane.stride;
-                if let Some(samples) = self.data.get_mut(start..start + row_bytes) {
-                    for sample in samples {
-                        *sample = table[usize::from(*sample)];
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// A rectangle in picture pixels, right and bottom exclusive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Area {
@@ -1103,66 +1044,6 @@ mod tests {
         CMD_CREATE_SURFACE, CMD_DELETE_SURFACE, CMD_WIRE_TO_SURFACE_1, PIXEL_XRGB_8888, pdu,
     };
     use crate::proto::wire::Writer;
-
-    /// A full-range sample as a decoder converting to limited range gives it, as
-    /// Chrome's VideoToolbox decoder was measured to (0, 25, 128, 204, 255 to 16,
-    /// 37, 126, 191, 235).
-    fn squeezed(sample: u8, zero: f64, span: f64) -> u8 {
-        let full_zero = if zero == 16.0 { 0.0 } else { 128.0 };
-        (zero + (f64::from(sample) - full_zero) * span / 255.0).round() as u8
-    }
-
-    #[test]
-    fn a_limited_range_picture_comes_back_to_full_range() {
-        let (luma_zero, luma_span) = (16.0, 219.0);
-        let (chroma_zero, chroma_span) = (128.0, 224.0);
-        assert_eq!(
-            [0, 25, 128, 204, 255].map(|s| squeezed(s, luma_zero, luma_span)),
-            [16, 37, 126, 191, 235]
-        );
-        // An NV12 picture 256 wide, two rows, each row padded by four bytes that
-        // are no sample: every level in its luma, and every chroma pair.
-        let (width, stride) = (256usize, 260usize);
-        let mut data = vec![0xAA; stride * 3];
-        for row in 0..2 {
-            for x in 0..width {
-                data[row * stride + x] = squeezed(x as u8, luma_zero, luma_span);
-            }
-        }
-        for x in 0..width {
-            data[2 * stride + x] = squeezed(x as u8, chroma_zero, chroma_span);
-        }
-        let mut picture = Picture {
-            data,
-            samples: Samples::Nv12 {
-                y: Plane { offset: 0, stride },
-                uv: Plane {
-                    offset: stride * 2,
-                    stride,
-                },
-            },
-            left: 0,
-            top: 0,
-            width: width as u32,
-            height: 2,
-        };
-        picture.expand_limited_range();
-        for row in 0..2 {
-            for x in 0..width {
-                let got = picture.data[row * stride + x];
-                assert!(got.abs_diff(x as u8) <= 1, "luma {x} came back as {got}");
-            }
-            assert_eq!(
-                picture.data[row * stride + width..(row + 1) * stride],
-                [0xAA; 4]
-            );
-        }
-        for x in 0..width {
-            let got = picture.data[2 * stride + x];
-            assert!(got.abs_diff(x as u8) <= 1, "chroma {x} came back as {got}");
-        }
-        assert_eq!(picture.data[2 * stride + width..], [0xAA; 4]);
-    }
 
     /// A YUV444 picture, and the two YUV420 views a host makes of it under either
     /// layout — the forward side of [MS-RDPEGFX] 3.3.8.3.2 and 3.3.8.3.3, written

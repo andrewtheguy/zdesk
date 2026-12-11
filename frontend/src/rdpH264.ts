@@ -23,15 +23,19 @@
 // that says no is passed a pipeline the host was told to keep H.264 out of.
 //
 // The same stream says what the decoder does to the stream's range. The host's
-// H.264 is full range, and the decoder is told so; one that labels its picture
-// limited range anyway may have converted the samples to limited range, as
-// Chrome 159's on an M4 Mac does, or left them as they were under a wrong label,
-// as Chrome 155's on an M2 Max Mac was measured drawing. The stream is black, so
-// its samples tell the two apart: 0 as coded, 16 converted (`limitedSamples`).
-// A decoder that holds its first picture back gives none to measure, and full
-// screen, which plays the stream as video, takes its pictures as full range.
+// H.264 says it is full range, and a decoder that gives limited-range pictures
+// whatever the stream says converts it: Chrome's on a Mac, which has
+// VideoToolbox convert each picture it decoded, and that conversion moves the
+// chroma as well (h264Range.ts). A decoder that labels its picture limited range
+// may instead have left the samples as they were under a wrong label, as Chrome
+// 155's on an M2 Max Mac was measured drawing. The stream is black, so its
+// samples tell the two apart: 0 as coded, 16 converted. Where they were
+// converted, a session hands the decoder the host's stream saying limited range
+// (`forDecoder`), which leaves it nothing to convert. A decoder that holds its
+// first picture back gives none to measure, and is handed the stream as it came.
 
 import { createEgfxVideo } from "./egfxVideo.ts";
+import { sayingLimitedRange } from "./h264Range.ts";
 
 /**
  * The stream asked about: what a Windows 11 host sent at 1280×800, as its sequence
@@ -76,7 +80,8 @@ let answer: boolean | null = null;
 
 /**
  * Whether the decoder labelled its picture of the stream limited range and gave
- * its samples converted to it: black at 16, not 0.
+ * its samples converted to it: black at 16, not 0. Found on the stream as it
+ * says itself, before anything is handed over saying otherwise.
  */
 let squeezes = false;
 
@@ -192,15 +197,15 @@ export function decodesRdpH264(): boolean {
 }
 
 /**
- * Whether a decoded picture of an RDP host's H.264 holds samples converted to
- * limited range, to be taken back to full range wherever the page copies them: it
- * is labelled limited range, and the decoder was found converting the stream's
- * black under that label. A picture so labelled by a decoder that was not found
- * converting holds the stream's own full-range samples. False in a worker until
- * `adoptDecoderRange` has told it what the page found.
+ * An access unit of an RDP host's H.264 as this page's decoder is handed it:
+ * saying limited range where the decoder was found converting a stream that says
+ * full range, so that it converts nothing and its pictures hold the stream's own
+ * samples (h264Range.ts); as it came everywhere else. Every unit goes through
+ * here, since a host may send its parameter sets again at any of them. As it
+ * came in a worker until `adoptDecoderRange` has told it what the page found.
  */
-export function limitedSamples(frame: Pick<VideoFrame, "colorSpace">): boolean {
-  return squeezes && frame.colorSpace.fullRange === false;
+export function forDecoder(unit: Uint8Array): Uint8Array {
+  return squeezes ? sayingLimitedRange(unit) : unit;
 }
 
 /**
@@ -214,9 +219,10 @@ export function resetRdpH264ForTests(timeoutMs = 2000): void {
 }
 
 /**
- * Whether this page's decoder converts the stream's samples to limited range under
- * a label that says so. Only valid after `chooseRdpH264` has resolved; told to the
- * painter's worker, which does not share this module (`adoptDecoderRange`).
+ * Whether this page's decoder converts a stream that says full range to limited
+ * range, under a label that says so. Only valid after `chooseRdpH264` has
+ * resolved; told to the painter's worker, which does not share this module
+ * (`adoptDecoderRange`).
  */
 export function convertsToLimited(): boolean {
   return squeezes;

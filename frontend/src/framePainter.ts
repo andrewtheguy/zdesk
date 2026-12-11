@@ -38,6 +38,7 @@ import {
   type TileMsg,
   type VideoMsg,
 } from "./protocol.ts";
+import { forDecoder } from "./rdpH264.ts";
 import { reconnect } from "./reconnect.ts";
 import { createRegionStreams, type RegionStreams } from "./regionStreams.ts";
 import { type DecodedPicture, isSoftwarePlanes } from "./softwareDecoder.ts";
@@ -749,7 +750,7 @@ export function createFramePainter(options: {
       current.video ??= makeGraphicsVideo();
       const frame = await current.video.decode(
         found.unit,
-        commands.subarray(found.unit.start, found.unit.end),
+        forDecoder(commands.subarray(found.unit.start, found.unit.end)),
       );
       if (!(await handOver(current, compositor, found, frame, plan, shown))) {
         return false;
