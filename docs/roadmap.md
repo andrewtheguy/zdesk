@@ -33,26 +33,38 @@ to the same rate control:
   MS-RDPEMT text on network detection and multitransport say of it, read from
   the specifications rather than recalled.
 
-### H.264 full screen as the first choice for a host that encodes on its GPU
+### H.264 full screen out of beta, for a host that encodes on its GPU
 
 A Windows host set up to encode its H.264 on its GPU
 ([Setting a host up for 4:4:4](rdp-client.md#setting-a-host-up-for-444)) sends
 *H.264 full screen* at full chroma: AVC444v2's two pictures, which the page puts
-back together with WebGL 2. Checked by eye against a chroma test card in Safari
-on a Mac and on iOS (2026-12-10), the picture was 4:4:4. From such a host it is
-the better picture of the two. High quality's has shown artifacts now and then.
-It is also composed from the pipeline's codecs in the page's WebAssembly, where
-full screen is played by the browser's own video decoder.
+back together with WebGL 2. The Info card's *Host's picture* row says which a
+session gets: *H.264 at 4:4:4* once the first chroma view has come, and *H.264 at
+4:2:0* before it and from a host that encodes in software. From such a host it
+is meant to be the better picture of the two: High quality's has shown artifacts
+now and then, and it is composed from the pipeline's codecs in the page's
+WebAssembly, where full screen is played by the browser's own video decoder.
 
-So once full screen is out of beta, the plan is to promote it in the picker
-and the guide as the preferred choice for a host that encodes on its GPU. That
-means listing it first among the picture choices, and rewording its note,
-High quality's and the guide to say it is the better picture from such a host.
-The note and the guide should also say that a host encoding in software sends
-it at 4:2:0, where High quality stays the better choice. That is advice to the
-user, who knows how their host is set up. Nothing detects how a host encodes,
-and the position is the same for every target. The choices offered and how one
-is picked stay as they are.
+Against such a host (2026-12-10 and 11), a card of one-pixel colour stripes came
+back pixel for pixel, and its coloured text clean, in Chromium decoding in
+software and in Chromium on Windows decoding on an Intel GPU; in Safari on a Mac
+and on iOS the text looked clean too, and their decoders gave every sample of a
+recorded stream exactly. Chrome on a Mac decoding in hardware dotted the
+coloured text, its own fault rather than VideoToolbox's, and is now asked for
+its software decoder ([4:4:4 and the host's
+policy](rdp-client.md#444-and-the-hosts-policy)).
+
+So full screen stays in beta, and what it mainly waits on is Chrome's hardware
+path: finding where Chrome on a Mac gets the samples wrong (`tests/avc444` shows
+it), so that Chrome there decodes full screen in hardware, as every other
+browser does, rather than in software as a stopgap. The dotted lines a moving
+box left behind want explaining too. Neither is for the release that brings the
+Info row and the stopgap. Out of beta it stays second in the picker: encoding on
+the GPU is a host's own policy, not Windows' default, and nothing tells the
+gateway before connecting whether a host has it. Its note and the guide would
+then recommend it for a host set up that way, and say that a host encoding in
+software sends it at 4:2:0, where High quality stays the better choice. The
+choices offered and how one is picked stay as they are.
 
 ### A second display's tab that says when the session's page is gone
 

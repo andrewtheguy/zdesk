@@ -2096,7 +2096,11 @@ async fn active_loop(
                         }
                     }
                     Event::Drawn(fidelity) => {
-                        let msg = ServerMsg::HostPicture { lossless: fidelity.lossless(), codecs: fidelity.names() };
+                        let msg = ServerMsg::HostPicture {
+                            lossless: fidelity.lossless(),
+                            codecs: fidelity.names(),
+                            h264_chroma: fidelity.h264_chroma().map(|chroma| chroma.name()),
+                        };
                         sink.msg(msg.clone()).await?;
                         if let Some(tab) = &mut tab {
                             tab.msg(msg.clone()).await;

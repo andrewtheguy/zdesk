@@ -177,11 +177,18 @@ export function renderLabel(plan: string): string {
 export interface HostPicture {
   lossless: boolean;
   codecs: string[];
+  /**
+   * The chroma of its H.264: 4:4:4 once an AVC444 chroma view has come, which a
+   * Windows host sends only when it encodes on its GPU, and 4:2:0 before; null
+   * without H.264.
+   */
+  h264Chroma: "4:4:4" | "4:2:0" | null;
 }
 
 /**
  * The Host's picture row of an RDP session with the graphics pipeline: whether
- * what the host has drawn so far is lossless, and with which codecs.
+ * what the host has drawn so far is lossless, with which codecs, and the chroma
+ * of its H.264, since AVC444v2 is 4:2:0 without its chroma views.
  * Null on any other session, which has no row; an empty list is a pipeline that
  * has drawn nothing yet.
  */
@@ -189,7 +196,10 @@ export function hostPictureLabel(picture: HostPicture): string {
   if (picture.codecs.length === 0) {
     return t("info.hostPicture.nothing");
   }
-  const codecs = picture.codecs.join(", ");
+  const named = picture.codecs.join(", ");
+  const codecs = picture.h264Chroma
+    ? `${named}, ${t("info.hostPicture.h264Chroma", { chroma: picture.h264Chroma })}`
+    : named;
   return picture.lossless
     ? t("info.hostPicture.lossless", { codecs })
     : t("info.hostPicture.lossy", { codecs });

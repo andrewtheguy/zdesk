@@ -2488,7 +2488,7 @@ export function useRemoteDesktop(
           painter()?.startGraphics();
           regionMarks.clear();
           setVideoStream({ decode: "", composed: true });
-          setHostPicture({ lossless: true, codecs: [] });
+          setHostPicture({ lossless: true, codecs: [], h264Chroma: null });
           break;
         case "standardStart":
           // Queued the same way: the picture's first rectangle must find a
@@ -2533,7 +2533,11 @@ export function useRemoteDesktop(
           regionMarks.set(msg.stream, msg);
           break;
         case "hostPicture":
-          setHostPicture({ lossless: msg.lossless, codecs: msg.codecs });
+          setHostPicture({
+            lossless: msg.lossless,
+            codecs: msg.codecs,
+            h264Chroma: msg.h264Chroma,
+          });
           break;
         case "graphicsView":
           handleGraphicsView(msg);

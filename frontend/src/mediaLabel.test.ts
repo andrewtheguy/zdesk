@@ -213,19 +213,43 @@ test("the Render row waits for the target, then names its picture", () => {
 
 test("an RDP host's picture says whether it is lossless, and with what", () => {
   assert.equal(
-    hostPictureLabel({ lossless: true, codecs: [] }),
+    hostPictureLabel({ lossless: true, codecs: [], h264Chroma: null }),
     "Nothing drawn yet",
   );
   assert.equal(
-    hostPictureLabel({ lossless: true, codecs: ["Uncompressed", "Planar"] }),
+    hostPictureLabel({
+      lossless: true,
+      codecs: ["Uncompressed", "Planar"],
+      h264Chroma: null,
+    }),
     "Lossless (Uncompressed, Planar)",
   );
   assert.equal(
     hostPictureLabel({
       lossless: false,
       codecs: ["ClearCodec with NSCodec", "RemoteFX Progressive"],
+      h264Chroma: null,
     }),
     "Lossy (ClearCodec with NSCodec, RemoteFX Progressive): the host's image quality policy is not Lossless",
+  );
+});
+
+test("an RDP host's H.264 says its chroma, since AVC444v2 is 4:2:0 without chroma views", () => {
+  assert.equal(
+    hostPictureLabel({
+      lossless: false,
+      codecs: ["AVC444v2"],
+      h264Chroma: "4:2:0",
+    }),
+    "Lossy (AVC444v2, H.264 at 4:2:0): the host's image quality policy is not Lossless",
+  );
+  assert.equal(
+    hostPictureLabel({
+      lossless: false,
+      codecs: ["AVC444v2"],
+      h264Chroma: "4:4:4",
+    }),
+    "Lossy (AVC444v2, H.264 at 4:4:4): the host's image quality policy is not Lossless",
   );
 });
 

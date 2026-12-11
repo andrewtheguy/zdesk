@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chroma test card</title>
+<style>
+/* VOICE: a broadcast engineer's test card, nothing on it but what is measured.
+   IDEA: colour pairs of equal brightness, which 4:2:0 turns into plain grey.
+   PICTURE: the whole window is the card, drawn in device pixels, no scrolling.
+   COLOUR and TYPE: neutral grey ground, so only the patterns carry colour; system sans.
+   LAYOUT: patterns left, coloured text and the moving card right, markers in the corners. */
+html,body{margin:0;height:100%;overflow:hidden;background:#808080}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+</style>
+</head>
+<body>
+<canvas id="card" aria-label="Chroma test card: colour stripes of equal brightness, coloured text, and a card that moves for five seconds and rests for five"></canvas>
+<script>
+{
+  // Pairs of equal brightness (BT.709), grey plus and minus a colour of no
+  // brightness, so each pair's average is plain grey: at 4:4:4 the stripes
+  // show both colours, at 4:2:0 they are flat grey.
+  const DELTAS = [
+    ["Pink / teal", [100, -30, 3]],
+    ["Blue / olive", [0, -12, 120]],
+    ["Magenta / green", [100, -40, 100]],
+    ["Orange / azure", [80, -14, -100]],
+  ];
+  const PAIRS = DELTAS.map(([name, d]) => [name, d.map((v) => 128 + v), d.map((v) => 128 - v)]);
+  const KINDS = [
+    ["1-px columns", (x, y) => x & 1],
+    ["1-px rows", (x, y) => y & 1],
+    ["1-px checker", (x, y) => (x ^ y) & 1],
+  ];
+  const GREY = [128, 128, 128], BLACK = [0, 0, 0], WHITE = [255, 255, 255];
+  const RED = [255, 0, 0], BLUE = [0, 0, 255];
+  const MOVE_MS = 5000, REST_MS = 5000;
+
+  /*LAYOUT*/
+  // Where everything is, in device pixels, for a W by H canvas at u device
+  // pixels a CSS pixel. The rig that scores a screenshot reads this function.
+  function layout(W, H, u) {
+    // Whole device pixels at any scale: ImageData takes no fractional index.
+    const s = (v) => Math.round(v * u);
+    const m = s(12); // a corner marker's side
+    const pad = Math.round(Math.max(s(16), Math.min(W, H) * 0.03));
+    const top = pad + s(30);
+    const bottom = H - pad;
+    const left = pad, right = W - pad;
+    const split = Math.round(left + (right - left) * 0.6);
+    const label = s(160);
+    const gap = s(8);
+    const rows = 4, cols = 3;
+    const ph = Math.floor((bottom - top - s(24) - gap * (rows - 1)) / rows);
+    const pw = Math.floor((split - left - label - gap * cols) / cols);
+    const patches = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = left + label + c * (pw + gap);
+        const y = top + s(24) + r * (ph + gap);
+        patches.push({ pair: r, kind: c, x, y, w: pw, h: ph });
+      }
+    }
+    const rx = split + 2 * gap, rw = right - rx;
+    const textH = Math.floor((bottom - top) * 0.5);
+    const box = { x: rx, y: top + textH + s(40), w: rw, h: bottom - (top + textH + s(40)) };
+    const card = { w: Math.min(s(96), Math.floor(box.w / 3)), h: Math.min(s(64), Math.floor(box.h * 0.6)) };
+    return { m, pad, top, left, right, split, label, patches, text: { x: rx, y: top, w: rw, h: textH },
+      box, card, phase: { x: right - s(14), y: box.y - s(26), s: s(14) } };
+  }
+  /*END*/
+
+  const canvas = document.getElementById("card");
+  let ctx, W, H, u, L, img;
+
+  const fill = (data, w, x0, y0, rw, rh, colourAt) => {
+    for (let y = 0; y < rh; y++) {
+      for (let x = 0; x < rw; x++) {
+        const c = colourAt(x, y), i = ((y0 + y) * w + x0 + x) * 4;
+        data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+      }
+    }
+  };
+  const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+  const text = (s, x, y, size, colour, weight = 400) => {
+    ctx.font = `${weight} ${size * u}px system-ui, "Segoe UI", sans-serif`;
+    ctx.fillStyle = colour;
+    ctx.fillText(s, x, y);
+  };
+
+  // The card's place at time t: moving back and forth, then resting.
+  const cardAt = (t) => {
+    const span = Math.max(1, L.box.w - L.card.w);
+    const cycle = Math.floor(t / (MOVE_MS + REST_MS));
+    const within = t % (MOVE_MS + REST_MS);
+    const moving = within < MOVE_MS;
+    const step = Math.round((Math.min(within, MOVE_MS) / 1000) * 120 * u) + cycle * Math.round(37 * u);
+    const x = Math.abs((step % (2 * span)) - span);
+    const yspan = Math.max(1, L.box.h - L.card.h);
+    const y = Math.round(yspan / 2 + Math.sin(step / (40 * u)) * (yspan / 2 - 1));
+    return { x, y: Math.max(0, Math.min(yspan, y)), moving };
+  };
+
+  const drawStill = () => {
+    const r = canvas.getBoundingClientRect();
+    u = window.devicePixelRatio || 1;
+    W = Math.max(2, Math.round(r.width * u));
+    H = Math.max(2, Math.round(r.height * u));
+    canvas.width = W; canvas.height = H;
+    ctx = canvas.getContext("2d");
+    L = layout(W, H, u);
+    img = ctx.createImageData(W, H);
+    const d = img.data;
+    fill(d, W, 0, 0, W, H, () => GREY);
+    // Corner markers: black squares with a white centre.
+    for (const [mx, my] of [[0, 0], [W - L.m, 0], [0, H - L.m], [W - L.m, H - L.m]]) {
+      fill(d, W, mx, my, L.m, L.m, (x, y) =>
+        x >= L.m / 3 && x < (2 * L.m) / 3 && y >= L.m / 3 && y < (2 * L.m) / 3 ? WHITE : BLACK);
+    }
+    for (const p of L.patches) {
+      const [, a, b] = PAIRS[p.pair];
+      const pick = KINDS[p.kind][1];
+      fill(d, W, p.x, p.y, p.w, p.h, (x, y) => (pick(x, y) ? b : a));
+    }
+    // The text panel's grounds, a band per pair.
+    const band = Math.floor(L.text.h / PAIRS.length);
+    PAIRS.forEach(([, a], i) => fill(d, W, L.text.x, L.text.y + i * band, L.text.w, band - 4 * u, () => a));
+    ctx.putImageData(img, 0, 0);
+
+    text("Chroma test card", L.left + 2 * L.m, L.pad + 14 * u, 18, "#000", 700);
+    const after = L.left + 2 * L.m + ctx.measureText("Chroma test card").width + 16 * u;
+    text("4:4:4: every patch shows coloured stripes and the text reads.  4:2:0: patches turn flat grey and the text fades away.",
+      after, L.pad + 13 * u, 13, "#111");
+    KINDS.forEach(([name], c) => {
+      const p = L.patches[c];
+      text(name, p.x, p.y - 8 * u, 13, "#111", 600);
+    });
+    PAIRS.forEach(([name], r) => {
+      const p = L.patches[r * KINDS.length];
+      text(name, L.left, p.y + p.h / 2 + 5 * u, 14, "#111", 600);
+    });
+    PAIRS.forEach(([, a, b], i) => {
+      const y = L.text.y + i * band;
+      text("Readable only at 4:4:4", L.text.x + 10 * u, y + Math.round(band * 0.42), 20, rgb(b), 600);
+      text("Small text, 13 px: the quick brown fox 0123456789", L.text.x + 10 * u, y + band - 14 * u, 13, rgb(b));
+    });
+    text("Moves 5 s, rests 5 s. At rest: pure red and blue, nothing left behind.", L.box.x, L.box.y - 12 * u, 13, "#111");
+    drawMotion(performance.now());
+  };
+
+  let lastMoving = null;
+  function drawMotion(now) {
+    if (!L) return;
+    const { box, card, phase } = L;
+    const at = cardAt(now);
+    const part = ctx.createImageData(box.w, box.h);
+    fill(part.data, box.w, 0, 0, box.w, box.h, () => GREY);
+    fill(part.data, box.w, at.x, at.y, card.w, card.h, (x, y) => ((x ^ y) & 1 ? BLUE : RED));
+    ctx.putImageData(part, box.x, box.y);
+    if (at.moving !== lastMoving) {
+      // The phase marker: white while moving, black at rest.
+      ctx.fillStyle = at.moving ? "#fff" : "#000";
+      ctx.fillRect(phase.x, phase.y, phase.s, phase.s);
+      lastMoving = at.moving;
+    }
+  }
+
+  // Always on: a remote session often reports reduced motion, and the card's
+  // motion is what this part tests. It stops every other five seconds.
+  const tick = (now) => {
+    const at = L && cardAt(now);
+    if (at && (at.moving || lastMoving)) drawMotion(now);
+    requestAnimationFrame(tick);
+  };
+  const resized = new ResizeObserver(() => { lastMoving = null; drawStill(); });
+  resized.observe(canvas);
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

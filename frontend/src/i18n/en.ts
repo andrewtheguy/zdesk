@@ -45,6 +45,7 @@ export const en = {
   "info.waitingForTarget": "Waiting for the target",
   "info.hostPicture.nothing": "Nothing drawn yet",
   "info.hostPicture.lossless": "Lossless ({codecs})",
+  "info.hostPicture.h264Chroma": "H.264 at {chroma}",
   "info.hostPicture.lossy":
     "Lossy ({codecs}): the host's image quality policy is not Lossless",
   "info.video.standard":
