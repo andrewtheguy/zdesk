@@ -40,7 +40,11 @@ A Windows host set up to encode its H.264 on its GPU
 *H.264 full screen* at full chroma: AVC444v2's two pictures, which the page puts
 back together with WebGL 2. The Info card's *Host's picture* row says which a
 session gets: *H.264 at 4:4:4* once the first chroma view has come, and *H.264 at
-4:2:0* before it and from a host that encodes in software.
+4:2:0* before it and from a host that encodes in software. Full chroma is for
+what is still: the host sends what moves at half chroma and coarser, a video
+for as long as it plays, and the rest of its chroma within a few tenths of a
+second of the picture stopping
+([4:4:4 and the host's policy](rdp-client.md#444-and-the-hosts-policy)).
 
 It is not the better picture of the two. From such a host, in Chrome on a Mac
 (2026-12-11), a code editor at 4:4:4 was softer than High quality's picture of
