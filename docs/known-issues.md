@@ -32,6 +32,32 @@ disconnect and reconnect its own. It is recorded so that blurry text after a
 resize is recognised as the host's rather than investigated as a decoder or
 scaling fault in the gateway or the page.
 
+## Traces of text left after scrolling, in H.264 full screen
+
+**What it looks like.** In an RDP session started with *H.264 full screen*,
+after scrolling in a code editor or anything else that moves text over a plain
+ground, faint traces of the text that was there stay where the screen is now
+blank. They are easiest to see on a dark theme. They do not fade: they stay
+until that part of the desktop is drawn again. A session started with *High
+quality* shows none, and neither does a part of the screen the host draws
+afresh.
+
+**What has been ruled out.** That the browser's decoder or the page makes them.
+Decoded with FFmpeg, the units the page was sent give the same picture, traces
+and all, and the page paints no rectangle the host did not name. They are what
+the host's H.264 encoder leaves: it codes each picture as changes to the one
+before, sends its last picture as the scroll ends and nothing after it, and
+what is left of the old text is below what its quantizer sends. A host encoding
+in software and one encoding on its GPU both do it. See
+[What a scroll leaves behind](rdp-client.md#what-a-scroll-leaves-behind).
+
+**What would move it.** *High quality* at the picker is the picture without
+them. Within an H.264 full screen session, reloading the page clears them for
+the moment: the page starts again at a keyframe, which the host codes without
+the picture before. zDesk could ask for such a keyframe itself whenever the
+desktop goes still, and does not: each one resets the host's graphics and
+resends the whole desktop.
+
 ## The cursor stays the arrow while a selection tool is up, on a Mac
 
 **What it looks like.** In a session to a Mac, a tool that takes over the screen

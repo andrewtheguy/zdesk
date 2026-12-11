@@ -1052,7 +1052,11 @@ decoded with FFmpeg. So the caller shows each picture whole. That held of luma
 views alone, from a host encoding in software. Where chroma views come, the
 rectangles are what say where the picture is a luma view alone, at half chroma,
 and where it is put back together with a chroma view (MS-RDPEGFX 3.3.8.3.3),
-which is why they go on with each view.
+which is why they go on with each view. There the masks are needed: from a host
+encoding in hardware, over a code editor scrolled at 1280×800, the whole decoded
+picture of 273 of 280 luma views was not the picture painted through the masks,
+by up to 42 levels of luma, so the page paints such a host's views inside their
+rectangles only (`frontend/src/avc444View.ts`).
 
 A stream starts at an IDR picture, and the host sends one only where it creates
 a surface: none in 40 s of a desktop in use. Asking for one is
@@ -1072,6 +1076,86 @@ a surface: none in 40 s of a desktop in use. Asking for one is
 So `Input::keyframe` sends the layout the desktop has: the last one sent, or,
 where none has been, the monitors the host laid out at the scale the session
 opened at.
+
+### What a scroll leaves behind
+
+In H.264 full screen, text that has scrolled away can leave a faint trace of
+itself where the screen is now blank, and the trace stays until that part of
+the desktop is drawn again. High quality shows none. The traces are in the
+host's stream, and are not cleared, because the only thing that clears them is
+not cheap.
+
+Measured on 2026-12-11 in Chrome on a Mac, decoding in hardware, at 1280×800 at
+1x (`tmp/ghost-live`). Against `windows-ent-sandbox`, which encodes in software
+at 4:2:0: VS Code maximised in its dark theme, on a file of code with ten blank
+lines in every forty, scrolled by the wheel twenty notches down, up and down
+again, and the page's picture taken 0.5 s, 3.5 s and 8.5 s after the last
+notch.
+
+- **The picture a scroll ends on is the host's last word.** The three pictures
+  were the same: the host's last unit came as the scroll ended, and none
+  followed. Every unit, that one included, was coded at a quantizer of 22 in
+  every macroblock (FFmpeg's `-debug qp+mb_type`), with none of the steps from
+  38 through 30 to 22 that the host takes by region under its AVC 444 policy
+  ([4:4:4 and the host's policy](#444-and-the-hosts-policy)). In the last unit
+  3,372 of the 4,000 macroblocks were skipped, 550 predicted from the picture
+  before and 78 coded on their own.
+- **What it leaves.** In the blank lines the luma was up to 12 levels off the
+  background's 18, in the shapes of the text that had been there. Counted over
+  the whole picture, in the 8×8 blocks that High quality's settled picture of
+  the same screen shows flat, 14,737 pixels in 840 blocks were more than 4
+  levels off their block's median. High quality's own count is 0.
+- **It is the stream.** FFmpeg's decode of the units the page was sent gave the
+  page's picture, and the picture painted through each unit's mask was the
+  whole decoded picture in all 130 units. So it is neither the browser's
+  decoder nor a rectangle the page should have left alone: the encoder predicts
+  each block from the picture before, and what is left of that picture after a
+  quantizer of 22 is small enough for it to send nothing more.
+
+A picture coded without the one before it is what clears them, and the host
+sends one only when asked in one of two ways:
+
+- **A keyframe** (`Input::keyframe`, the desktop's own layout sent again). The
+  host reset its graphics and sent the new surface's IDR, 3.4 KB of an empty
+  surface, and then the desktop in a P picture of 198 KB with 3,800 of its
+  4,000 macroblocks coded on their own. That left 833 pixels in 53 blocks. The
+  picture came 0.65 s after the page asked, and the page was black for 0.6 s of
+  it: the reset is said to the page as a resize, which clears its canvas, and
+  the IDR is the surface before anything is drawn on it.
+- **Suppress Output off and on** (`Input::refresh`). No reset: a P picture of
+  the whole surface, every macroblock coded on its own, black, 5.5 KB, and the
+  desktop 0.1 to 0.4 s later in one of 186 KB. That left 64 pixels in 4 blocks.
+  A rectangle smaller than the desktop in the PDU that allows updates again
+  brought the whole surface all the same. That PDU alone brought nothing, and
+  so did a Refresh Rect.
+
+Against a laptop encoding on its Intel GPU, at 4:4:4, over a Java file in
+VS Code scrolled fifteen notches each way: 5,999 pixels in 1,341 blocks after
+the scroll, and 2,950 in 593 after a keyframe, which is an IDR of 267 bytes,
+the luma view's picture 84 ms later in 140 KB and the chroma view's IDR 118 ms
+after that in 111 KB. What is left after it is around the text and at each
+2x2's top-left ([4:4:4 and the host's policy](#444-and-the-hosts-policy)), not
+where text had been. Suppress Output off and on is no use there: the host
+answered with five P pictures of the whole surface, 150 KB between them, and
+4,447 of 5,544 pixels were left.
+
+Each host answered a keyframe asked for every 5 s, ten times and eight, without
+ending the session.
+
+So a client could clear the traces by asking for a keyframe once a desktop that
+moved has gone still, and zDesk does not. Each one resets the host's graphics
+and costs some 200 KB from a host encoding in software and 250 KB from one
+encoding in hardware at 1280×800, more at a larger size, after every scroll
+that pauses; a host made to reset too often ends the session
+(`KEYFRAME_UNANSWERED` in `src/rdp.rs`); and the page would first have to keep
+its picture up through the reset. What it would take, should it be built: the
+gateway counting the macroblocks each unit's rectangles cover since the last
+keyframe, and asking once they are many and no large unit has come for a
+second, no more often than every few seconds; a reset to the same size not
+said to the page as a resize; and the page decoding a keyframe of such a stream
+without showing it until the unit after it. Until then it is a
+[known issue](known-issues.md#traces-of-text-left-after-scrolling-in-h264-full-screen),
+and High quality is the picture without it.
 
 ### Bitmap updates
 

@@ -62,6 +62,14 @@ stream's own word, VideoToolbox converts each picture for Chrome and moves its
 chroma, which dotted the text ([4:4:4 and the host's
 policy](rdp-client.md#444-and-the-hosts-policy)).
 
+Scrolling leaves traces of the text that was there, from either kind of host,
+until that part of the desktop is drawn again
+([What a scroll leaves behind](rdp-client.md#what-a-scroll-leaves-behind)). A
+keyframe asked of the host once the desktop goes still would clear them, at a
+reset of the host's graphics and the whole desktop sent again each time, and is
+not built: whether it is worth that is to be decided before full screen leaves
+beta.
+
 Full screen stays in beta while it is tested further. Out of beta it stays
 second in the picker, and High quality stays the choice for the picture, from a
 host encoding on its GPU as from one encoding in software, which sends full
