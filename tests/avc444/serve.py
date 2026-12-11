@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Serve the two AVC444 checks: whether a browser's H.264 decoder gets an RDP
+"""Serve the AVC444 checks: whether a browser's H.264 decoder gets an RDP
 host's 4:4:4 stream right, and what a session shows of it.
 
 ``/`` is the decode check. ``units.bin`` is 64 units a Windows host encoding on
@@ -23,9 +23,14 @@ session: one-pixel stripes of colour pairs of equal brightness, which 4:2:0
 turns grey, coloured text on grounds of equal brightness, and a card that moves
 for five seconds and rests for five. Look at it through the session at 1x.
 
+``/strokes.html`` is a second visual check, opened the same way: lettering of
+square pixels and line patches, in white as the reference and in saturated
+colours on black and on each other, at strokes of one, two or three device
+pixels. With full chroma every coloured row is as sharp as the white one.
+
     uv run tests/avc444/serve.py [--port 52899]
 
-then open https://<this machine>:52899/ (or /card.html) and accept its
+then open https://<this machine>:52899/ (or a visual check's page) and accept its
 self-signed certificate; WebCodecs needs a secure context, and Chrome on the
 host takes ``thisisunsafe`` typed on its warning page. Needs ``ffmpeg`` and
 ``openssl`` on PATH. See docs/rdp-client.md, 4:4:4 and the host's policy.
@@ -177,7 +182,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return str(WORK / name)
         return (
             str(HERE / name)
-            if name in ("index.html", "card.html", "units.bin", "units.json")
+            if name
+            in ("index.html", "card.html", "strokes.html", "units.bin", "units.json")
             else ""
         )
 

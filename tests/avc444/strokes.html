@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chroma stroke test</title>
+<style>
+/* VOICE: a bench instrument, one reading: is colour as sharp as black and white.
+   IDEA: the same strokes twice, once in white as the reference and once in
+   colour, so the eye compares rows instead of judging one alone.
+   PICTURE: black ground, lettering of square pixels and line patches, all drawn
+   in device pixels; a thin bar of controls above it.
+   COLOUR and TYPE: only the strokes carry colour; labels are small grey system sans.
+   LAYOUT: lettering left, line patches right, the reference row first in each. */
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#c8c8c8;
+  font:13px/1.3 system-ui,"Segoe UI",sans-serif}
+header{position:fixed;inset:0 0 auto 0;height:40px;box-sizing:border-box;display:flex;
+  align-items:center;gap:12px;padding:0 12px;background:#1c1c1c;border-bottom:1px solid #333;
+  white-space:nowrap;overflow:hidden}
+h1{font-size:14px;margin:0;color:#fff}
+fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:4px}
+legend{float:left;padding:0;margin-right:6px}
+button{font:inherit;color:#e6e6e6;background:#2c2c2c;border:1px solid #555;border-radius:4px;
+  padding:3px 10px;cursor:pointer}
+button[aria-pressed="true"]{background:#e6e6e6;color:#000;border-color:#e6e6e6}
+button:focus-visible{outline:2px solid #6cf;outline-offset:1px}
+#reading{color:#9a9a9a;overflow:hidden;text-overflow:ellipsis}
+canvas{position:fixed;inset:40px 0 0 0;width:100vw;height:calc(100vh - 40px);display:block;cursor:zoom-in}
+</style>
+</head>
+<body>
+<header>
+  <h1>Chroma stroke test</h1>
+  <fieldset>
+    <legend>Stroke</legend>
+    <button type="button" data-stroke="1" aria-pressed="true">1 px</button>
+    <button type="button" data-stroke="2" aria-pressed="false">2 px</button>
+    <button type="button" data-stroke="3" aria-pressed="false">3 px</button>
+  </fieldset>
+  <button type="button" id="full">Full screen</button>
+  <span id="reading" role="status"></span>
+</header>
+<canvas id="test" aria-label="Lettering and line patches in white as the reference and in colour pairs, at strokes of one, two or three device pixels: with full chroma every coloured row is as sharp as the white one"></canvas>
+<script>
+{
+  // Lettering of square pixels, five wide and seven tall, so a stroke is a
+  // whole number of device pixels and nothing is left to a font's smoothing.
+  const GLYPHS = {
+    "0": ".###.#...##..###.#.###..##...#.###.",
+    "1": "..#...##....#....#....#....#...###.",
+    "2": ".###.#...#....#...#...#...#...#####",
+    "3": ".###.#...#....#..##.....##...#.###.",
+    "4": "...#...##..#.#.#..#.#####...#....#.",
+    "5": "######....####.....#....##...#.###.",
+    "6": ".###.#....#....####.#...##...#.###.",
+    "7": "#####....#...#...#...#....#....#...",
+    "8": ".###.#...##...#.###.#...##...#.###.",
+    "9": ".###.#...##...#.####....#....#.###.",
+    ":": ".......#...................#.......",
+    " ": "...................................",
+    A: ".###.#...##...#######...##...##...#",
+    C: ".###.#...##....#....#....#...#.###.",
+    H: "#...##...##...#######...##...##...#",
+    M: "#...###.###.#.##.#.##...##...##...#",
+    O: ".###.#...##...##...##...##...#.###.",
+    R: "####.#...##...#####.#.#..#..#.#...#",
+    T: "#####..#....#....#....#....#....#..",
+  };
+  const LETTERING = "4:4:4 CHROMA 0123456789";
+  const WHITE = [255, 255, 255], BLACK = [0, 0, 0];
+  const RED = [255, 0, 0], BLUE = [0, 0, 255], GREEN = [0, 255, 0], MAGENTA = [255, 0, 255];
+  // Each row: its name, the strokes' colour, the ground's. The first is the reference.
+  const TEXT_ROWS = [
+    ["White on black, the reference", WHITE, BLACK],
+    ["Red on black", RED, BLACK],
+    ["Blue on black", BLUE, BLACK],
+    ["Magenta on black", MAGENTA, BLACK],
+    ["Red on blue", RED, BLUE],
+    ["Blue on red", BLUE, RED],
+    ["Magenta on green", MAGENTA, GREEN],
+  ];
+  const LINE_ROWS = [
+    ["White and black, the reference", WHITE, BLACK],
+    ["Red and blue", RED, BLUE],
+    ["Magenta and green", MAGENTA, GREEN],
+  ];
+  const KINDS = [
+    ["Upright lines", (x, y) => x & 1],
+    ["Level lines", (x, y) => y & 1],
+    ["Checker", (x, y) => (x ^ y) & 1],
+  ];
+
+  const canvas = document.getElementById("test");
+  const reading = document.getElementById("reading");
+  let stroke = 1;
+  // The canvas in device pixels, as the browser lays it out where it says.
+  let W = 0, H = 0;
+
+  const put = (data, x, y, colour) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const i = (y * W + x) * 4;
+    data[i] = colour[0]; data[i + 1] = colour[1]; data[i + 2] = colour[2]; data[i + 3] = 255;
+  };
+  const block = (data, x0, y0, w, h, colourAt) => {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) put(data, x0 + x, y0 + y, colourAt(x, y));
+  };
+  // The lettering from x0, y0, each of its pixels `stroke` device pixels square.
+  const letter = (data, x0, y0, colour) => {
+    [...LETTERING].forEach((character, at) => {
+      const glyph = GLYPHS[character];
+      for (let row = 0; row < 7; row++) {
+        for (let column = 0; column < 5; column++) {
+          if (glyph[row * 5 + column] !== "#") continue;
+          block(data, x0 + (at * 6 + column) * stroke, y0 + row * stroke, stroke, stroke, () => colour);
+        }
+      }
+    });
+  };
+
+  const draw = () => {
+    if (W < 2 || H < 2) return;
+    const u = window.devicePixelRatio || 1;
+    const s = (v) => Math.round(v * u);
+    canvas.width = W; canvas.height = H;
+    const context = canvas.getContext("2d");
+    const picture = context.createImageData(W, H);
+    const data = picture.data;
+    block(data, 0, 0, W, H, () => BLACK);
+    const labels = [];
+    const pad = s(16), head = s(30), gap = s(10), name = s(18);
+    const split = Math.round(W * 0.56);
+
+    // Pixel text: a band for each row, its name above it.
+    const band = 7 * stroke + 2 * s(8);
+    labels.push(["Pixel text", pad, pad + s(14), 15, "#fff", 600]);
+    TEXT_ROWS.forEach(([title, strokes, ground], row) => {
+      const y = pad + head + row * (name + band + gap);
+      labels.push([title, pad, y + s(12), 12, "#aaa", 400]);
+      block(data, pad, y + name, split - 2 * pad, band, () => ground);
+      letter(data, pad + s(8), y + name + s(8), strokes);
+    });
+
+    // Fine detail: three patches for each pair, lines of the stroke's width.
+    const x0 = split + pad;
+    const patch = Math.max(2, Math.floor((W - pad - x0 - 2 * gap) / 3));
+    const tall = Math.max(2, Math.min(s(120), Math.floor((H - pad - head - s(22)) / LINE_ROWS.length) - name - gap));
+    labels.push(["Fine detail", x0, pad + s(14), 15, "#fff", 600]);
+    KINDS.forEach(([title], column) => labels.push([title, x0 + column * (patch + gap), pad + head + s(12), 12, "#aaa", 400]));
+    LINE_ROWS.forEach(([title, a, b], row) => {
+      const y = pad + head + s(22) + row * (name + tall + gap);
+      labels.push([title, x0, y + s(12), 12, "#aaa", 400]);
+      KINDS.forEach(([, pick], column) => {
+        block(data, x0 + column * (patch + gap), y + name, patch, tall,
+          (x, y) => (pick(Math.floor(x / stroke), Math.floor(y / stroke)) ? b : a));
+      });
+    });
+
+    context.putImageData(picture, 0, 0);
+    for (const [words, x, y, size, colour, weight] of labels) {
+      context.font = `${weight} ${size * u}px system-ui, "Segoe UI", sans-serif`;
+      context.fillStyle = colour;
+      context.fillText(words, x, y);
+    }
+    const whole = Number.isInteger(u) ? "" : ", a scaled display: each stroke is still whole device pixels";
+    reading.textContent =
+      `${W} × ${H} device pixels at ${Math.round(u * 100) / 100} to a CSS pixel${whole}. ` +
+      "Full chroma: every coloured row is as sharp as the white one. Chroma lost: coloured strokes smear and the line patches turn one flat colour.";
+  };
+
+  const setStroke = (width) => {
+    stroke = width;
+    for (const button of document.querySelectorAll("[data-stroke]")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.stroke) === width));
+    }
+    draw();
+  };
+  const fullScreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  };
+  for (const button of document.querySelectorAll("[data-stroke]")) {
+    button.addEventListener("click", () => setStroke(Number(button.dataset.stroke)));
+  }
+  document.getElementById("full").addEventListener("click", fullScreen);
+  canvas.addEventListener("click", fullScreen);
+  addEventListener("keydown", (event) => {
+    if (event.key >= "1" && event.key <= "3") setStroke(Number(event.key));
+    if (event.key === "f" || event.key === "F") fullScreen();
+  });
+
+  // The size in device pixels as the browser reports it, so a scaled display
+  // gets no row or column of the canvas stretched, where it reports one that
+  // agrees with the scale (an emulated scale leaves it at 1); else rounded.
+  const sized = new ResizeObserver(([entry]) => {
+    const device = entry.devicePixelContentBoxSize?.[0];
+    const u = window.devicePixelRatio || 1;
+    const w = entry.contentRect.width * u, h = entry.contentRect.height * u;
+    const agrees = device && Math.abs(device.inlineSize - w) <= 1 && Math.abs(device.blockSize - h) <= 1;
+    W = agrees ? device.inlineSize : Math.round(w);
+    H = agrees ? device.blockSize : Math.round(h);
+    draw();
+  });
+  try {
+    sized.observe(canvas, { box: "device-pixel-content-box" });
+  } catch {
+    sized.observe(canvas);
+  }
+}
+</script>
+</body>
+</html>
