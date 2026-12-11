@@ -26,7 +26,9 @@ for five seconds and rests for five. Look at it through the session at 1x.
 ``/strokes.html`` is a second visual check, opened the same way: lettering of
 square pixels and line patches, in white as the reference and in saturated
 colours on black and on each other, at strokes of one, two or three device
-pixels. With full chroma every coloured row is as sharp as the white one.
+pixels. With full chroma every coloured row is as sharp as the white one and
+each line patch is its two colours; with chroma lost its lines are left as light
+and dark of one colour, grey for magenta and green, purple for red and blue.
 
     uv run tests/avc444/serve.py [--port 52899]
 

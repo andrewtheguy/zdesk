@@ -164,7 +164,8 @@ canvas{position:fixed;inset:40px 0 0 0;width:100vw;height:calc(100vh - 40px);dis
     const whole = Number.isInteger(u) ? "" : ", a scaled display: each stroke is still whole device pixels";
     reading.textContent =
       `${W} × ${H} device pixels at ${Math.round(u * 100) / 100} to a CSS pixel${whole}. ` +
-      "Full chroma: every coloured row is as sharp as the white one. Chroma lost: coloured strokes smear and the line patches turn one flat colour.";
+      "Full chroma: every coloured row is as sharp as the white one, and each line patch is its two colours. " +
+      "Chroma lost: coloured strokes smear, and a line patch keeps its lines only as light and dark of one colour, grey for magenta and green, purple for red and blue.";
   };
 
   const setStroke = (width) => {
