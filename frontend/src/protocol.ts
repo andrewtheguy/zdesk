@@ -32,9 +32,9 @@ export type GesturePhase = "began" | "changed" | "ended";
 export type ClientMsg =
   | { type: "mouseMove"; x: number; y: number }
   // `clicks` is the browser's own click count for the press (MouseEvent.detail):
-  // 1 for a single click, 2 for the second of a double. It still rides the wire,
-  // but neither current engine consumes it — RDP and VNC carry button state alone
-  // and let the guest count.
+  // 1 for a single click, 2 for the second of a double. A Mac on Apple's revision
+  // is given it; RDP and plain RFB carry button state alone and let the guest
+  // count.
   | {
       type: "mouseButton";
       button: MouseButton;

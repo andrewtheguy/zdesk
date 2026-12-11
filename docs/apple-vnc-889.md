@@ -944,22 +944,50 @@ changed and ended, after its gesture's end.
   therefore arrives as Command, so zDesk sends a keyboard's Alt keys as Meta
   (`keymap::apple_keysym`, and [VNC](architecture.md#vnc)).
 
-### Double-click is chained by the Mac, at a login-time threshold
+### A click carries its count
 
-zDesk sends the pointer as a plain RFB pointer event in both modes. That event
-carries no click count, so the Mac decides which presses chain into a
-double-click. They chain when they land on the same spot within its double-click
-interval. That interval is read once at login: changing the preference has no
-effect on a live session until logout or reboot.
+The plain pointer event carries no click count. Given none, the Mac chains
+clicks itself: presses on the same spot within its double-click interval become
+a double-click. That interval is the one the Mac's agent read when the user
+logged in, and changing the preference does not reach a live session until
+logout or reboot. So through the plain pointer event, a Mac with a stale or very
+short threshold does not double-click.
 
-Apple's viewer is not held to that interval. It sends the pointer in
-`EncryptedInputEvent` (`0x10`, see [Messages zDesk does not use](#messages-zdesk-does-not-use)), and the
-Mac chains those clicks itself, even at gaps well past the session's interval.
-So a Mac that double-clicks in Apple's client but not through zDesk has a stale
-or very short threshold. Until zDesk sends its pointer the same way, the
-workaround is on the Mac: set
-`defaults write -g com.apple.mouse.doubleClickThreshold -float 0.5` and reboot.
-zDesk forwards clicks as they happened, with no compensation.
+Apple's viewer sends its clicks in `EncryptedInputEvent` (`0x10`) instead, with
+the click count AppKit gave the press. Given a count, the Mac posts the event
+with it and chains nothing. zDesk does the same in both modes: a press or a
+release goes as `0x10` with the browser's click count, and a move stays a plain
+pointer event. A session is refused on a Mac whose ServerInit does not list
+`0x10`.
+
+`0x10` is 18 bytes, numbers big-endian:
+
+| Bytes | |
+|---|---|
+| 0 | `0x10` |
+| 1 | The click count: bit 0 set when a count is given, bits 1–3 the count (at most 7). |
+| 2–17 | One AES-128 block, which the Mac decrypts in ECB under the record layer's key. |
+
+The Mac keys that decryptor twice: at authentication with `MD5(shared secret)`,
+and again when it sends the rekey, with the key the rekey carries. So once the
+record layer is up, the block goes under the record key. Under `MD5(shared
+secret)` every one fails the Mac's marker check and is logged as a decryption
+error.
+
+Two markers in the block say what it carries, and a marker other than 0 or
+`0xff` is a decryption error:
+
+- **A key**, when byte 0 is `0xff`: byte 1 is the down flag and bytes 2–5 the
+  keysym. zDesk sends keys as plain key events.
+- **A pointer event**, when byte 10 is `0xff`: byte 11 is the button mask and
+  bytes 12–15 are x and y as `u16`s. Bytes 6–9 are a time on the viewer's
+  clock, which the Mac chains clicks by when no count is given. zDesk sends all
+  ones there, which has the Mac time the event itself, as it does a plain
+  pointer event.
+
+The Mac also takes the same block as kind 12 of the second event message
+(`0x17`), with the count byte at body offset 5 and an optional timestamp after
+the block. zDesk does not send that form.
 
 ## Other messages
 
@@ -1163,16 +1191,6 @@ Read from the daemon, for a reader of Apple's viewer's captures:
   - a big-endian `u32` housing colour, when the Mac reports one.
 
   A published description has the housing colour always present.
-- **`EncryptedInputEvent` (`0x10`)**, from the viewer, is 18 bytes: a type, a
-  flag byte, and one AES block the Mac decrypts in ECB under the key
-  authentication produced. Two markers in the block say what it carries, and a
-  marker other than 0 or `0xff` is a decryption error:
-  - **a key,** when byte 0 is `0xff`: byte 1 is the down flag and bytes 2–5 the
-    keysym;
-  - **a pointer event,** when byte 10 is `0xff`: byte 11 is the button mask and
-    bytes 12–15 are x and y as `u16`s.
-
-  Numbers are big-endian.
 - **`SetKeyboardInputSource` (`0x1a`)**, from the viewer, holds:
   - a type and a pad byte;
   - a `u16` size of what follows and a `u16` version;
