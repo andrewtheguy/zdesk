@@ -953,7 +953,7 @@ interval. That interval is read once at login: changing the preference has no
 effect on a live session until logout or reboot.
 
 Apple's viewer is not held to that interval. It sends the pointer in
-`EncryptedInputEvent` (`0x10`, see [Other messages](#other-messages)), and the
+`EncryptedInputEvent` (`0x10`, see [Messages zDesk does not use](#messages-zdesk-does-not-use)), and the
 Mac chains those clicks itself, even at gaps well past the session's interval.
 So a Mac that double-clicks in Apple's client but not through zDesk has a stale
 or very short threshold. Until zDesk sends its pointer the same way, the
