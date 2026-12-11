@@ -40,13 +40,20 @@ A Windows host set up to encode its H.264 on its GPU
 *H.264 full screen* at full chroma: AVC444v2's two pictures, which the page puts
 back together with WebGL 2. The Info card's *Host's picture* row says which a
 session gets: *H.264 at 4:4:4* once the first chroma view has come, and *H.264 at
-4:2:0* before it and from a host that encodes in software. From such a host it
-is meant to be the better picture of the two: High quality's has shown artifacts
-now and then, and it is composed from the pipeline's codecs in the page's
-WebAssembly, where full screen is played by the browser's own video decoder.
+4:2:0* before it and from a host that encodes in software.
 
-Against such a host (2026-12-10 and 11), a card of one-pixel colour stripes came
-back pixel for pixel, and its coloured text clean, in Chromium decoding in
+It is not the better picture of the two. From such a host, in Chrome on a Mac
+(2026-12-11), a code editor at 4:4:4 was softer than High quality's picture of
+the same screen, still and after scrolling, at every window size tried, and it
+shows artifacts of its own: the samples furthest off are each 2x2's top-left,
+the one AVC444v2 has a client work back from an average (MS-RDPEGFX 3.3.8.3.3).
+High quality's has shown artifacts now and then too. What full screen has for it
+is memory and processor: High quality is composed from the pipeline's codecs in
+the page's WebAssembly, where full screen is played by the browser's own video
+decoder.
+
+The browsers' decoders are not what softens it. Against such a host (2026-12-10
+and 11), a card of one-pixel colour stripes came back pixel for pixel, and its coloured text clean, in Chromium decoding in
 software and in Chromium on Windows decoding on an Intel GPU; in Safari on a Mac
 and on iOS the text looked clean too, and their decoders gave every sample of a
 recorded stream exactly. Chrome on a Mac decodes it in hardware as exactly, and
@@ -56,11 +63,11 @@ chroma, which dotted the text ([4:4:4 and the host's
 policy](rdp-client.md#444-and-the-hosts-policy)).
 
 Full screen stays in beta while it is tested further. Out of beta it stays
-second in the picker: encoding on the GPU is a host's own policy, not Windows'
-default, and nothing tells the gateway before connecting whether a host has it.
-Its note and the guide would then recommend it for a host set up that way, and
-say that a host encoding in software sends it at 4:2:0, where High quality stays
-the better choice. The choices offered and how one is picked stay as they are.
+second in the picker, and High quality stays the choice for the picture, from a
+host encoding on its GPU as from one encoding in software, which sends full
+screen at 4:2:0. Its note and the guide go on recommending it where memory is
+short, on a phone or tablet. The choices offered and how one is picked stay as
+they are.
 
 ### A second display's tab that says when the session's page is gone
 
