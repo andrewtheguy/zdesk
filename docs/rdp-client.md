@@ -1020,8 +1020,12 @@ each message here, out of its bulk compression, and hands on what a video
 stream needs (`Event::Video`): each frame's access units, each with its surface,
 each view's bitstream as the host coded it, at the frame's end; where each
 surface is mapped, and when one is deleted (`Event::Surface`). The picture is
-coded in whole macroblocks and not cropped: a 1280×900 surface is a 1280×912
-picture, whose last rows the page clips (`h264::Whole::macroblocks`). Anything
+not cropped, and is coded with its height in whole macroblocks and its width in
+whole pairs of them: a 1896×902 surface is a 1920×912 picture, from a host
+encoding in software and from one encoding in hardware alike, whose last rows
+and columns the page clips (`h264::Whole::macroblocks`;
+`a_real_host_codes_each_size_as_a_picture_that_fits` in
+`examples/rdp_client_probe.rs` checks it at several sizes). Anything
 drawn with another codec or command is not shown, said once in the log. A
 command whose H.264 does not read is `Event::UnitLost`, the surface's stream
 having lost its place, and not the end of the session; so is a command that

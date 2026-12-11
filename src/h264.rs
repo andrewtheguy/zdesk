@@ -77,19 +77,23 @@ enum Fit {
     /// since a 4:2:0 picture is cropped in pairs.
     #[default]
     Cropped,
-    /// Whole macroblocks, uncropped, as a Windows host codes a surface: up to
-    /// fifteen pixels wider or taller, which the page clips.
+    /// Uncropped, as a Windows host codes a surface: its rows in whole
+    /// macroblocks and its columns in whole pairs of them, so up to fifteen
+    /// pixels taller and thirty-one wider, which the page clips.
     Macroblocks,
 }
 
 impl Fit {
-    /// Whether a side the parameter set states fits a rectangle's side.
-    fn fits(self, side: u16, coded: u16) -> bool {
-        let most = match self {
-            Self::Cropped => side.saturating_add(1),
-            Self::Macroblocks => side.saturating_add(15) / 16 * 16,
+    /// Whether the picture a parameter set states fits a `w`×`h` rectangle.
+    fn fits(self, (w, h): (u16, u16), (coded_w, coded_h): (u16, u16)) -> bool {
+        let (widest, tallest) = match self {
+            Self::Cropped => (w.saturating_add(1), h.saturating_add(1)),
+            Self::Macroblocks => (
+                w.saturating_add(31) / 32 * 32,
+                h.saturating_add(15) / 16 * 16,
+            ),
         };
-        (side..=most).contains(&coded)
+        (w..=widest).contains(&coded_w) && (h..=tallest).contains(&coded_h)
     }
 }
 
@@ -109,7 +113,7 @@ fn check(w: u16, h: u16, unit: &[u8], fit: Fit) -> anyhow::Result<Region> {
                 let params = parse_h264_sps(nal).ok_or_else(|| anyhow::anyhow!("the server's H.264 frame carries a sequence parameter set this gateway cannot read"))?;
                 let (sw, sh) = params.size;
                 anyhow::ensure!(
-                    fit.fits(w, sw) && fit.fits(h, sh),
+                    fit.fits((w, h), (sw, sh)),
                     "the server's H.264 frame is of a {sw}x{sh} picture, not the {w}x{h} region's"
                 );
                 decode = Some(params.decode);
@@ -140,9 +144,10 @@ pub struct Whole {
 }
 
 impl Whole {
-    /// The whole desktop's stream of an RDP host's surface, coded in whole
-    /// macroblocks with no cropping: a Windows host codes a 1280×900 surface as a
-    /// 1280×912 picture, whose last rows the page clips.
+    /// The whole desktop's stream of an RDP host's surface, coded with no
+    /// cropping, its height in whole macroblocks and its width in whole pairs of
+    /// them: a Windows host codes a 1896×902 surface as a 1920×912 picture,
+    /// whose last rows and columns the page clips.
     pub fn macroblocks() -> Self {
         Self {
             stream: None,
@@ -409,16 +414,29 @@ mod tests {
         );
     }
 
-    /// An RDP host's surface is coded in whole macroblocks, uncropped: its stream
-    /// is held to that and no further.
+    /// An RDP host's surface is coded uncropped, its height in whole macroblocks
+    /// and its width in whole pairs of them: its stream is held to that and no
+    /// further.
     #[test]
     fn an_rdp_hosts_stream_may_be_coded_in_whole_macroblocks() {
         let mut whole = Whole::macroblocks();
         assert!(whole.pass(320, 180, KEYFRAME).is_ok(), "192 rows for 180");
         assert!(whole.pass(320, 180, FRAME).is_ok());
         assert!(
+            Whole::macroblocks().pass(290, 192, KEYFRAME).is_ok(),
+            "320 columns for 290, where whole macroblocks are 304"
+        );
+        assert!(
             Whole::macroblocks().pass(320, 176, KEYFRAME).is_err(),
             "a macroblock's rows more"
+        );
+        assert!(
+            Whole::macroblocks().pass(288, 192, KEYFRAME).is_err(),
+            "a pair of macroblocks' columns more"
+        );
+        assert!(
+            Whole::macroblocks().pass(336, 192, KEYFRAME).is_err(),
+            "a picture narrower than its surface"
         );
         assert!(
             Whole::default().pass(320, 180, KEYFRAME).is_err(),
