@@ -41,31 +41,33 @@ canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
   // Where everything is, in device pixels, for a W by H canvas at u device
   // pixels a CSS pixel. The rig that scores a screenshot reads this function.
   function layout(W, H, u) {
-    const m = 12 * u; // a corner marker's side
-    const pad = Math.round(Math.max(16 * u, Math.min(W, H) * 0.03));
-    const top = pad + 30 * u;
+    // Whole device pixels at any scale: ImageData takes no fractional index.
+    const s = (v) => Math.round(v * u);
+    const m = s(12); // a corner marker's side
+    const pad = Math.round(Math.max(s(16), Math.min(W, H) * 0.03));
+    const top = pad + s(30);
     const bottom = H - pad;
     const left = pad, right = W - pad;
     const split = Math.round(left + (right - left) * 0.6);
-    const label = 160 * u;
-    const gap = 8 * u;
+    const label = s(160);
+    const gap = s(8);
     const rows = 4, cols = 3;
-    const ph = Math.floor((bottom - top - 24 * u - gap * (rows - 1)) / rows);
+    const ph = Math.floor((bottom - top - s(24) - gap * (rows - 1)) / rows);
     const pw = Math.floor((split - left - label - gap * cols) / cols);
     const patches = [];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = left + label + c * (pw + gap);
-        const y = top + 24 * u + r * (ph + gap);
+        const y = top + s(24) + r * (ph + gap);
         patches.push({ pair: r, kind: c, x, y, w: pw, h: ph });
       }
     }
     const rx = split + 2 * gap, rw = right - rx;
     const textH = Math.floor((bottom - top) * 0.5);
-    const box = { x: rx, y: top + textH + 40 * u, w: rw, h: bottom - (top + textH + 40 * u) };
-    const card = { w: Math.min(96 * u, Math.floor(box.w / 3)), h: Math.min(64 * u, Math.floor(box.h * 0.6)) };
+    const box = { x: rx, y: top + textH + s(40), w: rw, h: bottom - (top + textH + s(40)) };
+    const card = { w: Math.min(s(96), Math.floor(box.w / 3)), h: Math.min(s(64), Math.floor(box.h * 0.6)) };
     return { m, pad, top, left, right, split, label, patches, text: { x: rx, y: top, w: rw, h: textH },
-      box, card, phase: { x: right - 14 * u, y: box.y - 26 * u, s: 14 * u } };
+      box, card, phase: { x: right - s(14), y: box.y - s(26), s: s(14) } };
   }
   /*END*/
 
@@ -93,7 +95,7 @@ canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
     const cycle = Math.floor(t / (MOVE_MS + REST_MS));
     const within = t % (MOVE_MS + REST_MS);
     const moving = within < MOVE_MS;
-    const step = Math.round((Math.min(within, MOVE_MS) / 1000) * 120 * u) + cycle * 37 * u;
+    const step = Math.round((Math.min(within, MOVE_MS) / 1000) * 120 * u) + cycle * Math.round(37 * u);
     const x = Math.abs((step % (2 * span)) - span);
     const yspan = Math.max(1, L.box.h - L.card.h);
     const y = Math.round(yspan / 2 + Math.sin(step / (40 * u)) * (yspan / 2 - 1));

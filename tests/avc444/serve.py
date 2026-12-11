@@ -39,6 +39,8 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORK = HERE.parents[1] / "tmp" / "avc444"
+# A result is some 5 KB of JSON.
+MAX_RESULT = 1 << 20
 
 
 def reference() -> None:
@@ -111,8 +113,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        out = WORK / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = -1
+        if self.path != "/result" or not 0 < length <= MAX_RESULT:
+            self.send_error(400)
+            return
+        body = self.rfile.read(length)
+        out = (
+            WORK
+            / "results"
+            / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09d}.json"
+        )
         out.parent.mkdir(exist_ok=True)
         out.write_bytes(body)
         print("result:", out, flush=True)
