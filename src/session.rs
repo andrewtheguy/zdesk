@@ -380,6 +380,9 @@ struct EngineSlot {
     /// The same for each display shown in a tab of its own, over its socket: let
     /// go of when that socket goes, while the session's browser stays.
     tab_held: std::collections::BTreeMap<u32, HeldInput>,
+    /// The engine's last word on [`ServerMsg::HostSilent`], which a reattach is
+    /// told again: the engine says it when it changes and at no other time.
+    host_silent: bool,
 }
 
 impl EngineSlot {
@@ -1220,6 +1223,9 @@ impl SessionManager {
             st.repaint_owed |= resumed;
             if let Some(status) = status {
                 let _ = event_tx.try_send(AttachEvent::Msg(status));
+            }
+            if st.engine.as_ref().is_some_and(|engine| engine.host_silent) {
+                let _ = event_tx.try_send(AttachEvent::Msg(ServerMsg::HostSilent { active: true }));
             }
 
             let superseded = Arc::new(tokio::sync::Notify::new());
@@ -2134,6 +2140,7 @@ impl SessionManager {
             ended,
             held: HeldInput::default(),
             tab_held: std::collections::BTreeMap::new(),
+            host_silent: false,
         });
         (self.spawn_engine)(
             target.clone(),
@@ -2392,6 +2399,11 @@ impl SessionManager {
                             st.show_tabs(
                                 displays.iter().filter_map(|display| display.tab).collect(),
                             );
+                        }
+                        if let (ServerMsg::HostSilent { active }, Some(engine)) =
+                            (&msg, st.engine.as_mut())
+                        {
+                            engine.host_silent = *active;
                         }
                         // A remote copy goes to each tab of its own as well, since
                         // whichever page has focus is the one the browser lets write

@@ -324,6 +324,13 @@ pub enum ClientMsg {
         #[serde(rename = "drawMs")]
         draw_ms: u32,
     },
+    /// The page asking whether what it sends is arriving: the socket answers at
+    /// once with [`ServerMsg::Pong`] naming the same `n`. A browser cannot see the
+    /// WebSocket's own pings, and a link that has stopped leaves the socket open and
+    /// the last picture up, so this round trip is how the page knows to stop taking
+    /// input meanwhile. Attachment transport, consumed by `ws`; engines never see
+    /// it.
+    Ping { n: u32 },
     /// Pick a target from the post-login picker and start a session against it.
     /// Handled by the session layer (spawns the engine for `target`), never
     /// forwarded to an engine. `target` is a `[[targets]]` profile name.
@@ -1816,6 +1823,16 @@ pub enum ServerMsg {
     /// notice's place, and the HEVC where `hevc` is set. Sent only by the Apple
     /// High Performance engine, and again on reattach while it holds.
     PictureWithheld { active: bool, hevc: bool },
+    /// The remote host has said nothing for longer than its own beat allows
+    /// ([`crate::engine::Silence`]): `active` is true once it has, and false at its
+    /// next word. The session is still open and the picture is the last one the
+    /// host sent, so the browser says the host is not responding and sends no
+    /// input until it does. Sent by an engine whose host has a beat to miss, an RDP
+    /// host's heartbeat and a Mac's, and again on reattach while it holds.
+    HostSilent { active: bool },
+    /// The answer to [`ClientMsg::Ping`], naming its `n`. Written by the socket
+    /// the ping came on, never by an engine.
+    Pong { n: u32 },
     /// Why the desktop the `Resize` before this describes has no picture, or `None`
     /// when it has one: past what a video stream encodes. No picture follows until
     /// a `Resize` without a cause. Sent after every `Resize` of a source that holds
@@ -2056,6 +2073,12 @@ enum ControlMsg<'a> {
     PictureWithheld {
         active: bool,
         hevc: bool,
+    },
+    HostSilent {
+        active: bool,
+    },
+    Pong {
+        n: u32,
     },
     Oversize {
         cause: Option<HoldCause>,
@@ -2337,6 +2360,10 @@ impl ServerMsg {
                 active: *active,
                 hevc: *hevc,
             }),
+            ServerMsg::HostSilent { active } => {
+                control(&ControlMsg::HostSilent { active: *active })
+            }
+            ServerMsg::Pong { n } => control(&ControlMsg::Pong { n: *n }),
             ServerMsg::Oversize { cause } => control(&ControlMsg::Oversize { cause: *cause }),
             ServerMsg::AudioFormat {
                 codec,
@@ -3035,6 +3062,23 @@ mod tests {
                 ),
                 None => panic!("pictureWithheld must be a text frame"),
             }
+            match (ServerMsg::HostSilent { active }).text_frame() {
+                Some(json) => {
+                    assert_eq!(
+                        json,
+                        format!(r#"{{"type":"hostSilent","active":{active}}}"#)
+                    )
+                }
+                None => panic!("hostSilent must be a text frame"),
+            }
+        }
+        match (ServerMsg::Pong { n: 7 }).text_frame() {
+            Some(json) => assert_eq!(json, r#"{"type":"pong","n":7}"#),
+            None => panic!("pong must be a text frame"),
+        }
+        match serde_json::from_str(r#"{"type":"ping","n":7}"#) {
+            Ok(ClientMsg::Ping { n }) => assert_eq!(n, 7),
+            other => panic!("a ping did not parse as one: {other:?}"),
         }
         for (cause, wire) in [(None, "null"), (Some(HoldCause::Size), r#""size""#)] {
             match (ServerMsg::Oversize { cause }).text_frame() {

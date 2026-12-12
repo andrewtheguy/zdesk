@@ -87,6 +87,7 @@ pub mod fastpath;
 pub mod finalization;
 pub mod frame;
 pub mod gcc;
+pub mod heartbeat;
 pub mod info;
 pub mod input;
 pub mod license;

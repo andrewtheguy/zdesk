@@ -104,6 +104,10 @@ export type ClientMsg =
   // There is no audio message. Subscribing is opening `/ws/audio`, and stopping is
   // closing it — see useRemoteDesktop's `setAudio`. The UI click that does it also
   // authorizes playback, which is why it has to be a click either way.
+  // The page asking whether what it sends is arriving, answered at once with a
+  // `pong` naming the same `n`. Its link to the gateway can stop with the socket
+  // still open and the last picture still up; see linkWatch.ts.
+  | { type: "ping"; n: number }
   // The paint worker finished this batch after its ordered parse/decode/draw
   // pass. The sequence came from the batch header; the timings make the
   // browser backlog visible to the gateway instead of stopping at WebSocket
@@ -426,6 +430,14 @@ export type ControlMsg =
   // `hevc` says so, in that notice's place. Pushed by the gateway and again on reattach while it holds; the
   // page never infers it.
   | { type: "pictureWithheld"; active: boolean; hevc: boolean }
+  // The remote host has said nothing for longer than its own beat allows: true
+  // once it has, false at its next word. The session is open and the picture is
+  // the last one it sent, so the page says the remote is not responding and
+  // sends no input until it does. From an RDP host, by its heartbeat, and a Mac,
+  // by its own; pushed by the gateway and again on reattach while it holds.
+  | { type: "hostSilent"; active: boolean }
+  // The gateway's answer to `ping`, on the socket it came on.
+  | { type: "pong"; n: number }
   // Why the desktop the `resize` before this describes has no picture, or null
   // when it has one: past what a video stream encodes. No picture follows until a
   // `resize` without a cause. Sent after every `resize` of a source that holds the

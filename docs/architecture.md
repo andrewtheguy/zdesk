@@ -3658,10 +3658,55 @@ On a display socket a ping's payload is the sequence of the last screen batch
 written before it, which is what makes its pong a receipt (see
 [Image batches](#image-batches)).
 
+That heartbeat is the gateway's, and a page cannot see it: a browser answers a
+WebSocket ping below any script. A link that stops, a phone between networks
+say, closes no socket for a long while, so the last picture stays on screen
+looking alive while every click at it goes nowhere, and then arrives all at once
+if the link comes back. So the page asks for itself (`frontend/src/linkWatch.ts`).
+While a desktop is up it sends `ping` once a second on the session socket, the
+one its input leaves by, and the socket's outbound half answers with a `pong`
+naming the newest number it has, ahead of anything queued (`next_ping` in
+`src/ws.rs`). Once the oldest ping still unanswered is five seconds old, the page
+says over the desktop that the gateway is not responding and attaches no input
+listener. It goes on asking, and the cover comes down when a ping is answered
+inside the five seconds: the pings of a long wait arrive together once the link
+carries anything, and the newest of them is answered in time, while a link that
+answers every ping late stays covered. A hidden page asks nothing. Nothing reconnects on this: the socket's own end still does that, and
+the gateway's 60 seconds still end the engine.
+
 All remote sockets use `TCP_NODELAY`, a 20-second connect budget, a 30-second
 handshake budget, and TCP keepalive. Linux also uses `TCP_USER_TIMEOUT` to bound
-unacknowledged writes. These checks prove only that the peer's kernel responds.
-RDP and RFB have no portable application ping.
+unacknowledged writes. These checks prove only that the peer's kernel responds,
+and take 25 seconds to end a session whose host has gone. RFB has no application
+ping.
+
+A host with a beat of its own, one that says something on a quiet connection at
+an interval it keeps, is found silent sooner (`Silence` in `src/engine.rs`):
+
+- An RDP host is asked for its heartbeat in every session whose server takes the
+  extended client data: one PDU on the message channel in each interval it sends
+  nothing else, stating the interval and how many of them missed should make a
+  client warn its user
+  ([MS-RDPBCGR sections 1.3.10 and 2.2.16.1](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf)).
+  The warning is taken at the host's own figures. See
+  [the connection sequence](rdp-client.md#the-connection-sequence).
+- A Mac on either Apple subtype sends `MiscStatus` 4 once it has sent nothing
+  for two seconds, and eight seconds without a word is two of those missed. See
+  [Apple RFB 003.889, as measured](apple-vnc-889.md).
+
+The clock runs only while the engine's reader is asking the socket and getting
+nothing (`Ear`): a reader waiting for the browser to take what it has read,
+with the host's bytes unread in the kernel, is not a silent host. While the
+reader is away the clock stands where it was, neither running nor starting
+over, and only a read that returns stops it, so work that keeps taking the
+reader away, a High Performance Mac's media stream for one, hides no host that
+has stopped, and a host already found silent is not taken for back. Past the limit
+the engine sends `hostSilent`, the page says over the desktop that the remote is
+not responding and holds input back as above, and the host's next byte takes it
+back. It ends no session, which the kernel's probes still do, and is said again
+to a page that reattaches while it holds. wlshare and a plain RFB server have no
+such beat, so on those targets only the page's own link is watched. A second
+display's tab, whose input leaves on its display socket, is watched for neither.
 
 Browser-facing sockets get `TCP_NODELAY` too — `NodelayListener` in
 `src/server.rs` sets it on every accepted connection of the served shape, and
@@ -4086,6 +4131,17 @@ live there: the ✕, a click on the dimmed layer, the chord that hides the menu,
 drawer button that closed the drawer behind it. The soft keyboard is the one control in this menu that is itself
 keyboard input, so a key pressed there takes the drawer down as it sends — the
 label never stands over a remote being typed on.
+
+A desktop that has stopped answering is covered the same way, by the page rather
+than the menu: on the gateway's `hostSilent`, or when the page's own pings go
+unanswered ([Liveness](#liveness)). The picture under it is the last that
+arrived and looks alive, which is what a second and a third click at it are
+made on, each sent after the one that did nothing. The dimmed layer says which
+has stopped, the remote or the gateway, the listeners come off as they do for
+view-only, releasing what was held, the menu's own keys send nothing, and input
+goes back on when it answers. It is
+not dismissed, since there is nothing behind it to get back to, and the menu
+stays above it.
 
 The soft keyboard (`SoftKeyboardPanel.tsx`) is pages of keys (`softKeyboard.ts`),
 each a DOM code the backend already maps, and one press engine
@@ -4642,7 +4698,8 @@ directory for an installed `serve` config, the config file's directory with
 #### Collection
 
 Each WebSocket counts text and binary data frames, including their headers but
-excluding heartbeat pings and pongs. Bytes are assigned to the target selected
+excluding the WebSocket's own heartbeat pings and pongs. The page's `ping` and
+the `pong` that answers it ([Liveness](#liveness)) are text frames, and counted. Bytes are assigned to the target selected
 when the frame moves; picker traffic has no target. Once a second the sampler
 takes each counter. For an interval of `n` elapsed seconds containing `b` bytes,
 the sampled rate is `round(b / n)` bytes per second. If the runtime delays a

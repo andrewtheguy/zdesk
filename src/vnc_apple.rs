@@ -271,6 +271,14 @@ const LAYOUT_HEAD: usize = 0x14;
 const LAYOUT_ON_VIRTUAL_DISPLAY: u32 = 0x1;
 /// The most displays Apple's viewer accepts in one layout.
 const LAYOUT_MAX_DISPLAYS: usize = 25;
+/// How long a Mac goes without a word before it is said to be silent
+/// ([`crate::engine::Silence`]). Its daemon sends `MiscStatus` 4 when a 2.1 s timer
+/// finds nothing sent to the connection for 2 s, for a viewer whose [`viewer_info`]
+/// takes it, so a connection that is up is never quiet for much over four seconds.
+/// This is two of those missed, and the eight seconds a Windows host's heartbeat
+/// says to warn after.
+pub const HEARTBEAT_SILENCE: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Identify this client to Screen Sharing before enabling its optional control
 /// messages. The 62-byte body is the native numeric-version form measured on
 /// macOS 26; there are no counted strings in it.

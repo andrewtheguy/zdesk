@@ -468,6 +468,9 @@ export const zhCN: Messages = {
     "远程发送的远程桌面为 {w}×{h} 像素，超出了其视频流能承载的 3840×2400。",
   "status.oversize.choose": "选择一个显示器单独显示：",
   "status.oversize.wait": "在远程桌面变小之前，无法显示任何内容。",
+  "status.notResponding.remote": "远程没有响应",
+  "status.notResponding.gateway": "网关没有响应",
+  "status.notResponding.hint": "恢复响应前，输入会暂缓发送。",
   "status.resizing": "正在调整尺寸…",
   "status.screenUnavailable": "屏幕不可用",
   "status.screenUnavailable.hint":

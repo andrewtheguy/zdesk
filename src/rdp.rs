@@ -2108,6 +2108,9 @@ async fn active_loop(
                         host_picture = Some(msg);
                     }
                     Event::Cursor(cursor) => pointer.set(cursor),
+                    Event::HostSilent(active) => {
+                        sink.msg(ServerMsg::HostSilent { active }).await?;
+                    }
                     Event::ResizeReady { max_area } => {
                         debug!("rdp: the remote offers dynamic resize, up to {max_area} pixels");
                         resize_ready = true;
@@ -3099,9 +3102,10 @@ fn translate_input(
         ClientMsg::CameraFormat { .. } | ClientMsg::CameraUnavailable => Vec::new(),
         // Session-control messages act on the slot, not an engine — the ws
         // bridge handles them and they never reach here.
-        ClientMsg::Connect { .. } | ClientMsg::Disconnect | ClientMsg::PaintAck { .. } => {
-            Vec::new()
-        }
+        ClientMsg::Connect { .. }
+        | ClientMsg::Disconnect
+        | ClientMsg::PaintAck { .. }
+        | ClientMsg::Ping { .. } => Vec::new(),
         // Answered by the active loop before translation: the host has no
         // message for it and is asked for nothing.
         ClientMsg::SelectDisplay { .. } => Vec::new(),

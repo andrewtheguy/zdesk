@@ -692,6 +692,10 @@ async fn pump(
                 panic!("a pipeline passed whole handed on its H.264 alone")
             }
             Event::Cursor(_) => tally.cursors += 1,
+            // A host that is answering these cases has not gone silent.
+            Event::HostSilent(silent) => {
+                assert!(!silent, "the host went silent in the middle of a case");
+            }
             Event::Resize { width, height, .. } => tally.resizes.push((width, height)),
             Event::ResizeReady { .. } => tally.resize_ready = true,
             Event::ResizeGone => tally.resize_ready = false,

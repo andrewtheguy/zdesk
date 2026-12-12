@@ -86,9 +86,20 @@ noticed on the same keepalive schedule as every other engine's.
 `ConnectionType` is declared a LAN rather than detected: the socket is the hop
 between the host and a gateway near it, which is not the link a person is on, and
 neither the declaration nor the detection alone changes what the host draws
-(below). A session without the pipeline requests neither an MCS message
-channel nor multitransport, and does not advertise network-characteristics
-detection. A session that passes its pipeline takes the detection, which
+(below). Every session asks a server that takes the extended client data for
+the MCS message channel and claims `RNS_UD_CS_SUPPORT_HEARTBEAT_PDU`, for the
+host's Heartbeat PDU
+([MS-RDPBCGR sections 1.3.10 and
+2.2.16.1](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf)):
+one on that channel in each interval the host sends nothing else, stating the
+interval and how many missed should make a client warn its user, then
+reconnect. The client answers none and reconnects on none. It warns at the
+host's figures, `period` times `count1` with nothing at all from the host
+(`proto/heartbeat.rs`, `Silence` in `src/engine.rs`), which the page shows over
+the desktop; see [Liveness](architecture.md#liveness). A Windows 11 host states
+a period of one second, a warning after 8 missed and a reconnection after 12
+more. A session without the pipeline requests no multitransport, and does not
+advertise network-characteristics detection. A session that passes its pipeline takes the detection, which
 [MS-RDPBCGR section
 2.2.1.3.2](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf)
 requires of a client that advertises the graphics-pipeline flag, and one that

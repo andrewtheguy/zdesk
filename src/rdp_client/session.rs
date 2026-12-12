@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use log::{debug, info, warn};
-use tokio::io::{AsyncWriteExt as _, ReadHalf, WriteHalf};
+use tokio::io::{AsyncWriteExt as _, WriteHalf};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Duration, Instant};
@@ -24,6 +24,7 @@ use super::proto::fastpath::{self, Fragments, Update};
 use super::proto::frame::Frames;
 use super::proto::gcc::Channel;
 use super::proto::gfx as gfx_proto;
+use super::proto::heartbeat;
 use super::proto::pointer::{self, Pointer};
 use super::proto::share::{self, Pdu};
 use super::proto::{
@@ -31,6 +32,7 @@ use super::proto::{
     tls,
 };
 use crate::config::Placement;
+use crate::engine::Silence;
 use zdesk_rdp_graphics::fidelity::Fidelity;
 use zdesk_rdp_graphics::framebuffer::{Framebuffer, Rect, affordable, stage};
 use zdesk_rdp_graphics::gfx::{self, Graphics, View};
@@ -320,6 +322,12 @@ pub enum Event {
         format: u32,
     },
     Cursor(Cursor),
+    /// The host has said nothing for as long as its own heartbeat says to warn
+    /// after (`true`), or has spoken again (`false`): MS-RDPBCGR 1.3.10, by the
+    /// period and count its Heartbeat PDU states ([`super::proto::heartbeat`]).
+    /// The connection is still open, and what the caller sends meanwhile reaches
+    /// nobody. Never sent by a host that sends no heartbeat.
+    HostSilent(bool),
     /// The session is over, and the channel is about to close. `Ok(())` is an
     /// orderly disconnection from either side.
     Ended(Result<(), Error>),
@@ -1155,7 +1163,9 @@ impl Share {
 }
 
 struct Active<'a> {
-    frames: Frames<ReadHalf<tls::Stream>>,
+    frames: Frames<connect::Reader>,
+    /// The host's heartbeat, missed or not ([`Event::HostSilent`]).
+    silence: Silence,
     writer: WriteHalf<tls::Stream>,
     socket: Option<PassedSocket>,
     /// The frame being read, kept across turns so the buffer is allocated once.
@@ -1163,8 +1173,8 @@ struct Active<'a> {
     /// This client's own MCS user, which every PDU it sends names as its source.
     user: u16,
     io_channel: u16,
-    /// The message channel network detection travels on, and the detection, for a
-    /// session that claimed it — [`Connect::autodetect`].
+    /// The message channel the host's heartbeat and network detection travel on,
+    /// and the detection, for a session that claimed it — [`Connect::autodetect`].
     message_channel: Option<u16>,
     detector: Detector,
     /// The static virtual channel dynamic channels are opened over, for a session
@@ -1509,6 +1519,7 @@ impl<'a> Active<'a> {
         let wants_audio = sink.is_some();
         let Connected {
             frames,
+            ear,
             writer,
             socket,
             user,
@@ -1521,6 +1532,7 @@ impl<'a> Active<'a> {
         } = connected;
         Self {
             frames,
+            silence: Silence::new(ear),
             writer,
             socket,
             frame: Vec::new(),
@@ -1617,13 +1629,30 @@ impl<'a> Active<'a> {
             self.on_channel(channel, &payload).await?;
         }
         loop {
+            // Not while the caller is behind on a pipeline passed at its pace: the
+            // host is to find that out from its own socket. A socket left unread is
+            // not a host that says nothing.
+            let reading = !(self.caller_paced && self.passed.held(Instant::now()));
+            if !reading {
+                self.silence.reader_away();
+            }
             tokio::select! {
-                // Not while the caller is behind on a pipeline passed at its pace:
-                // the host is to find that out from its own socket.
-                read = self.frames.next(&mut self.frame), if !(self.caller_paced && self.passed.held(Instant::now())) => {
+                read = self.frames.next(&mut self.frame), if reading => {
                     read?;
                     if let Some(ended) = self.on_frame().await? {
                         return ended;
+                    }
+                }
+                // The host's heartbeat, missed for as long as it says to warn
+                // after, and heard again.
+                () = tokio::time::sleep_until(self.silence.next_look().unwrap_or_else(Instant::now)),
+                    if self.silence.next_look().is_some() => {
+                    if let Some(silent) = self.silence.look(Instant::now()) {
+                        match silent {
+                            true => warn!("rdp: the host has missed its heartbeat"),
+                            false => info!("rdp: the host is heard again"),
+                        }
+                        self.send(Event::HostSilent(silent)).await;
                     }
                 }
                 // A host that has not started the pipeline: see `PIPELINE_WAIT`.
@@ -1739,6 +1768,16 @@ impl<'a> Active<'a> {
     /// capability exchange it was kept from.
     async fn on_channel(&mut self, channel: u16, payload: &[u8]) -> Result<()> {
         if self.message_channel == Some(channel) {
+            if let Some(said) = heartbeat::read(payload).context("reading a heartbeat")? {
+                if !self.silence.expects() {
+                    info!(
+                        "rdp: the host sends a heartbeat every {}s, to warn after {} missed and reconnect after {} more",
+                        said.period, said.warn_after, said.reconnect_after
+                    );
+                }
+                self.silence.expect(said.silence());
+                return Ok(());
+            }
             let reply = match connect::turned_down(&mut self.detector, payload)? {
                 Some(reply) => Some(reply),
                 None => {

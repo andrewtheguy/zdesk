@@ -20,10 +20,11 @@
 //! channels. A fourth, `CS_MONITOR`, goes out only for a session that asked for more
 //! than one virtual display and a server that takes the extended blocks: it places the
 //! second monitor against the first, and the core data's desktop is their union. A
-//! message channel goes out only for a session that passes its pipeline
-//! ([`ConferenceCreateRequest::autodetect`]), and a claim of UDP only for one that
-//! passes it with H.264 ([`ConferenceCreateRequest::multitransport`]); otherwise the
-//! server has nothing to answer about either.
+//! message channel goes out to every server that takes the extended blocks, for its
+//! heartbeat ([`ConferenceCreateRequest::heartbeat`]). Network detection is claimed
+//! on it only for a session that passes its pipeline
+//! ([`ConferenceCreateRequest::autodetect`]), and UDP only for one that passes it
+//! with H.264 ([`ConferenceCreateRequest::multitransport`]).
 
 use super::wire::{Malformed, Reader, Writer};
 use super::{channel, display, per};
@@ -61,9 +62,10 @@ const CS_NET: u16 = 0xC003;
 /// Connection Confirm carried `EXTENDED_CLIENT_DATA_SUPPORTED` — [MS-RDPBCGR]
 /// 2.2.1.3.6 has a client never send it otherwise.
 const CS_MONITOR: u16 = 0xC005;
-/// The message channel, another extended block, asked for only by a session that
-/// takes part in network detection ([`ConferenceCreateRequest::autodetect`]) or
-/// claims UDP ([`ConferenceCreateRequest::multitransport`]).
+/// The message channel, another extended block, asked for by a session that takes
+/// the host's heartbeat ([`ConferenceCreateRequest::heartbeat`]), takes part in
+/// network detection ([`ConferenceCreateRequest::autodetect`]) or claims UDP
+/// ([`ConferenceCreateRequest::multitransport`]).
 const CS_MCS_MSGCHANNEL: u16 = 0xC006;
 /// The transports beyond TCP the client takes, another extended block.
 const CS_MULTITRANSPORT: u16 = 0xC00A;
@@ -107,8 +109,8 @@ const COLOR_DEPTHS: u16 = 0x000F;
 /// - `0x0008` it accepts a server key longer than 512 bits.
 /// - `0x0020` `connectionType` below is a real value rather than a zero.
 ///
-/// Nothing else is claimed. Every other flag turns on a PDU the server may then send
-/// — status info, monitor layout, heartbeats — and a PDU this client does not handle
+/// Nothing else is claimed unasked. Every other flag turns on a PDU the server may
+/// then send — status info, monitor layout — and a PDU this client does not handle
 /// is a connection that ends badly later rather than a feature.
 const EARLY_CAPABILITIES: u16 = 0x0001 | 0x0002 | 0x0008 | 0x0020;
 
@@ -122,6 +124,11 @@ const SUPPORT_DYNVC_GFX_PROTOCOL: u16 = 0x0100;
 /// detection ([`super::autodetect`]). Claimed only when the session asked for it —
 /// see [`ConferenceCreateRequest::autodetect`].
 const SUPPORT_NETCHAR_AUTODETECT: u16 = 0x0080;
+
+/// `RNS_UD_CS_SUPPORT_HEARTBEAT_PDU`: this client reads the host's Heartbeat PDU
+/// ([`super::heartbeat`]). Claimed only when the session asked for it — see
+/// [`ConferenceCreateRequest::heartbeat`].
+const SUPPORT_HEARTBEAT_PDU: u16 = 0x0400;
 
 /// `connectionType`: LAN. It tunes nothing on the wire; it tells the server which
 /// visual effects the user is likely to tolerate.
@@ -253,6 +260,10 @@ pub struct ConferenceCreateRequest<'a> {
     /// message channel its PDUs travel on asked for in an extended block, which the
     /// caller sends only to a server that reads them.
     pub autodetect: bool,
+    /// Whether to take the host's heartbeat ([`super::heartbeat`]): claimed in the
+    /// core data, and the message channel it travels on asked for in an extended
+    /// block, which the caller sends only to a server that reads them.
+    pub heartbeat: bool,
     /// The UDP transports to claim in `CS_MULTITRANSPORT`, for a host to offer one
     /// on the message channel, which is then asked for too ([`super::multitransport`]).
     /// Zero claims none and sends no block. The caller sends one only to a server
@@ -290,7 +301,7 @@ impl ConferenceCreateRequest<'_> {
         security(&mut w);
         self.network(&mut w);
         self.monitor(&mut w);
-        if self.autodetect || self.multitransport != 0 {
+        if self.autodetect || self.heartbeat || self.multitransport != 0 {
             block_header(&mut w, CS_MCS_MSGCHANNEL, 4);
             w.u32_le(0); // flags, reserved
         }
@@ -365,7 +376,12 @@ impl ConferenceCreateRequest<'_> {
         } else {
             0
         };
-        w.u16_le(EARLY_CAPABILITIES | graphics | autodetect);
+        let heartbeat = if self.heartbeat {
+            SUPPORT_HEARTBEAT_PDU
+        } else {
+            0
+        };
+        w.u16_le(EARLY_CAPABILITIES | graphics | autodetect | heartbeat);
         w.zeros(64); // clientDigProductId: an installation identifier we do not have
         w.u8(if self.autodetect {
             CONNECTION_TYPE_AUTODETECT
@@ -638,6 +654,7 @@ mod tests {
             channels: &CHANNELS,
             graphics: false,
             autodetect: false,
+            heartbeat: false,
             multitransport: 0,
         }
     }
@@ -739,6 +756,27 @@ mod tests {
             seen.push((block, length));
         }
         assert_eq!(seen, vec![(CS_CORE, 234), (CS_SECURITY, 12), (CS_NET, 20)]);
+    }
+
+    /// The heartbeat is one early capability bit and the message channel it is
+    /// sent on, and a session that did not ask for it claims neither.
+    #[test]
+    fn the_heartbeat_is_claimed_by_one_bit_and_asks_for_the_message_channel() {
+        let with = ConferenceCreateRequest {
+            heartbeat: true,
+            ..request()
+        };
+        assert_eq!(early_capabilities(&with), EARLY_CAPABILITIES | 0x0400);
+        let bytes = with.blocks();
+        let mut r = Reader::new("a test", &bytes);
+        let mut seen = Vec::new();
+        while !r.is_empty() {
+            let block = r.u16_le().unwrap();
+            let length = usize::from(r.u16_le().unwrap());
+            r.skip(length - BLOCK_HEADER).unwrap();
+            seen.push(block);
+        }
+        assert_eq!(seen, [CS_CORE, CS_SECURITY, CS_NET, CS_MCS_MSGCHANNEL]);
     }
 
     /// A claim of UDP asks for the message channel its offers travel on, and states

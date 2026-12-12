@@ -178,6 +178,7 @@ async fn a_windows_host_hands_over_a_live_desktop_to_our_connection_sequence() {
             channels: &CHANNELS,
             graphics: false,
             autodetect: false,
+            heartbeat: false,
             multitransport: 0,
         }
         .encode();

@@ -100,7 +100,10 @@ function SessionCovers({
   displays,
   activeDisplayId,
   onSelectDisplay,
+  stopped,
 }: {
+  // What has stopped answering, null while everything does.
+  stopped: "gateway" | "remote" | null;
   resizing: boolean;
   unavailable: boolean;
   withheld: boolean;
@@ -166,8 +169,41 @@ function SessionCovers({
           onSelectDisplay={onSelectDisplay}
         />
       )}
+
+      {stopped && <NotResponding what={stopped} />}
     </>
   );
+}
+
+// The desktop while what it shows has stopped answering: the remote, by its own
+// beat as the gateway heard it, or this page's link to the gateway, by the
+// page's pings (linkWatch.ts). The picture under it is the last that arrived,
+// and looks alive, which is what a second and a third click at it are made on.
+// So it is dimmed and labelled as the menu's view-only cover is, takes the
+// pointer as that does, and the hook sends nothing meanwhile. It comes down by
+// itself.
+function NotResponding({ what }: { what: "gateway" | "remote" }) {
+  return (
+    <div className="view-only not-responding" role="alert">
+      <span className="view-only-label">
+        <span className="not-responding-what">
+          {what === "gateway"
+            ? t("status.notResponding.gateway")
+            : t("status.notResponding.remote")}
+        </span>
+        <span className="status-hint">{t("status.notResponding.hint")}</span>
+      </span>
+    </div>
+  );
+}
+
+// Which of the two has stopped. The link to the gateway is named where both
+// have: nothing the gateway says of the remote is arriving either.
+function stoppedAnswering(linkStopped: boolean, hostSilent: boolean) {
+  if (linkStopped) {
+    return "gateway";
+  }
+  return hostSilent ? "remote" : null;
 }
 
 // What stands over the page while there is no desktop to show: the connection's
@@ -321,6 +357,8 @@ export default function RemoteDesktop({
     screenUnavailable,
     pictureWithheld,
     withheldHevc,
+    hostSilent,
+    linkStopped,
     setViewOnly,
     onLocalShortcut,
     takeOver,
@@ -548,6 +586,7 @@ export default function RemoteDesktop({
           displays={displays}
           activeDisplayId={activeDisplayId}
           onSelectDisplay={selectDisplay}
+          stopped={stoppedAnswering(linkStopped, hostSilent)}
         />
       )}
 
