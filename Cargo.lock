@@ -4551,8 +4551,8 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wlshare-proto"
-version = "19.0.0"
-source = "git+https://github.com/andrewtheguy/wlshare?tag=proto-v19#33cc1289c3a4ab2ead224675b3740f7c7c6eed33"
+version = "20.0.0"
+source = "git+https://github.com/andrewtheguy/wlshare?tag=proto-v20#ac989b10cf0205691df6da0ef2871c1a6b361f3c"
 dependencies = [
  "thiserror",
 ]
