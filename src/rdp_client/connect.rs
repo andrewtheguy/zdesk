@@ -15,6 +15,8 @@ use std::time::Instant;
 use anyhow::{Context as _, Result, bail};
 use log::{debug, info};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, ReadHalf, WriteHalf};
+
+use crate::engine::{Ear, Heard};
 use tokio::net::TcpStream;
 
 use super::proto::autodetect::{Answer, Detector};
@@ -23,6 +25,7 @@ use super::proto::credssp::{self, Credentials};
 use super::proto::finalization::{self, Response};
 use super::proto::frame::Frames;
 use super::proto::gcc::{Channel, ConferenceCreateRequest, ConferenceCreateResponse};
+use super::proto::heartbeat;
 use super::proto::info::ClientInfo;
 use super::proto::multitransport;
 use super::proto::share::{self, Pdu};
@@ -63,6 +66,9 @@ fn wanted_channels(config: &Connect) -> Vec<Channel> {
     channels
 }
 
+/// The host's socket as it is read: under TLS, with an ear on it.
+pub(super) type Reader = Heard<ReadHalf<tls::Stream>>;
+
 /// A static virtual channel this session joined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Joined {
@@ -75,7 +81,10 @@ pub(super) struct Joined {
 
 /// A live share, and everything later PDUs are addressed with.
 pub(super) struct Connected {
-    pub frames: Frames<ReadHalf<tls::Stream>>,
+    pub frames: Frames<Reader>,
+    /// When the host's socket was last found empty, for its heartbeat to be
+    /// missed by ([`crate::engine::Silence`]).
+    pub ear: Ear,
     pub writer: WriteHalf<tls::Stream>,
     /// The socket under those, for a session that passes its pipeline.
     pub socket: Option<PassedSocket>,
@@ -83,7 +92,8 @@ pub(super) struct Connected {
     pub user: u16,
     /// Where the desktop and everything about it travels.
     pub io_channel: u16,
-    /// Where network detection travels, for a session that claimed it and joined one.
+    /// Where the host's heartbeat and network detection travel, for a session
+    /// whose host took the extended blocks and joined one.
     pub message_channel: Option<u16>,
     /// Every static virtual channel that was asked for, with the number the server
     /// gave it — read by name through [`Connected::channel`].
@@ -173,7 +183,8 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
     debug!("rdp: authenticated as {}", config.username);
 
     let (reader, mut writer) = tokio::io::split(stream);
-    let mut frames = Frames::new(reader);
+    let ear = Ear::default();
+    let mut frames = Frames::new(ear.on(reader));
     let mut frame = Vec::new();
 
     // 4. MCS Connect-Initial, carrying the GCC conference. The answer numbers every
@@ -203,6 +214,9 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
         graphics: config.egfx,
         // Its message channel rides an extended block, as the monitors do.
         autodetect: config.autodetect && extended,
+        // The heartbeat's too, and every session takes it from a host that reads
+        // them.
+        heartbeat: extended,
         // So does its claim of UDP.
         multitransport: if config.multitransport && extended {
             multitransport::OFFERED
@@ -349,6 +363,7 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
 
     Ok(Connected {
         frames,
+        ear,
         writer,
         socket,
         user,
@@ -374,7 +389,7 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
 /// clipboard never started. So those are handed back rather than dropped, for the
 /// caller to act on once it can.
 pub(super) async fn activate(
-    frames: &mut Frames<ReadHalf<tls::Stream>>,
+    frames: &mut Frames<Reader>,
     writer: &mut WriteHalf<tls::Stream>,
     frame: &mut Vec<u8>,
     user: u16,
@@ -431,6 +446,13 @@ pub(super) async fn activate(
 /// What one PDU on the message channel comes to: the reply to send, if there is one,
 /// sent as soon as it is due.
 pub(super) fn on_message(detector: &mut Detector, payload: &[u8]) -> Result<Option<Vec<u8>>> {
+    // A heartbeat this early says what every later one does, and is owed nothing.
+    if heartbeat::read(payload)
+        .context("reading a heartbeat")?
+        .is_some()
+    {
+        return Ok(None);
+    }
     if let Some(reply) = turned_down(detector, payload)? {
         return Ok(Some(reply));
     }
@@ -487,7 +509,7 @@ async fn send(
 /// One PDU in, off the channel it was expected on, answering what arrives on the
 /// message channel meanwhile.
 async fn receive<'a>(
-    frames: &mut Frames<ReadHalf<tls::Stream>>,
+    frames: &mut Frames<Reader>,
     writer: &mut WriteHalf<tls::Stream>,
     frame: &'a mut Vec<u8>,
     user: u16,

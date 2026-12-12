@@ -59,7 +59,7 @@ use crate::camera::CameraSignal;
 use crate::combined::{Composition, Compositor};
 use crate::config::{Choices, Passthrough, RenderPlan, StandardQuality, Subtype, TargetConfig};
 use crate::encode::{Oversize, VideoSink};
-use crate::engine::{self, clamp_u16, host_port};
+use crate::engine::{self, Ear, Heard, Silence, clamp_u16, host_port};
 use crate::keymap;
 #[cfg(feature = "wlshare")]
 use crate::mic::MicSignal;
@@ -204,7 +204,9 @@ const MAX_STRING: u32 = 1024;
 /// — so the length has to be bounded on its own.
 const MAX_CURSOR_BYTES: u64 = 1 << 20;
 
-type Reader = BufReader<OwnedReadHalf>;
+/// The server's socket as it is read, with an ear on it for a server that has a
+/// beat to miss ([`engine::Silence`]).
+type Reader = BufReader<Heard<OwnedReadHalf>>;
 
 /// Which RFB dialect a target's subtype puts on the wire.
 ///
@@ -2596,9 +2598,10 @@ async fn session(
         .relay
         .clone()
         .unwrap_or_else(|| host_port(&config.host, config.port));
+    let ear = Ear::default();
     let Some(connected) =
         engine::connect_and_handshake("vnc", &dest, engine::HANDSHAKE_TIMEOUT, sink, |stream| {
-            connect(&config, choices, plan, beside, stream)
+            connect(&config, choices, plan, beside, &ear, stream)
         })
         .await
     else {
@@ -2692,6 +2695,7 @@ async fn session(
             plan,
             media,
             passthrough,
+            ear,
         },
         input_rx,
         sink.clone(),
@@ -2782,6 +2786,8 @@ struct Flags {
     media: Option<(MediaStream, Vec<PassedUnits>)>,
     /// See [`Connected::passthrough`].
     passthrough: Option<Arc<Listing>>,
+    /// The ear on the connection's reader.
+    ear: Ear,
 }
 
 /// An established, handshaken RFB link, plus what the handshake revealed about
@@ -2850,6 +2856,7 @@ async fn connect(
     choices: Choices,
     plan: RenderPlan,
     beside: bool,
+    ear: &Ear,
     mut stream: tokio::net::TcpStream,
 ) -> anyhow::Result<Connected> {
     let dialect = Dialect::of(config.subtype);
@@ -2881,7 +2888,7 @@ async fn connect(
         None => vnc_apple_media::Route::direct(stream.peer_addr()?, stream.local_addr()?),
     };
     let (read_half, mut sock) = stream.into_split();
-    let mut reader = BufReader::new(read_half);
+    let mut reader = BufReader::new(ear.on(read_half));
 
     let minor = read_version(&mut reader).await?;
     sock.write_all(dialect.banner()).await?;
@@ -3760,7 +3767,14 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
         plan,
         media,
         passthrough,
+        ear,
     } = flags;
+    // A Mac on Apple's revision has a beat to miss: see
+    // [`vnc_apple::HEARTBEAT_SILENCE`]. No other server here has one.
+    let mut silence = Silence::new(ear.clone());
+    if apple {
+        silence.expect(vnc_apple::HEARTBEAT_SILENCE);
+    }
     // A wlshare target's second output, while a tab shows it.
     let mut beside: Option<Beside> = None;
     let mut besides = 0u64;
@@ -3892,6 +3906,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
         tab: Arc::clone(&tab),
         switch: Arc::default(),
         passthrough,
+        ear,
     };
 
     // Every virtual-display session opens covered through native's canonical
@@ -3951,6 +3966,20 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
             res = &mut read_task => {
                 write_task.abort();
                 return res.map_err(|e| anyhow::anyhow!("read task failed: {e}"))?;
+            }
+            // The Mac's beat, missed for long enough to say so, and heard again.
+            () = tokio::time::sleep_until(silence.next_look().unwrap_or_else(tokio::time::Instant::now)),
+                if silence.next_look().is_some() =>
+            {
+                if let Some(active) = silence.look(tokio::time::Instant::now()) {
+                    match active {
+                        true => warn!("vnc: the Mac has said nothing for {}s", vnc_apple::HEARTBEAT_SILENCE.as_secs()),
+                        false => info!("vnc: the Mac is heard again"),
+                    }
+                    if let Err(e) = sink.msg(ServerMsg::HostSilent { active }).await {
+                        break Err(e);
+                    }
+                }
             }
             // Only ever an error: the queue it drains outlives this loop.
             res = &mut write_task => {
@@ -5257,6 +5286,8 @@ struct Shared {
     /// See [`Connected::passthrough`]. `Some` is a session that may be sent
     /// wlshare's picture, and the only one that reads it.
     passthrough: Option<Arc<Listing>>,
+    /// The ear on the reader, for the read loop to say when it stops asking.
+    ear: Ear,
 }
 
 /// Answer wlshare's audio announcement: the format this client wants, the rate
@@ -5419,6 +5450,10 @@ async fn read_loop<R: AsyncRead + Unpin>(
                 tokio::time::sleep_until(due).await;
             }
         };
+        // A read held back is not a server that says nothing.
+        if blocked {
+            shared.ear.away();
+        }
         let read = tokio::select! {
             byte = reader.read_u8(), if !blocked => byte,
 
@@ -5434,6 +5469,9 @@ async fn read_loop<R: AsyncRead + Unpin>(
                 let leg = media.as_ref().map_or(leg, |media| media.lock().unwrap().leg_of(leg));
                 match unit {
                     FromStream::Unit(unit) => {
+                        // Handing it on can wait for the browser, with the read
+                        // this branch won over left unasked.
+                        shared.ear.away();
                         let media = media.as_ref().expect("a passed unit comes from the media stream");
                         media.lock().unwrap().pictured(leg, unit.size);
                         match shown_on(&shared, leg) {
@@ -5471,6 +5509,8 @@ async fn read_loop<R: AsyncRead + Unpin>(
             () = media_offered => continue,
 
             () = video_flush => {
+                // As for a passed unit: this can wait for the browser.
+                shared.ear.away();
                 sink.frame().await?;
                 continue;
             }
@@ -9061,6 +9101,7 @@ fn translate_input(
         ClientMsg::Connect { .. }
         | ClientMsg::Disconnect
         | ClientMsg::PaintAck { .. }
+        | ClientMsg::Ping { .. }
         | ClientMsg::CameraFormat { .. }
         | ClientMsg::CameraUnavailable => Vec::new(),
         // The session layer's words about a second display's socket, which this
@@ -12973,6 +13014,7 @@ mod tests {
             tab: SharedTab::default(),
             switch: Arc::default(),
             passthrough: None,
+            ear: Ear::default(),
         }
     }
 

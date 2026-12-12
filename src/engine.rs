@@ -13,10 +13,15 @@
 //! cannot drift from any of them.
 
 use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use log::warn;
+use tokio::io::{AsyncRead, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 
 use crate::encode::VideoSink;
 use crate::protocol::ServerMsg;
@@ -79,9 +84,10 @@ pub fn keepalive_budget() -> Duration {
 /// without a FIN — powered off, or cut from the network — leaves the engine
 /// blocked on a read forever, and the client holds a frozen desktop with nothing
 /// to say. What it proves is narrow but real: that the peer's *kernel* is still
-/// answering. For RDP and VNC that is the whole of it — a server process that
-/// wedges behind a kernel which still answers reads as an idle desktop, and RFB
-/// offers no probe to close that gap.
+/// answering. For a plain RFB server that is the whole of it — a server process
+/// that wedges behind a kernel which still answers reads as an idle desktop, and
+/// RFB offers no probe to close that gap. An RDP host and a Mac have a beat of
+/// their own, which [`Silence`] listens for.
 pub async fn tcp_connect(dest: &str) -> anyhow::Result<TcpStream> {
     let stream = tokio::time::timeout(TCP_CONNECT_TIMEOUT, TcpStream::connect(dest))
         .await
@@ -156,6 +162,173 @@ where
             .await;
             None
         }
+    }
+}
+
+/// For how long a host's socket has been asked for bytes and had none, as its
+/// reader saw it: what a [`Silence`] is judged from.
+///
+/// Not the time since the last byte. A reader that is elsewhere, waiting on the
+/// browser to take what it already read, is not listening, and what the host sent
+/// meanwhile sits in the kernel unread. So the clock runs from a read that came
+/// back empty-handed, stands still while the reader is [away](Ear::away), and is
+/// stopped by a read that returns and by nothing else: a reader's absence is
+/// neither the host's silence nor its word.
+#[derive(Clone, Default)]
+pub struct Ear(Arc<Mutex<Hearing>>);
+
+#[derive(Default)]
+struct Hearing {
+    /// When the socket was first asked and had nothing, moved later by the time
+    /// the reader has since spent away.
+    quiet_since: Option<Instant>,
+    /// When the reader stopped asking, while it has not asked again.
+    away_since: Option<Instant>,
+}
+
+impl Ear {
+    /// `reader` with this ear on it, which is how it hears.
+    pub fn on<R>(&self, reader: R) -> Heard<R> {
+        Heard {
+            reader,
+            ear: self.clone(),
+        }
+    }
+
+    /// The reader has stopped asking, of its own accord, until its next read:
+    /// a read it holds back, or leaves for other work, is not a host that says
+    /// nothing. The clock stands where it was. Said again while away, it changes
+    /// nothing.
+    pub fn away(&self) {
+        self.0
+            .lock()
+            .unwrap()
+            .away_since
+            .get_or_insert_with(Instant::now);
+    }
+
+    /// For how long the socket has had nothing for a reader that was asking.
+    fn quiet_for(&self, now: Instant) -> Option<Duration> {
+        let hearing = self.0.lock().unwrap();
+        let until = hearing.away_since.unwrap_or(now);
+        hearing
+            .quiet_since
+            .map(|since| until.saturating_duration_since(since))
+    }
+}
+
+/// A host's reader, with an [`Ear`] on it.
+pub struct Heard<R> {
+    reader: R,
+    ear: Ear,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Heard<R> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        let read = Pin::new(&mut this.reader).poll_read(cx, buf);
+        let mut hearing = this.ear.0.lock().unwrap();
+        // Asking again: the time away was not the host's to fill.
+        let away = hearing.away_since.take();
+        match read {
+            Poll::Pending => {
+                let now = Instant::now();
+                hearing.quiet_since = Some(match (hearing.quiet_since, away) {
+                    (Some(since), Some(away)) => since + now.saturating_duration_since(away),
+                    (Some(since), None) => since,
+                    (None, _) => now,
+                });
+            }
+            // Bytes, the end or an error: each is the socket answering.
+            Poll::Ready(_) => hearing.quiet_since = None,
+        }
+        read
+    }
+}
+
+/// How often a [`Silence`] looks at its [`Ear`] while the host is answering.
+const SILENCE_LOOK: Duration = Duration::from_secs(1);
+/// And while it is not, so that the host's first word lifts the notice.
+const SILENCE_LOOK_SILENT: Duration = Duration::from_millis(200);
+
+/// Whether a host that speaks at least every so often has stopped.
+///
+/// The kernel's probes take [`keepalive_budget`] to end a session whose host has
+/// gone, and for all of it the browser shows the last picture and sends input at
+/// nothing. A host with a beat of its own — one that says something on a quiet
+/// connection at an interval it keeps — can be found silent sooner than that, and
+/// said to be: [`ServerMsg::HostSilent`]. The session is not ended here. The
+/// kernel still does that, and a host that answers again is said to have.
+///
+/// Watches nothing until [`Silence::expect`] names the longest the host goes
+/// without a word, since a host with no beat is silent whenever its screen is
+/// still.
+pub struct Silence {
+    ear: Ear,
+    limit: Option<Duration>,
+    silent: bool,
+    look: Instant,
+}
+
+impl Silence {
+    pub fn new(ear: Ear) -> Self {
+        Self {
+            ear,
+            limit: None,
+            silent: false,
+            look: Instant::now(),
+        }
+    }
+
+    /// The reader has stopped asking, of its own accord ([`Ear::away`]).
+    pub fn reader_away(&self) {
+        self.ear.away();
+    }
+
+    /// Whether the host has been said to speak at all.
+    pub fn expects(&self) -> bool {
+        self.limit.is_some()
+    }
+
+    /// The host says something at least every `limit`, short of which nothing is
+    /// made of its silence.
+    pub fn expect(&mut self, limit: Duration) {
+        if self.limit.is_none() {
+            self.look = Instant::now() + SILENCE_LOOK;
+        }
+        self.limit = Some(limit);
+    }
+
+    /// When to [`Self::look`] next, or `None` for a host nothing is expected of.
+    pub fn next_look(&self) -> Option<Instant> {
+        self.limit.map(|_| self.look)
+    }
+
+    /// Look at the ear: `Some` when the host has just gone silent (`true`) or has
+    /// just answered again (`false`).
+    ///
+    /// A look that comes a whole interval late was kept from looking, and what
+    /// kept it may have kept the reader from reading too, so it concludes nothing
+    /// new of a host that was answering and looks again.
+    pub fn look(&mut self, now: Instant) -> Option<bool> {
+        let limit = self.limit?;
+        let late = now.saturating_duration_since(self.look) >= SILENCE_LOOK;
+        let quiet = self.ear.quiet_for(now).is_some_and(|quiet| quiet >= limit);
+        let silent = quiet && (self.silent || !late);
+        self.look = now
+            + if silent {
+                SILENCE_LOOK_SILENT
+            } else {
+                SILENCE_LOOK
+            };
+        (silent != self.silent).then(|| {
+            self.silent = silent;
+            silent
+        })
     }
 }
 
@@ -244,6 +417,186 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(8);
+
+    /// A watched host, the writing end of its socket, and a task reading whatever
+    /// it sends, a byte at a time, as an engine's read loop does.
+    fn watched() -> (Silence, tokio::io::DuplexStream) {
+        use tokio::io::AsyncReadExt as _;
+        let (host, here) = tokio::io::duplex(64);
+        let ear = Ear::default();
+        let mut reader = ear.on(here);
+        tokio::spawn(async move { while reader.read_u8().await.is_ok() {} });
+        (Silence::new(ear), host)
+    }
+
+    /// Look every time the watcher asks to, for `span`, and say what it found.
+    async fn looked(silence: &mut Silence, span: Duration) -> Vec<bool> {
+        let until = Instant::now() + span;
+        let mut found = Vec::new();
+        while let Some(at) = silence.next_look().filter(|at| *at <= until) {
+            tokio::time::sleep_until(at).await;
+            found.extend(silence.look(Instant::now()));
+        }
+        tokio::time::sleep_until(until).await;
+        found
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_host_that_misses_its_beat_is_silent_until_its_next_word() {
+        use tokio::io::AsyncWriteExt as _;
+        let (mut silence, mut host) = watched();
+        silence.expect(LIMIT);
+        // A beat every four seconds is a host that is there.
+        for _ in 0..3 {
+            assert_eq!(
+                looked(&mut silence, Duration::from_secs(4)).await,
+                [false; 0]
+            );
+            host.write_all(&[0]).await.unwrap();
+        }
+        // And one that stops is found out at its limit, by the next look.
+        assert_eq!(
+            looked(&mut silence, LIMIT - Duration::from_secs(1)).await,
+            [false; 0]
+        );
+        assert_eq!(
+            looked(&mut silence, Duration::from_secs(2)).await,
+            [true],
+            "said once"
+        );
+        assert_eq!(
+            looked(&mut silence, Duration::from_secs(30)).await,
+            [false; 0]
+        );
+        host.write_all(&[0]).await.unwrap();
+        assert_eq!(
+            looked(&mut silence, Duration::from_secs(1)).await,
+            [false],
+            "and taken back at its next word"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_made_of_a_host_with_no_beat() {
+        let (mut silence, _host) = watched();
+        assert_eq!(silence.next_look(), None);
+        tokio::time::sleep(LIMIT * 4).await;
+        assert_eq!(silence.look(Instant::now()), None);
+    }
+
+    /// A reader the test asks with, a read at a time: `ask` reads for `span` and
+    /// gives up, as a read loop does whose other work won.
+    struct Asked(Heard<tokio::io::DuplexStream>);
+
+    impl Asked {
+        async fn ask(&mut self, span: Duration) -> bool {
+            use tokio::io::AsyncReadExt as _;
+            tokio::time::timeout(span, self.0.read_u8()).await.is_ok()
+        }
+    }
+
+    /// A watched host and the reader on it, with the same ear.
+    fn asked() -> (Silence, Ear, Asked, tokio::io::DuplexStream) {
+        let (host, here) = tokio::io::duplex(64);
+        let ear = Ear::default();
+        let mut silence = Silence::new(ear.clone());
+        silence.expect(LIMIT);
+        let reader = Asked(ear.on(here));
+        (silence, ear, reader, host)
+    }
+
+    /// The clock runs while the reader waits on the socket, and stands still
+    /// while it is elsewhere with what it has read: the host's beat, unread in
+    /// the kernel for as long as the browser holds the reader up, is heard when
+    /// the reader is back, and the host was never silent.
+    #[tokio::test(start_paused = true)]
+    async fn time_a_reader_spends_away_is_not_its_hosts_silence() {
+        use tokio::io::AsyncWriteExt as _;
+        let (mut silence, ear, mut reader, mut host) = asked();
+        // Nothing has read yet, so nothing has come back empty-handed.
+        assert_eq!(looked(&mut silence, LIMIT * 2).await, [false; 0]);
+
+        let (asking, found) = tokio::join!(
+            reader.ask(Duration::from_secs(5)),
+            looked(&mut silence, Duration::from_secs(5))
+        );
+        assert!(!asking, "five seconds of quiet");
+        assert_eq!(found, [false; 0]);
+        // Other work wins the read loop and waits on the browser, far past the
+        // limit, while the host keeps its beat.
+        ear.away();
+        host.write_all(&[0]).await.unwrap();
+        assert_eq!(looked(&mut silence, LIMIT * 3).await, [false; 0]);
+        assert!(reader.ask(Duration::from_secs(1)).await, "the beat it kept");
+        assert_eq!(
+            looked(&mut silence, Duration::from_secs(1)).await,
+            [false; 0]
+        );
+    }
+
+    /// The quiet before the reader left still counts when it is back to more of
+    /// the same, so work that keeps taking it away does not hide a host that has
+    /// stopped.
+    #[tokio::test(start_paused = true)]
+    async fn the_quiet_either_side_of_time_away_adds_up() {
+        let (mut silence, ear, mut reader, _host) = asked();
+        for _ in 0..3 {
+            let (_, found) = tokio::join!(
+                reader.ask(Duration::from_secs(2)),
+                looked(&mut silence, Duration::from_secs(2))
+            );
+            assert_eq!(found, [false; 0]);
+            ear.away();
+            assert_eq!(looked(&mut silence, LIMIT * 2).await, [false; 0]);
+        }
+        // Six seconds asked so far, and the limit falls in the next three.
+        let (_, found) = tokio::join!(
+            reader.ask(Duration::from_secs(3)),
+            looked(&mut silence, Duration::from_secs(3))
+        );
+        assert_eq!(found, [true]);
+    }
+
+    /// A host found silent is not said to be back because its reader went
+    /// elsewhere: only its own word says that.
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_host_stays_silent_while_its_reader_is_away() {
+        use tokio::io::AsyncWriteExt as _;
+        let (mut silence, ear, mut reader, mut host) = asked();
+        let (_, found) = tokio::join!(
+            reader.ask(LIMIT + Duration::from_secs(1)),
+            looked(&mut silence, LIMIT + Duration::from_secs(1))
+        );
+        assert_eq!(found, [true]);
+        ear.away();
+        assert_eq!(looked(&mut silence, LIMIT * 2).await, [false; 0]);
+        // Back to a socket that still has nothing.
+        let (_, found) = tokio::join!(
+            reader.ask(Duration::from_secs(2)),
+            looked(&mut silence, Duration::from_secs(2))
+        );
+        assert_eq!(found, [false; 0]);
+        host.write_all(&[0]).await.unwrap();
+        assert!(reader.ask(Duration::from_secs(1)).await);
+        assert_eq!(looked(&mut silence, Duration::from_secs(1)).await, [false]);
+    }
+
+    /// A watcher kept from looking concludes nothing from the look it finally
+    /// gets: whatever kept it may have kept the reader from the socket too.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_look_does_not_find_a_host_silent() {
+        let (mut silence, _host) = watched();
+        silence.expect(LIMIT);
+        tokio::time::sleep(LIMIT * 3).await;
+        assert_eq!(
+            silence.look(Instant::now()),
+            None,
+            "late, so it looks again"
+        );
+        assert_eq!(looked(&mut silence, Duration::from_secs(2)).await, [true]);
+    }
 
     /// A position past the edge between two displays lands on the other, and one
     /// that would lie on neither is held on the nearest.

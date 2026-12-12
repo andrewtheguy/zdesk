@@ -1436,12 +1436,17 @@ async fn mic(
 /// there: the queue goes, and with it every share it held. An eviction, a cut, and
 /// — when `ended_is_eviction`, for a socket whose slot ending its events is
 /// the slot letting it go — the events ending are owed a close frame.
+///
+/// `pinged` is the page's latest [`ClientMsg::Ping`], from the inbound half of a
+/// socket that takes them, answered here because this half owns the writes.
+#[allow(clippy::too_many_arguments)]
 async fn outbound<S>(
     mut ws_tx: S,
     mut events: mpsc::Receiver<AttachEvent>,
     outbound_paint: Arc<Mutex<PaintTracker>>,
     outbound_room: Arc<tokio::sync::Notify>,
     heartbeat_interval: Duration,
+    mut pinged: Option<tokio::sync::watch::Receiver<Option<u32>>>,
     cut: impl std::future::Future<Output = (u16, &'static str)>,
     ended_is_eviction: bool,
 ) where
@@ -1462,6 +1467,14 @@ async fn outbound<S>(
                 }
                 _ = heartbeat.tick() => {
                     if ws_tx.send(ping(&outbound_paint)).await.is_err() {
+                        break false;
+                    }
+                    continue;
+                }
+                // Ahead of anything the session has queued: the page is timing it.
+                n = next_ping(&mut pinged) => {
+                    let pong = ServerMsg::Pong { n }.text_frame().expect("a control message");
+                    if ws_tx.send(Message::Text(pong.into())).await.is_err() {
                         break false;
                     }
                     continue;
@@ -1583,6 +1596,20 @@ async fn outbound<S>(
     info!("ws: outbound totals: {}", wire.totals);
 }
 
+/// The page's next [`ClientMsg::Ping`] to answer, the newest where several came
+/// before the last was answered, since a pong answers every ping up to its own.
+/// Never, on a socket that takes none.
+async fn next_ping(pinged: &mut Option<tokio::sync::watch::Receiver<Option<u32>>>) -> u32 {
+    if let Some(pinged) = pinged {
+        while pinged.changed().await.is_ok() {
+            if let Some(n) = *pinged.borrow_and_update() {
+                return n;
+            }
+        }
+    }
+    std::future::pending().await
+}
+
 /// The display socket's query string: which display it shows, from one, and for
 /// one shown in a tab of its own, the tab opening it, by the name it gives
 /// itself, and whether it takes the display from another tab
@@ -1664,6 +1691,7 @@ async fn display(
         Arc::clone(&paint),
         Arc::clone(&room),
         heartbeat_timings.interval,
+        None,
         async move {
             match evicted.await {
                 Ok(DisplayLetGo::Taken) => (
@@ -1822,6 +1850,9 @@ async fn session(
     // so a parked batch leaves as soon as there is room rather than on a timer.
     let room = Arc::new(tokio::sync::Notify::new());
     let outbound_room = Arc::clone(&room);
+    // The page's latest ping, for the outbound half to answer: it owns the socket's
+    // writes.
+    let (pings, pinged) = tokio::sync::watch::channel(None);
 
     // Outbound: session events -> browser. Ends on eviction (explicit close) or
     // when this browser's next socket supersedes it.
@@ -1831,6 +1862,7 @@ async fn session(
         outbound_paint,
         outbound_room,
         heartbeat_timings.interval,
+        Some(pinged),
         async move {
             superseded.notified().await;
             (CLOSE_EVICTED, "superseded by this browser's next socket")
@@ -1911,6 +1943,10 @@ async fn session(
                     // Unconditional: a stale acknowledgment frees nothing, and
                     // the woken sender re-checks the window anyway.
                     room.notify_one();
+                }
+                // The page timing its own link, answered by the outbound half.
+                Ok(ClientMsg::Ping { n }) => {
+                    pings.send_replace(Some(n));
                 }
                 // Everything else is engine input, routed to the current engine
                 // (dropped in the picker state). Routing through the manager —
@@ -2765,6 +2801,127 @@ mod tests {
                 .iter()
                 .any(|record| record.target.as_deref() == Some("fake") && record.sent_bytes > 0),
             "the connect status went out under the target it selected: {records:?}"
+        );
+
+        drop(client);
+        server.abort();
+    }
+
+    /// The page's ping is the socket's to answer, by its number, and an engine is
+    /// told as little of it as of a paint acknowledgment. A host the engine finds
+    /// silent is said on the same socket, and said again to the page that comes
+    /// back while it still is.
+    #[tokio::test]
+    async fn a_ping_is_answered_by_its_socket_and_a_silent_host_is_said_again() {
+        let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+        // Drawn without the pipeline, so the page that comes back resumes its
+        // engine: one that is started over has a host that has just answered.
+        let target = TargetConfig {
+            egfx: Some(false),
+            ..fake_target()
+        };
+        let sessions = Arc::new(SessionManager::with_test_spawner(
+            vec![target],
+            move |_target, _choices, input_rx, frame_tx, _audio, _camera| {
+                engine_tx.send((input_rx, frame_tx)).unwrap();
+            },
+        ));
+        let token = sessions.claim(false, None, "login").unwrap();
+        let served = Arc::clone(&sessions);
+        let app = Router::new().route(
+            "/ws",
+            any(
+                move |ws: WebSocketUpgrade, Query(params): Query<WsParams>| {
+                    let sessions = Arc::clone(&served);
+                    async move {
+                        ws.on_upgrade(move |socket| {
+                            session(
+                                socket,
+                                sessions,
+                                None,
+                                params.session,
+                                None,
+                                Decoders::ALL,
+                                HEARTBEAT_TIMINGS,
+                                Arc::default(),
+                            )
+                        })
+                    }
+                },
+            ),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        /// The next text frame of `kind`, past every other.
+        async fn next_of(
+            client: &mut (
+                     impl futures_util::Stream<
+                Item = Result<ClientFrame, tokio_tungstenite::tungstenite::Error>,
+            > + Unpin
+                 ),
+            kind: &str,
+        ) -> String {
+            let found = async {
+                loop {
+                    if let ClientFrame::Text(text) = client.next().await.unwrap().unwrap()
+                        && text.as_str().contains(&format!(r#""type":"{kind}""#))
+                    {
+                        return text.as_str().to_owned();
+                    }
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), found)
+                .await
+                .unwrap_or_else(|_| panic!("the socket said no {kind}"))
+        }
+
+        let url = format!("ws://{addr}/ws?session={token}");
+        let (mut client, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        client
+            .send(ClientFrame::text(
+                r#"{"type":"connect","target":"fake","choices":{"size":"target"}}"#,
+            ))
+            .await
+            .unwrap();
+        let (mut input_rx, frame_tx) = engine_rx.recv().await.unwrap();
+
+        client
+            .send(ClientFrame::text(r#"{"type":"ping","n":41}"#))
+            .await
+            .unwrap();
+        assert_eq!(
+            next_of(&mut client, "pong").await,
+            r#"{"type":"pong","n":41}"#
+        );
+        // The fence, as for a paint acknowledgment: the ping came first and the
+        // engine's first input is still the one after it.
+        client
+            .send(ClientFrame::text(r#"{"type":"refresh"}"#))
+            .await
+            .unwrap();
+        assert!(matches!(input_rx.recv().await, Some(ClientMsg::Refresh)));
+
+        frame_tx
+            .send(ServerMsg::HostSilent { active: true })
+            .await
+            .unwrap();
+        assert_eq!(
+            next_of(&mut client, "hostSilent").await,
+            r#"{"type":"hostSilent","active":true}"#
+        );
+
+        // The page comes back on the token its reclaim is given, to an engine
+        // that has said nothing since.
+        drop(client);
+        let token = sessions.claim(false, Some(&token), "login").unwrap();
+        let url = format!("ws://{addr}/ws?session={token}");
+        let (mut client, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        assert_eq!(
+            next_of(&mut client, "hostSilent").await,
+            r#"{"type":"hostSilent","active":true}"#
         );
 
         drop(client);
