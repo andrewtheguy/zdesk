@@ -492,6 +492,9 @@ export const en = {
   "status.oversize.choose": "Choose one display to show on its own:",
   "status.oversize.wait":
     "Nothing can be shown until the remote's desktop is smaller.",
+  "status.notResponding.remote": "The remote is not responding",
+  "status.notResponding.gateway": "The gateway is not responding",
+  "status.notResponding.hint": "Input is held until it responds.",
   "status.resizing": "Resizing…",
   "status.screenUnavailable": "Screen not available",
   "status.screenUnavailable.hint":

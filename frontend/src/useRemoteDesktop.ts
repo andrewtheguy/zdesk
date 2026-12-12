@@ -41,6 +41,7 @@ import {
   decodesAppleSound,
   WEBKIT,
 } from "./appleMedia.ts";
+import { type LinkWatch, watchLink } from "./linkWatch.ts";
 import { macGestures } from "./macGestures.ts";
 import {
   isMacHost,
@@ -776,14 +777,27 @@ export function useRemoteDesktop(
   // the HEVC as well: the gateway's word, the display's tab's as much as the
   // canvas's, for the notice to suggest the HEVC.
   const [withheldHevc, setWithheldHevc] = useState(false);
+  // The remote has said nothing for longer than its own beat allows — the
+  // gateway's `hostSilent`. Reset at every attach and with the desktop: a
+  // reattach while it holds is told again.
+  const [hostSilent, setHostSilent] = useState(false);
+  // This page's own link to the gateway has stopped answering (linkWatch.ts).
+  const [linkStopped, setLinkStopped] = useState(false);
+  const linkWatchRef = useRef<LinkWatch | null>(null);
+  // Either way the picture on screen is the last one that arrived, and what is
+  // typed or clicked at it reaches nothing, now or all at once later. Input and
+  // focus follow this as they follow a notice.
+  const stalled = hostSilent || linkStopped;
   // Either notice is over the desktop, which is what input and focus follow: a
   // key or a click sent to a Mac whose picture is not on screen lands wherever
   // the display that comes back happens to put it.
   const covered = remoteResizing || screenUnavailable;
-  const coveredRef = useRef(covered);
+  // For what sends without a listener on the desktop: the menu's keys, which
+  // stay in reach above either cover.
+  const heldBackRef = useRef(covered || stalled);
   useEffect(() => {
-    coveredRef.current = covered;
-  }, [covered]);
+    heldBackRef.current = covered || stalled;
+  }, [covered, stalled]);
   // The floating menu is over the desktop, which it reports here (see
   // FloatingMenu). The desktop keeps painting and stops taking input: no
   // listener is attached at all, so the page keeps the keys — ⌘C and Ctrl+C
@@ -1829,6 +1843,8 @@ export function useRemoteDesktop(
           return;
         }
         setStatus("connected");
+        // Told again by a gateway whose engine still finds its host silent.
+        setHostSilent(false);
         // The viewport is (re)sent from the `connected` handler, once the
         // protocol is known — a running RDP engine must not be resized by an
         // automatic report fired blindly on reconnect.
@@ -2333,6 +2349,7 @@ export function useRemoteDesktop(
       setRemoteResizing(false);
       setScreenUnavailable(false);
       setPictureWithheld(false);
+      setHostSilent(false);
       setDisplays([]);
       setActiveDisplayId(null);
       if (tabDisplay === null) {
@@ -2557,6 +2574,12 @@ export function useRemoteDesktop(
           // only for the Command chords in macKeys.ts.
           setRemoteIsMac(msg.macos);
           takesGesturesRef.current = msg.gestures;
+          break;
+        case "hostSilent":
+          setHostSilent(msg.active);
+          break;
+        case "pong":
+          linkWatchRef.current?.pong(msg.n);
           break;
         case "resizing":
           setRemoteResizing(msg.active);
@@ -2829,9 +2852,9 @@ export function useRemoteDesktop(
   // (F5, Ctrl+W, Alt+F4…) or a bare modifier tap. Each DOM `code` is pressed in
   // order then released in reverse; transient, so nothing joins the held-key
   // set the input effect tracks. A no-op while the socket is down, and while a
-  // notice covers the desktop, as every other key is.
+  // notice covers the desktop or it has stopped answering, as every other key is.
   const sendKeyCombo = useCallback((codes: string[]) => {
-    if (coveredRef.current) {
+    if (heldBackRef.current) {
       return;
     }
     const send = sendRef.current;
@@ -2988,8 +3011,10 @@ export function useRemoteDesktop(
     // remote is not on screen to see what a key does to it, and the notice over
     // it wants Tab for its own buttons. So is one a High Performance notice
     // covers, and the teardown that takes the listeners away lets go of what
-    // was held when the notice went up.
-    if (!el || viewOnly || held || covered) {
+    // was held when the notice went up. And so is one that has stopped
+    // answering, the remote or this page's link to the gateway: what is sent
+    // at it does nothing now, and all of it at once when it comes back.
+    if (!el || viewOnly || held || covered || stalled) {
       return;
     }
 
@@ -3355,6 +3380,7 @@ export function useRemoteDesktop(
     viewOnly,
     held,
     covered,
+    stalled,
   ]);
 
   // The desktop takes the keyboard as soon as it is on screen, so the first
@@ -3371,11 +3397,38 @@ export function useRemoteDesktop(
   // opens only once its fetch has answered, which is a later commit than the one
   // that closed the drawer, so its own focus lands after this.
   useEffect(() => {
-    if (mode !== "desktop" || viewOnly || held || covered) {
+    if (mode !== "desktop" || viewOnly || held || covered || stalled) {
       return;
     }
     overlayRef.current?.focus({ preventScroll: true });
-  }, [mode, viewOnly, held, covered, overlayRef]);
+  }, [mode, viewOnly, held, covered, stalled, overlayRef]);
+
+  // The page's own check on the socket its input leaves by, for as long as a
+  // desktop is up on it. A second display's tab sends on its display socket and
+  // is not watched.
+  useEffect(() => {
+    if (mode !== "desktop" || status !== "connected" || tabDisplay !== null) {
+      return;
+    }
+    const watch = watchLink({
+      send(msg) {
+        const ws = wsRef.current;
+        if (ws?.readyState !== WebSocket.OPEN) {
+          return false;
+        }
+        // Not through `sendRef`: a ping is no reason to flush a pointer move the
+        // sender is holding for the next frame.
+        ws.send(JSON.stringify(msg));
+        return true;
+      },
+      onChange: setLinkStopped,
+    });
+    linkWatchRef.current = watch;
+    return () => {
+      linkWatchRef.current = null;
+      watch.stop();
+    };
+  }, [mode, status, tabDisplay]);
 
   return {
     status,
@@ -3422,6 +3475,9 @@ export function useRemoteDesktop(
     screenUnavailable,
     pictureWithheld,
     withheldHevc,
+    // The remote, or this page's link to the gateway, has stopped answering.
+    hostSilent,
+    linkStopped,
     viewOnly,
     setViewOnly,
     onLocalShortcut,

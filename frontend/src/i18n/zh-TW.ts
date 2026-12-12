@@ -474,6 +474,9 @@ export const zhTW: Messages = {
     "遠端傳送的遠端桌面為 {w}×{h} 像素，超過其視訊串流能承載的 3840×2400。",
   "status.oversize.choose": "選擇一個顯示器單獨顯示：",
   "status.oversize.wait": "在遠端桌面變小之前，無法顯示任何內容。",
+  "status.notResponding.remote": "遠端沒有回應",
+  "status.notResponding.gateway": "閘道沒有回應",
+  "status.notResponding.hint": "恢復回應前，輸入會先暫停傳送。",
   "status.resizing": "正在調整大小…",
   "status.screenUnavailable": "無法使用螢幕",
   "status.screenUnavailable.hint":

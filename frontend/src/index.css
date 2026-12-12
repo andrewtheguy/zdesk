@@ -1209,6 +1209,20 @@ body {
   box-shadow: 0 2px 8px rgba(1, 4, 9, 0.5);
 }
 
+/* The same cover while the remote or the link to the gateway has stopped
+   answering (RemoteDesktop.tsx): two lines in the label, what stopped and what
+   the page is doing about it. */
+.not-responding .view-only-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.not-responding-what {
+  font-weight: 600;
+}
+
 /* Gesture cheat-sheet, opened from the toolbar's Gestures button. */
 .help-overlay {
   position: fixed;
