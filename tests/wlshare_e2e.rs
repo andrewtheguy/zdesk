@@ -765,6 +765,86 @@ async fn a_session_started_with_tiles_with_motion_is_sent_wlshares_own_tiles() {
     );
 }
 
+/// What the gateway next says of its host's silence within `span`, the picture
+/// acknowledged meanwhile as a page does: `hostSilent`'s `active`, or `None`
+/// where it says nothing.
+async fn host_silent(ws: &mut common::Ws, span: Duration) -> Option<bool> {
+    tokio::time::timeout(span, async {
+        loop {
+            match ws
+                .next()
+                .await
+                .expect("the sockets stay open")
+                .expect("websocket receive")
+            {
+                Message::Text(text) => {
+                    let msg: serde_json::Value =
+                        serde_json::from_str(&text).expect("control message is JSON");
+                    match msg["type"].as_str() {
+                        Some("error") => panic!("session failed: {text}"),
+                        Some("hostSilent") => return msg["active"].as_bool().unwrap(),
+                        _ => {}
+                    }
+                }
+                Message::Binary(frame) => ws
+                    .send(Message::text(common::paint_ack(&frame)))
+                    .await
+                    .expect("acknowledge a batch"),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
+/// wlshare keeps a beat on a connection it has nothing else to send on, so a
+/// desktop that is still is not a wlshare that has stopped: nothing is said of
+/// it for longer than the silence that would be. One that has hung with its
+/// socket open is said to be silent, and to be back when it runs again.
+#[tokio::test]
+#[ignore = "slow: requires Docker or Podman, and waits out wlshare's silence twice"]
+async fn a_wlshare_that_hangs_is_said_to_be_silent_and_a_still_one_is_not() {
+    common::init_logging();
+    let (container, vnc_port) = start_wlshare().await;
+
+    let addr = spawn_app(vnc_port).await;
+    let cookie = common::login(addr).await;
+    let token = common::claim_session(addr, &cookie).await;
+    let mut ws = common::connect_ws(addr, &token, &cookie).await;
+    let mut view = View::new();
+    ws.send(Message::text(format!(
+        r#"{{"type":"connect","target":"{TARGET}","display":{{"w":1280,"h":800,"scale":100}},"choices":{{"size":"target","passthrough":"wlshare-tiles-motion"}}}}"#
+    )))
+    .await
+    .unwrap();
+    view.until(&mut ws, "wlshare's tiles of the whole desktop", |v| v.tiles)
+        .await;
+
+    // Nothing draws on the headless desktop, so from here wlshare has only
+    // its beats to send.
+    // Twice the silence the gateway takes as a wlshare that has stopped.
+    let still = Duration::from_secs(16);
+    assert_eq!(host_silent(&mut ws, still).await, None, "a still desktop");
+
+    let paused = Arc::clone(&container);
+    tokio::task::spawn_blocking(move || paused.pause(true))
+        .await
+        .unwrap();
+    assert_eq!(host_silent(&mut ws, still).await, Some(true), "hung");
+    assert_eq!(host_silent(&mut ws, still).await, None, "and said once");
+
+    let resumed = Arc::clone(&container);
+    tokio::task::spawn_blocking(move || resumed.pause(false))
+        .await
+        .unwrap();
+    assert_eq!(
+        host_silent(&mut ws, still).await,
+        Some(false),
+        "running again"
+    );
+}
+
 /// A session started with wlshare's video at 4:4:4 is sent it as H.264 in three
 /// planes where wlshare has no encoding agent on a Mac to code it as HEVC:
 /// wlshare is asked for the picture at 4:4:4, the stream is announced as H.264,

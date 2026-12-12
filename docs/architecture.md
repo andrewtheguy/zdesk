@@ -3693,6 +3693,13 @@ an interval it keeps, is found silent sooner (`Silence` in `src/engine.rs`):
 - A Mac on either Apple subtype sends `MiscStatus` 4 once it has sent nothing
   for two seconds, and eight seconds without a word is two of those missed. See
   [Apple RFB 003.889, as measured](apple-vnc-889.md).
+- wlshare sends a beat of its own, the private message `0xE7`, once it has sent
+  a connection nothing for two seconds, which RFB has no word for and wlshare
+  was given for this. Eight seconds without a byte, four of them missed, is a
+  wlshare that has stopped (`WLSHARE_SILENCE` in `src/vnc.rs`). The session's
+  own connection is the one watched; a second output's reads the beats and
+  nothing is made of them. See
+  [The beat](https://github.com/andrewtheguy/wlshare/blob/main/docs/architecture.md#the-beat).
 
 The clock runs only while the engine's reader is asking the socket and getting
 nothing (`Ear`): a reader waiting for the browser to take what it has read,
@@ -3704,8 +3711,9 @@ has stopped, and a host already found silent is not taken for back. Past the lim
 the engine sends `hostSilent`, the page says over the desktop that the remote is
 not responding and holds input back as above, and the host's next byte takes it
 back. It ends no session, which the kernel's probes still do, and is said again
-to a page that reattaches while it holds. wlshare and a plain RFB server have no
-such beat, so on those targets only the page's own link is watched. A second
+to a page that reattaches while it holds. A plain RFB server has no such beat,
+wlshare read as one included, so on a plain `vnc` target only the page's own
+link is watched. A second
 display's tab, whose input leaves on its display socket, is watched for neither.
 
 Browser-facing sockets get `TCP_NODELAY` too — `NodelayListener` in

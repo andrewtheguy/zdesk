@@ -904,6 +904,24 @@ pub struct Container {
 }
 
 impl Container {
+    /// Freeze every process in the container, or let them run again: a server
+    /// that has hung with its sockets open, which the runtime's own end of the
+    /// published port keeps so.
+    #[allow(dead_code)]
+    pub fn pause(&self, paused: bool) {
+        let verb = if paused { "pause" } else { "unpause" };
+        let out = Command::new(self.runtime)
+            .args([verb, &self.name])
+            .output()
+            .expect("run container pause");
+        assert!(
+            out.status.success(),
+            "{verb} of {} failed: {}",
+            self.name,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     /// Run a command inside the container and return its stdout, failing the
     /// test if it fails — for asking the server what it did rather than only
     /// what it told the gateway.

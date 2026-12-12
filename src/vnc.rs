@@ -125,6 +125,15 @@ const ARD_FIELD_LEN: usize = 64;
 /// fetch is not going to answer. Resume screen polling; an explicit browser read
 /// was already answered from the cache.
 const APPLE_CLIPBOARD_IDLE_GAP: Duration = Duration::from_secs(1);
+/// How long wlshare may send nothing at all before it is said to have stopped.
+///
+/// wlshare sends a beat once it has sent nothing else for
+/// [`beat::INTERVAL`](wlshare_proto::beat::INTERVAL), so its connection is
+/// never quiet for much longer than that, and four of them with nothing is a
+/// daemon that has hung or a link that has gone. See
+/// [`crate::engine::Silence`].
+#[cfg(feature = "wlshare")]
+const WLSHARE_SILENCE: Duration = wlshare_proto::beat::INTERVAL.saturating_mul(4);
 const ENCODING_RAW: i32 = 0;
 /// ZRLE: 64x64 tiles, run-length encoded or palettised, inside a deflate stream.
 /// The one pixel encoding any target is asked for, a Mac included — see
@@ -3769,11 +3778,17 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
         passthrough,
         ear,
     } = flags;
-    // A Mac on Apple's revision has a beat to miss: see
-    // [`vnc_apple::HEARTBEAT_SILENCE`]. No other server here has one.
+    // A Mac on Apple's revision has a beat to miss, and so has wlshare: see
+    // [`vnc_apple::HEARTBEAT_SILENCE`] and [`WLSHARE_SILENCE`]. No other server
+    // here has one. The session's own connection is the one watched: a second
+    // output's reads the beats and says nothing of them.
     let mut silence = Silence::new(ear.clone());
     if apple {
         silence.expect(vnc_apple::HEARTBEAT_SILENCE);
+    }
+    #[cfg(feature = "wlshare")]
+    if beside_plan.is_some() {
+        silence.expect(WLSHARE_SILENCE);
     }
     // A wlshare target's second output, while a tab shows it.
     let mut beside: Option<Beside> = None;
@@ -5836,6 +5851,12 @@ async fn read_loop<R: AsyncRead + Unpin>(
             // a disable, which this client never sends, so the honest reading is that
             // the server has stopped pushing; polling resumes and one request is sent
             // to restart the cycle it had replaced.
+            // wlshare's beat: it is there, with nothing else to send. Reading it
+            // is all there is to do, the ear on the reader having heard it
+            // ([`WLSHARE_SILENCE`]). Read only on a wlshare target; on a plain
+            // target and on the Apple dialects 0xE7 is as unknown as it was.
+            #[cfg(feature = "wlshare")]
+            wlshare_proto::beat::MSG_BEAT if passthrough.is_some() => {}
             // The wlshare OutputScale report: the framebuffer's density, from the one
             // server that can say. Only a session that asked reads it; on a plain
             // target and on the Apple dialects, 0xE0 is as unknown as it was.
@@ -11990,6 +12011,43 @@ mod tests {
         assert_eq!(written, AUDIO_ANSWER);
         assert_eq!(bridge.negotiated_format(), Some(vnc_audio::SOURCE_FORMAT));
         assert_eq!(listener.queued_wave().as_deref(), Some(&[7; 8][..]));
+    }
+
+    /// wlshare's beat is read and stepped over on a session that speaks its
+    /// extensions, and is no message at all to one that does not.
+    #[cfg(feature = "wlshare")]
+    #[tokio::test]
+    async fn a_beat_is_stepped_over_on_a_wlshare_session_and_unknown_on_any_other() {
+        let shared = || {
+            let (uplink, _sent) = test_uplink();
+            test_shared(
+                uplink,
+                shared_desktop((2, 2), None, None),
+                test_shadow((2, 2)),
+            )
+        };
+        // Two beats and then a type no server sends: the session ends on that
+        // one, having read past the beats.
+        let wire = [
+            wlshare_proto::beat::MSG_BEAT,
+            wlshare_proto::beat::MSG_BEAT,
+            0x7F,
+        ];
+        let (sink, _rx) = test_sink();
+        let wlshare = Shared {
+            passthrough: Some(test_listing()),
+            ..shared()
+        };
+        let err = read_loop(std::io::Cursor::new(wire), wlshare, false, None, sink)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("0x7f"), "{err:#}");
+
+        let (sink, _rx) = test_sink();
+        let err = read_loop(std::io::Cursor::new(wire), shared(), false, None, sink)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("0xe7"), "{err:#}");
     }
 
     /// The QEMU submessages share no length field, so one this client cannot
