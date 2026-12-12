@@ -146,14 +146,18 @@ Sticky key, and its Sym page, whose row is the F-keys
 and where a shifted symbol is Shift and its key. It asserts frames and accessible state, never repeat or how long a
 key is held, which is timing, or where a key is drawn.
 
-`input-held.spec.ts` is a High Performance notice holding input back: that while
-the gateway's `resizing` or `screenUnavailable` is true the page sends no `key`
-frame, and that a key held when the notice went up is released. The session
-socket is passed through the spec, which keeps the gateway's word on both from
-the page and says them itself, so when the notice is up is the spec's decision
-rather than a Mac's display settling, and it runs against whatever target the
-run is configured for. It asserts the order of the frames the page sent and
-whether the notice is in the DOM.
+`input-held.spec.ts` is a notice over the desktop holding input back: that while
+the gateway's `resizing`, `screenUnavailable` or `hostSilent` is true the page
+sends no `key` frame, from the keyboard or from the menu's soft keyboard, and
+that a key held when the notice went up is released.
+The session socket is passed through the spec, which keeps the gateway's word on
+each from the page and says them itself, so when the notice is up is the spec's
+decision rather than a Mac's display settling or a host's heartbeat, and it runs
+against whatever target the run is configured for. It stops the page's link the
+same way, keeping the gateway's `pong`s from it: the page then says the gateway
+is not responding, holds input back as under a notice, and goes on sending
+`ping`s until the spec answers the newest. It asserts the order of the
+frames the page sent and whether the notice is in the DOM.
 
 `audio-socket.spec.ts` keeps sound on its dedicated `/ws/audio` connection. It
 asserts which socket receives the format and packets, that a session started with
@@ -429,7 +433,7 @@ Against the URL it prints, run:
 cd tests/playwright
 ZDESK_PLAYWRIGHT_BASE_URL='http://127.0.0.1:<port>/' \
 ZDESK_PLAYWRIGHT_USERNAME='admin' \
-ZDESK_PLAYWRIGHT_PASSWORD='hunter2' \
+ZDESK_PLAYWRIGHT_PASSWORD='hunter22' \
 ZDESK_PLAYWRIGHT_AUDIO_TARGET='test-tone' \
 ZDESK_PLAYWRIGHT_PICKER_TARGET='test-tone' \
 bunx playwright test '/(audio-socket|picker-options)\.spec\.ts$'

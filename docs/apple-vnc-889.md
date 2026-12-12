@@ -1124,7 +1124,13 @@ A published description says it reads bit 20 alone.
 
 A published description has 12 as the heartbeat and 11 as the user session
 changing. The heartbeat is 4, 11 is the pointer hiding, and the session change is
-17 (`0x11`). zDesk acts on 2 and 3 and steps over the rest.
+17 (`0x11`). zDesk acts on 2 and 3 and steps over the rest. Command 4 it reads
+past like the others, and it is what keeps a still Mac's connection from ever
+being quiet for long: a Mac that has sent nothing at all for eight seconds, two
+of them missed, is said to be not responding and is sent no input until its
+next byte (`HEARTBEAT_SILENCE` in `src/vnc_apple.rs`,
+[Liveness](architecture.md#liveness)). On a still screen the Mac sends one about
+every two seconds, on Standard and High Performance alike.
 
 **`SetMode` (`0x0a`)** is a type, a pad byte and a `u16` mode:
 - **0:** observe;
