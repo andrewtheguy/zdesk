@@ -3782,13 +3782,14 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
     // [`vnc_apple::HEARTBEAT_SILENCE`] and [`WLSHARE_SILENCE`]. No other server
     // here has one. The session's own connection is the one watched: a second
     // output's reads the beats and says nothing of them.
-    let mut silence = Silence::new(ear.clone());
-    if apple {
-        silence.expect(vnc_apple::HEARTBEAT_SILENCE);
-    }
+    let beat = apple.then_some(("the Mac", vnc_apple::HEARTBEAT_SILENCE));
     #[cfg(feature = "wlshare")]
-    if beside_plan.is_some() {
-        silence.expect(WLSHARE_SILENCE);
+    let beat = beat.or(beside_plan
+        .is_some()
+        .then_some(("wlshare", WLSHARE_SILENCE)));
+    let mut silence = Silence::new(ear.clone());
+    if let Some((_, limit)) = beat {
+        silence.expect(limit);
     }
     // A wlshare target's second output, while a tab shows it.
     let mut beside: Option<Beside> = None;
@@ -3982,14 +3983,14 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                 write_task.abort();
                 return res.map_err(|e| anyhow::anyhow!("read task failed: {e}"))?;
             }
-            // The Mac's beat, missed for long enough to say so, and heard again.
+            // The server's beat, missed for long enough to say so, and heard again.
             () = tokio::time::sleep_until(silence.next_look().unwrap_or_else(tokio::time::Instant::now)),
                 if silence.next_look().is_some() =>
             {
-                if let Some(active) = silence.look(tokio::time::Instant::now()) {
+                if let (Some(active), Some((who, limit))) = (silence.look(tokio::time::Instant::now()), beat) {
                     match active {
-                        true => warn!("vnc: the Mac has said nothing for {}s", vnc_apple::HEARTBEAT_SILENCE.as_secs()),
-                        false => info!("vnc: the Mac is heard again"),
+                        true => warn!("vnc: {who} has said nothing for {}s", limit.as_secs()),
+                        false => info!("vnc: {who} is heard again"),
                     }
                     if let Err(e) = sink.msg(ServerMsg::HostSilent { active }).await {
                         break Err(e);
