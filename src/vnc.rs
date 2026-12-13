@@ -793,6 +793,11 @@ struct DesktopState {
     laid_out: bool,
     /// The Mac's last layout had the session on a virtual display.
     on_virtual: bool,
+    /// The Mac has said its user session changed (`MiscStatus` 17), and its next
+    /// layout is the new session's agent's own display: the physical display, or
+    /// on a headless Mac the frame buffer it runs on instead, which carries the
+    /// layout's virtual-display bit as the session's virtual display did.
+    session_changed: bool,
     /// The Mac moved the session off its virtual display, as a login at the Mac
     /// does, and the session is asking for it back. The desktop is still the
     /// virtual display's, which is what a request names, never a no-op.
@@ -3857,6 +3862,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
         second_density: None,
         laid_out: false,
         on_virtual: false,
+        session_changed: false,
         moved_off: false,
         canvas_live: false,
         media_live: false,
@@ -6126,7 +6132,10 @@ async fn read_loop<R: AsyncRead + Unpin>(
                         }
                     }
                     17 => {
-                        info!("vnc: the Mac's user session changed: a login or a logout at the Mac")
+                        info!(
+                            "vnc: the Mac's user session changed: a login or a logout at the Mac"
+                        );
+                        desktop.lock().unwrap().session_changed = true;
                     }
                     _ => debug!("vnc: Apple status command {command}"),
                 }
@@ -8424,8 +8433,11 @@ async fn rearm_after_layout(
 
 /// Whether `layout` has the Mac's session off the virtual display it had, which
 /// a login at the Mac does: the new user session's agent takes the connection
-/// over with only the physical display, and the stream stopped. Such a layout is
-/// not the session's desktop and is not applied. The first asks for the
+/// over with only its own display, and the stream stopped. That is the first
+/// layout after the Mac says its user session changed, and any with the
+/// virtual-display bit clear after one with it set: a headless Mac's own display,
+/// the frame buffer it runs on, carries the bit too. Such a layout is not the
+/// session's desktop and is not applied. The first asks for the
 /// session's display again, as Apple's viewer does, and the browser is told the
 /// screen is not available until the stream delivers for it; the virtual display
 /// the Mac then makes is a display change like any other
@@ -8438,7 +8450,8 @@ async fn hp_moved_off(
     let asked = {
         let mut d = shared.desktop.lock().unwrap();
         let was = std::mem::replace(&mut d.on_virtual, layout.on_virtual_display);
-        if layout.on_virtual_display || !(was || d.moved_off) {
+        let switched = std::mem::take(&mut d.session_changed);
+        if !switched && (layout.on_virtual_display || !(was || d.moved_off)) {
             return Ok(false);
         }
         if d.moved_off {
@@ -13038,6 +13051,7 @@ mod tests {
             second_density: None,
             laid_out: false,
             on_virtual: false,
+            session_changed: false,
             moved_off: false,
             canvas_live: false,
             media_live: false,
@@ -17779,6 +17793,80 @@ mod tests {
         assert!(!desktop.lock().unwrap().moved_off);
         assert!(
             media.lock().unwrap().offer(&[(1600, 1000)]).is_some(),
+            "offered with no ports named again"
+        );
+    }
+
+    /// A headless Mac's own display is the frame buffer it runs on, and its layout
+    /// carries the virtual-display bit as the session's virtual display does. So
+    /// after the Mac says its user session changed, the next layout is taken for
+    /// the new agent's display whatever its bit says: not applied, the session's
+    /// display asked for again, and the virtual display the Mac makes then offered
+    /// the stream with no ports named again.
+    #[tokio::test]
+    async fn a_headless_mac_moves_the_session_off_by_its_status_not_its_flags() {
+        let virtual_flags = |size: (u16, u16)| {
+            let mut wire = layout_payload(None, &[(9, size, size, 0x01)]);
+            wire[2 + 0x0e..2 + 0x12].copy_from_slice(&0x5u32.to_be_bytes());
+            wire
+        };
+        let (uplink, _sent) = test_uplink();
+        let (sink, _rx) = test_sink();
+        let desktop = shared_desktop((1920, 945), None, None);
+        {
+            let mut d = desktop.lock().unwrap();
+            d.media_stream = true;
+            d.covered = true;
+        }
+        let addr = "127.0.0.1:5900".parse().unwrap();
+        let receive = vnc_apple_media::Receive::Hevc { strips: true };
+        let media: SharedMedia = Arc::new(std::sync::Mutex::new(
+            MediaStream::new(vnc_apple_media::Route::direct(addr, addr), receive, 1).0,
+        ));
+        let shared = Shared {
+            media: Some(Arc::clone(&media)),
+            ..test_shared(uplink, Arc::clone(&desktop), test_shadow((1920, 945)))
+        };
+        read_display_layout(
+            &mut virtual_flags((1920, 945)).as_slice(),
+            &shared,
+            true,
+            &sink,
+        )
+        .await
+        .unwrap();
+        media.lock().unwrap().test_offered(&[(1920, 945)]);
+        desktop.lock().unwrap().covered = false;
+
+        desktop.lock().unwrap().session_changed = true;
+        let headless = virtual_flags((1920, 1080));
+        assert!(
+            !read_display_layout(&mut headless.as_slice(), &shared, true, &sink)
+                .await
+                .unwrap()
+        );
+        {
+            let d = desktop.lock().unwrap();
+            assert_eq!(
+                d.size,
+                (1920, 945),
+                "the Mac's own display is not the desktop"
+            );
+            assert!(d.moved_off && d.covered && !d.session_changed);
+            assert_eq!(d.hp.want, Some((1920, 945)), "the session's display, again");
+        }
+
+        read_display_layout(
+            &mut virtual_flags((1920, 945)).as_slice(),
+            &shared,
+            true,
+            &sink,
+        )
+        .await
+        .unwrap();
+        assert!(!desktop.lock().unwrap().moved_off);
+        assert!(
+            media.lock().unwrap().offer(&[(1920, 945)]).is_some(),
             "offered with no ports named again"
         );
     }

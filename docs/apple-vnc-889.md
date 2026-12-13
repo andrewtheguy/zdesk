@@ -416,7 +416,7 @@ The header, after that prefix:
 | `+0x02` | `u16` × 2: the whole desktop's size in points |
 | `+0x06` | `u16` × 2: the framebuffer's size in pixels, which changes with the selection |
 | `+0x0a` | `u32`: the screen being sent, or `0xffffffff` for all of them |
-| `+0x0e` | `u32` flags: bit 0 the session is on a virtual display, bit 1 the viewer may switch it between virtual and physical, bit 2 on console, bit 3 the login window's lock screen, bit 4 at the login window. High Performance sends `0x5`, and `0x15` at the login window; Standard sends `0x4`. |
+| `+0x0e` | `u32` flags: bit 0 the session is on a virtual display, or off console, or on a headless Mac's frame buffer, bit 1 the viewer may switch it between virtual and physical, bit 2 on console, bit 3 the login window's lock screen, bit 4 at the login window. High Performance sends `0x5`, and `0x15` at the login window; Standard sends `0x4`. |
 | `+0x12` | `u16`: display count, 1–25 |
 
 ### A display record, as sent
@@ -2373,9 +2373,24 @@ display is 1280×800, with sessions asking for 1600×1000 or 1440×900:
   controls. It offers only on message 1, which does not come.
 
 A published description saw the same switch on a 5K Mac, after "a login or
-unlock at the Mac, the Mac waking". zDesk asks again as Apple's viewer does,
-on the layout rather than the status: a layout with bit 0 clear after one with
-it set is not its desktop, and is not applied. The page is told the screen is
+unlock at the Mac, the Mac waking".
+
+- **A headless Mac's own display carries bit 0.** The agent sets the bit when
+  the session is off console or on the virtual frame buffer, which a Mac with no
+  screen attached runs on in place of a physical display. Through a login at a
+  headless Mac mini, reached after FileVault was unlocked over SSH, the layout
+  after `MiscStatus` 17 was the 1920×1080 frame buffer with the flags `0x5`,
+  where the login window's virtual display had had `0x15`. zDesk, reading the
+  bit, took it for the session's virtual display. It waited for a message 1 to
+  offer the stream, none came, and the session ended 10 s later.
+- **The frame buffer's layout can come twice.** Asked again on the status, the
+  same Mac sent the frame buffer's layout once more at once, which zDesk took
+  for its virtual display back and offered, and then, 2 s later, the virtual
+  display it had asked for, at that size, which it offered and streamed.
+
+zDesk asks again as Apple's viewer does, on the status: the first layout after
+`MiscStatus` 17 is not its desktop, nor is one with bit 0 clear after one with
+it set, and neither is applied. The page is told the screen is
 not available, and zDesk asks for its display again at the size it had. The
 virtual display that comes back is a display change like any other, and is
 offered the stream on the ports named at the start, with no message 1. Without
