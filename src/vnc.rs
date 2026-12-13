@@ -6257,6 +6257,24 @@ async fn read_loop<R: AsyncRead + Unpin>(
                     }
                 }
             }
+            // A drag on the Mac, which it sends whenever a file is dragged there,
+            // and a user request: [`vnc_apple::viewer_info`] says this viewer
+            // takes both, as Apple's does, so they are read to their end and
+            // dropped rather than end the session.
+            0x20 if apple.is_some() => {
+                let mut header = [0u8; 15];
+                reader.read_exact(&mut header).await?;
+                let rest = vnc_apple::drag_rest(&header)?;
+                discard(&mut reader, u64::from(rest)).await?;
+                info!("vnc: the Mac offered a drag of {rest} bytes, which is not taken here");
+            }
+            0x23 if apple.is_some() => {
+                let mut header = [0u8; 17];
+                reader.read_exact(&mut header).await?;
+                let rest = vnc_apple::user_request_rest(&header);
+                discard(&mut reader, u64::from(rest)).await?;
+                info!("vnc: the Mac sent a user request, which is not answered here");
+            }
             other => anyhow::bail!("unknown server message type {other:#04x}"),
         }
     }

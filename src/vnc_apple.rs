@@ -279,6 +279,40 @@ const LAYOUT_MAX_DISPLAYS: usize = 25;
 /// says to warn after.
 pub const HEARTBEAT_SILENCE: std::time::Duration = std::time::Duration::from_secs(8);
 
+/// How large a drag's data may be, as Apple's viewer allows it: it closes the
+/// connection on a `ServerSentDrag` claiming 100 MiB or more.
+const DRAG_MAX: u32 = 0x640_0000;
+
+/// The bytes that follow a `ServerSentDrag` (`0x20`) header, read past its
+/// type: the file paths and image of a drag on the Mac, which it sends a viewer
+/// whose [`viewer_info`] takes the message whenever a file is dragged there, a
+/// drop on one of its own windows included. The header is 16 bytes, its `u32`
+/// at offset 12 the count that follows; Apple's viewer refuses that count, or the
+/// `u32` at offset 8, at [`DRAG_MAX`] or more.
+pub fn drag_rest(header: &[u8; 15]) -> anyhow::Result<u32> {
+    let at = |offset: usize| {
+        u32::from_be_bytes(
+            header[offset - 1..offset + 3]
+                .try_into()
+                .expect("four bytes"),
+        )
+    };
+    let (other, rest) = (at(8), at(12));
+    anyhow::ensure!(
+        other < DRAG_MAX && rest < DRAG_MAX,
+        "the Mac sent a drag claiming {rest} bytes ({other} at offset 8), which Apple's \
+         viewer closes the connection on too"
+    );
+    Ok(rest)
+}
+
+/// The bytes that follow a `UserRequest` (`0x23`) header, read past its type: the
+/// header is 18 bytes, and its `u16` at offset 2 a size of which all past 14
+/// follows it, as Apple's viewer reads it.
+pub fn user_request_rest(header: &[u8; 17]) -> u16 {
+    u16::from_be_bytes([header[1], header[2]]).saturating_sub(14)
+}
+
 /// Identify this client to Screen Sharing before enabling its optional control
 /// messages. The 62-byte body is the native numeric-version form measured on
 /// macOS 26; there are no counted strings in it.
@@ -1489,6 +1523,43 @@ fn be32(bytes: &[u8], at: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `ServerSentDrag` as Apple's viewer reads it: type, then 15 header bytes,
+    /// the `u32` at offset 12 counting the data after the header.
+    #[test]
+    fn a_drag_is_as_long_as_its_header_says() {
+        let mut message = vec![0x20u8, 0, 0, 0];
+        message.extend_from_slice(&7u32.to_be_bytes()); // offset 4
+        message.extend_from_slice(&300u32.to_be_bytes()); // offset 8
+        message.extend_from_slice(&5000u32.to_be_bytes()); // offset 12
+        let header: [u8; 15] = message[1..16].try_into().unwrap();
+        assert_eq!(drag_rest(&header).unwrap(), 5000);
+
+        message[12..16].copy_from_slice(&0x640_0000u32.to_be_bytes());
+        let header: [u8; 15] = message[1..16].try_into().unwrap();
+        assert!(drag_rest(&header).is_err(), "100 MiB is refused");
+        message[12..16].copy_from_slice(&5000u32.to_be_bytes());
+        message[8..12].copy_from_slice(&0x640_0000u32.to_be_bytes());
+        let header: [u8; 15] = message[1..16].try_into().unwrap();
+        assert!(drag_rest(&header).is_err(), "as is offset 8 at 100 MiB");
+    }
+
+    /// A `UserRequest` as Apple's viewer reads it: type, then 17 header bytes, the
+    /// `u16` at offset 2 a size of which all past 14 follows.
+    #[test]
+    fn a_user_request_is_as_long_as_its_size_says() {
+        let mut message = vec![0x23u8, 0];
+        message.extend_from_slice(&40u16.to_be_bytes()); // offset 2
+        message.resize(18, 0);
+        let header: [u8; 17] = message[1..18].try_into().unwrap();
+        assert_eq!(user_request_rest(&header), 26);
+        message[2..4].copy_from_slice(&14u16.to_be_bytes());
+        let header: [u8; 17] = message[1..18].try_into().unwrap();
+        assert_eq!(user_request_rest(&header), 0);
+        message[2..4].copy_from_slice(&3u16.to_be_bytes());
+        let header: [u8; 17] = message[1..18].try_into().unwrap();
+        assert_eq!(user_request_rest(&header), 0, "no more than the header");
+    }
 
     #[test]
     fn standard_control_prelude_matches_the_apple_wire() {

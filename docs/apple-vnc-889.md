@@ -1211,6 +1211,17 @@ Read from the daemon, for a reader of Apple's viewer's captures:
 
   A published description leaves out the pad byte.
 
+Read from Apple's viewer, two server messages that `ViewerInfo`'s capability
+bitmap says the viewer takes, which zDesk reads to their end and drops:
+- **`ServerSentDrag` (`0x20`)** is a drag on the Mac: its file paths and image,
+  from the agent's `SendDragInfoToViewer`. A video dragged onto iTerm on a Mac
+  mini sent one, so it comes for a drag that stays on the Mac. It is a 16-byte
+  header, then the number of bytes its `u32` at offset 12 says. Apple's viewer
+  closes the connection when that `u32`, or the one at offset 8, is 100 MiB or
+  more.
+- **`UserRequest` (`0x23`)** is an 18-byte header whose `u16` at offset 2 is a
+  size, then all of that size past 14.
+
 ### Apple's own framebuffer encodings
 
 Adaptive quality lists `0x3f3` and `0x3ea` first, so a capture of Apple's
