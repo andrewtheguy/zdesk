@@ -2379,9 +2379,14 @@ unlock at the Mac, the Mac waking".
   the session is off console or on the virtual frame buffer, which a Mac with no
   screen attached runs on in place of a physical display. Through a login at a
   headless Mac mini, reached after FileVault was unlocked over SSH, the layout
-  after `MiscStatus` 17 was the 1920×1080 frame buffer, and zDesk, reading the
+  after `MiscStatus` 17 was the 1920×1080 frame buffer with the flags `0x5`,
+  where the login window's virtual display had had `0x15`. zDesk, reading the
   bit, took it for the session's virtual display. It waited for a message 1 to
   offer the stream, none came, and the session ended 10 s later.
+- **The frame buffer's layout can come twice.** Asked again on the status, the
+  same Mac sent the frame buffer's layout once more at once, which zDesk took
+  for its virtual display back and offered, and then, 2 s later, the virtual
+  display it had asked for, at that size, which it offered and streamed.
 
 zDesk asks again as Apple's viewer does, on the status: the first layout after
 `MiscStatus` 17 is not its desktop, nor is one with bit 0 clear after one with
