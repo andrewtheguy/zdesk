@@ -230,7 +230,8 @@ const MAX_TRACKED_PAINTS: usize = 4096;
 /// video is [`PAINT_LAG_LIMIT`], which counts time instead of messages.
 const PAINT_WINDOW: usize = 24;
 
-/// How far behind the painter may fall before nothing more is added to its queue.
+/// How far behind the painter may fall, past the link's distance, before nothing
+/// more is added to its queue.
 ///
 /// A depth window alone cannot pace video, which the UAT showed rather than
 /// argued: with the renderer throttled twenty times, a video attachment ran
@@ -250,6 +251,12 @@ const PAINT_WINDOW: usize = 24;
 /// the throttled painters ran 222ms and 336ms behind. Nothing is dropped to
 /// achieve it — an access unit's dependency order is untouched, and a decoder
 /// that has every frame in order needs no keyframe to recover.
+///
+/// Past the distance ([`PaintTracker::distance`]), because an acknowledgment
+/// cannot come back sooner than the link's round trip, and those measurements
+/// were of short links. Counted from the sending, the limit held a link whose round
+/// trip is near it or longer to one batch a round trip whatever its painter did:
+/// lock-step for a reason that is not the painter at all.
 const PAINT_LAG_LIMIT: Duration = Duration::from_millis(150);
 
 /// How long a client that *holds* everything it owes may stay silent before the
@@ -427,11 +434,12 @@ impl PaintTracker {
     }
 
     /// Whether another batch may go out, which is both rules of the window: not
-    /// too many owed, and the oldest not owed for too long. An attachment owing
-    /// nothing always may — that is what keeps the lag rule from being a deadlock
-    /// rather than a pacing.
+    /// too many owed, and the oldest not owed for too long past the link's
+    /// distance. An attachment owing nothing always may — that is what keeps the
+    /// lag rule from being a deadlock rather than a pacing.
     fn admits_a_batch(&self) -> bool {
-        self.in_flight() < PAINT_WINDOW && self.behind() <= PAINT_LAG_LIMIT
+        self.in_flight() < PAINT_WINDOW
+            && self.behind().saturating_sub(self.distance()) <= PAINT_LAG_LIMIT
     }
 
     /// A ping is going out behind `sequence`: its payload, numbered, and the
@@ -488,6 +496,13 @@ impl PaintTracker {
             .iter()
             .map(|(_, ms)| Duration::from_millis(u64::from(*ms)))
             .min()
+    }
+
+    /// How long an acknowledgment takes on this link however little is queued:
+    /// its baseline, or until a pong has measured one the fastest acknowledgment
+    /// this socket has returned, and none before either.
+    fn distance(&self) -> Duration {
+        self.baseline().or(self.fastest).unwrap_or_default()
     }
 
     /// A pong came back carrying `sequence`: everything written up to that batch
@@ -548,8 +563,7 @@ impl PaintTracker {
     /// distance allows — see [`KEEPING_UP`].
     fn keeping_up(&self) -> bool {
         let slowest = self.behind().max(self.last_round_trip);
-        let distance = self.baseline().or(self.fastest).unwrap_or_default();
-        slowest.saturating_sub(distance) <= KEEPING_UP
+        slowest.saturating_sub(self.distance()) <= KEEPING_UP
     }
 
     /// Record a batch about to be written, and return the queue budget to give
@@ -2454,6 +2468,35 @@ mod tests {
         // An older pong arriving late takes nothing back.
         paint.received_through(1);
         assert!(paint.overdue_at(parked).is_some());
+    }
+
+    /// A batch owed for the link's round trip is not a painter behind: on a link
+    /// 200 ms away one owed 300 ms is past the limit counted from its sending and
+    /// still within it past the distance, and the limit holds past that. Before a
+    /// pong the fastest acknowledgment stands in for the distance.
+    #[tokio::test(start_paused = true)]
+    async fn the_lag_limit_counts_past_the_links_distance() {
+        let far = Duration::from_millis(200);
+        let mut paint = PaintTracker::default();
+        let ping = paint.pinged(0);
+        tokio::time::advance(far).await;
+        paint.ponged(&ping);
+        paint.sent(1, Vec::new());
+        tokio::time::advance(Duration::from_millis(300)).await;
+        assert!(paint.behind() > PAINT_LAG_LIMIT);
+        assert!(paint.admits_a_batch());
+        tokio::time::advance(far + PAINT_LAG_LIMIT - Duration::from_millis(299)).await;
+        assert!(!paint.admits_a_batch());
+
+        let mut paint = PaintTracker::default();
+        paint.sent(1, Vec::new());
+        tokio::time::advance(far).await;
+        paint.acknowledge(1, 0, 0);
+        paint.sent(2, Vec::new());
+        tokio::time::advance(far + PAINT_LAG_LIMIT).await;
+        assert!(paint.admits_a_batch());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(!paint.admits_a_batch());
     }
 
     #[tokio::test(start_paused = true)]
