@@ -248,6 +248,14 @@ impl Key {
         self.seal(&crate::auth::hash_password(password)?)
     }
 
+    /// A new secret for the proxy in front to send, and the
+    /// `[server].auth_secret_hash` value for it: its SHA-256, base64, sealed.
+    pub fn auth_secret(&self) -> anyhow::Result<(String, String)> {
+        let secret = crate::auth::HeaderSecret::generate();
+        let sealed = self.seal(&BASE64.encode(crate::auth::HeaderSecret::digest_of(&secret)))?;
+        Ok((secret, sealed))
+    }
+
     fn seal(&self, plain: &str) -> anyhow::Result<String> {
         let mut nonce = [0u8; NONCE_LEN];
         rand::fill(&mut nonce[..]);
@@ -270,6 +278,18 @@ impl Key {
     /// for the error.
     pub fn open_hash(&self, field: &str, value: &str) -> anyhow::Result<String> {
         self.open(Sealed::LoginHash, field, value)
+    }
+
+    /// The SHA-256 a `[server].auth_secret_hash` `value` holds; `field` names it for
+    /// the error.
+    pub fn open_auth_secret(&self, field: &str, value: &str) -> anyhow::Result<[u8; 32]> {
+        let encoded = self.open(Sealed::AuthSecret, field, value)?;
+        let digest = BASE64
+            .decode(encoded)
+            .with_context(|| format!("{field} does not hold a base64 digest"))?;
+        digest
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("{field} does not hold a SHA-256 digest"))
     }
 
     fn open(&self, kind: Sealed, field: &str, value: &str) -> anyhow::Result<String> {
@@ -311,6 +331,8 @@ enum Sealed {
     Password,
     /// `[server].site_passwd_hash`: the web login's bcrypt hash.
     LoginHash,
+    /// `[server].auth_secret_hash`: the SHA-256 of the proxy's secret.
+    AuthSecret,
 }
 
 impl Sealed {
@@ -318,6 +340,7 @@ impl Sealed {
         match self {
             Self::Password => "zdesk password encrypt",
             Self::LoginHash => "zdesk password hash",
+            Self::AuthSecret => "zdesk password auth-secret",
         }
     }
 }
@@ -351,6 +374,12 @@ pub fn check_value(field: &str, value: &str) -> anyhow::Result<()> {
 /// without the key as [`check_value`] is.
 pub fn check_hash_value(field: &str, value: &str) -> anyhow::Result<()> {
     decode_value(Sealed::LoginHash, field, value).map(|_| ())
+}
+
+/// `value`, kept at `field`, has the shape of a value [`Key::auth_secret`] wrote,
+/// checked without the key as [`check_value`] is.
+pub fn check_auth_secret_value(field: &str, value: &str) -> anyhow::Result<()> {
+    decode_value(Sealed::AuthSecret, field, value).map(|_| ())
 }
 
 /// A password's name: what `password_ref` says and `[passwords]` keys by. Letters,
@@ -529,6 +558,37 @@ mod tests {
             .unwrap_err();
         assert!(
             format!("{err:#}").contains("zdesk password hash"),
+            "{err:#}"
+        );
+    }
+
+    /// The secret goes to the proxy as it is, and the config keeps only its digest,
+    /// sealed: what opens is the digest of the secret printed, under this key alone.
+    #[test]
+    fn an_auth_secret_is_kept_as_its_sealed_digest() {
+        let (section, key) = Key::create(&master("correct horse")).unwrap();
+        let (secret, value) = key.auth_secret().unwrap();
+        assert!(value.starts_with(PREFIX), "{value}");
+        assert!(!value.contains(&secret), "{value}");
+        check_auth_secret_value("[server].auth_secret_hash", &value).unwrap();
+
+        let opened = Key::derive(&master("correct horse"), &section)
+            .unwrap()
+            .open_auth_secret("[server].auth_secret_hash", &value)
+            .unwrap();
+        assert_eq!(opened, crate::auth::HeaderSecret::digest_of(&secret));
+
+        let (_, other) = Key::create(&master("correct horse")).unwrap();
+        let err = other
+            .open_auth_secret("[server].auth_secret_hash", &value)
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("zdesk password auth-secret"),
+            "{err:#}"
+        );
+        let err = check_auth_secret_value("[server].auth_secret_hash", &secret).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("zdesk password auth-secret"),
             "{err:#}"
         );
     }

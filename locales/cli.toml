@@ -131,21 +131,21 @@ zh-TW = "依受管執行個體的規則檢查，而不是獨立閘道的規則�
 # password
 
 ["cli.password.about"]
-en = "Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives."
-zh-CN = "为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。"
-zh-TW = "為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。"
+en = "Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives. Or make the secret a proxy in front sends when the login is that proxy's, kept as [server].auth_secret_hash."
+zh-CN = "为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。也可以在登录交给前面的代理时，生成该代理发送的密钥，保存为 [server].auth_secret_hash。"
+zh-TW = "為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。也可以在登入交給前面的代理伺服器時，產生該代理伺服器傳送的密鑰，儲存為 [server].auth_secret_hash。"
 
 ["cli.password.long_about"]
 en = """
-Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives.
+Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives. Or make the secret a proxy in front sends when the login is that proxy's, kept as [server].auth_secret_hash.
 
 The master password is the config's [server].master_password_file when it names one, else asked for here; `password master create` writes that file. The TUI writes its instances' configs itself, from a target's password ref row on its configure screen (e), under the keychain's master password."""
 zh-CN = """
-为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。
+为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。也可以在登录交给前面的代理时，生成该代理发送的密钥，保存为 [server].auth_secret_hash。
 
 主密码取自配置中 [server].master_password_file 指定的文件；未指定时在此询问。`password master create` 会写入该文件。TUI 自行写入其实例的配置：在配置界面（e）中目标的密码引用一行设置，使用钥匙串中的主密码。"""
 zh-TW = """
-為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。
+為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。也可以在登入交給前面的代理伺服器時，產生該代理伺服器傳送的密鑰，儲存為 [server].auth_secret_hash。
 
 主密碼取自設定中 [server].master_password_file 指定的檔案；未指定時在此詢問。`password master create` 會寫入該檔案。TUI 自行寫入其執行個體的設定：在設定畫面（e）中目標的密碼參照一列設定，使用鑰匙圈中的主密碼。"""
 
@@ -198,3 +198,13 @@ zh-TW = "將網頁登入密碼輸出為用設定的 [master] 加密的 bcrypt �
 en = "The config whose [master] to hash under; nothing in it is changed (default: the installed global config)"
 zh-CN = "用其 [master] 生成哈希的配置；不会修改其中任何内容（默认：已安装的全局配置）"
 zh-TW = "用其 [master] 產生雜湊的設定；不會修改其中任何內容（預設：已安裝的全域設定）"
+
+["cli.password.auth-secret.about"]
+en = "Make a new secret for the proxy in front of a served gateway to send in its Zdesk-Auth-Secret request header, leaving the web login to that proxy. Prints the header line for the proxy, and its SHA-256 encrypted under the config's [master], to paste as [server].auth_secret_hash = \"…\" in place of site_username and site_passwd_hash. The secret is printed this once and kept nowhere"
+zh-CN = "为独立网关前面的代理生成新的密钥，由代理在 Zdesk-Auth-Secret 请求头中发送，从而把网页登录交给该代理。输出供代理使用的请求头行，以及用配置的 [master] 加密的其 SHA-256，以 [server].auth_secret_hash = \"…\" 的形式粘贴，取代 site_username 和 site_passwd_hash。密钥只输出这一次，不会保存在任何地方"
+zh-TW = "為獨立閘道前面的代理伺服器產生新的密鑰，由代理伺服器在 Zdesk-Auth-Secret 要求標頭中傳送，從而把網頁登入交給該代理伺服器。輸出供代理伺服器使用的標頭行，以及用設定的 [master] 加密的其 SHA-256，以 [server].auth_secret_hash = \"…\" 的形式貼上，取代 site_username 和 site_passwd_hash。密鑰只輸出這一次，不會儲存在任何地方"
+
+["cli.password.auth-secret.config.help"]
+en = "The config whose [master] to encrypt the secret's SHA-256 under; nothing in it is changed (default: the installed global config)"
+zh-CN = "用其 [master] 加密密钥 SHA-256 的配置；不会修改其中任何内容（默认：已安装的全局配置）"
+zh-TW = "用其 [master] 加密密鑰 SHA-256 的設定；不會修改其中任何內容（預設：已安裝的全域設定）"

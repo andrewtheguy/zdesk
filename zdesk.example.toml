@@ -187,6 +187,22 @@
 site_username = "admin"
 site_passwd_hash = ""
 
+# Or leave the login to a proxy in front that already signs you in, such as
+# oauth2-proxy in front of Auth0: in place of site_username and site_passwd_hash,
+# the SHA-256 of a secret the proxy adds to every request in its
+# Zdesk-Auth-Secret header, encrypted under [master]. `zdesk password
+# auth-secret -c zdesk.toml` makes the secret, prints the header line for the
+# proxy and the value to paste here. The proxy must replace the header, not add
+# to it, and say X-Forwarded-Proto: https: the gateway lets nothing in over plain
+# HTTP. It reaches the gateway over loopback, the Unix socket or a private
+# network, since the secret travels to it unencrypted.
+#auth_secret_hash = "$ZD;1;AES-256-GCM;…"
+
+# Where log out goes after it ends the session, with auth_secret_hash only: the
+# proxy's own sign-out, a path on the page's origin or an https:// address.
+# Without it, log out ends the session and the proxy logs the page back in.
+#sign_out_url = "/oauth2/sign_out"
+
 # A file holding the master password that opens [passwords]: a container's
 # secret, a systemd credential, a file only the gateway's account reads. A
 # relative path is taken from this file's directory. A config that names

@@ -2745,7 +2745,9 @@ counts from when the last page went away: a WebSocket is checked only at its
 handshake, and a session started from a page that outlived its login would
 otherwise have its sound, microphone and camera sockets refused. The cookie is marked `Secure` when
 `x-forwarded-proto` reports HTTPS. Restarting the gateway invalidates all
-logins.
+logins. A gateway whose login is the proxy's in front of it mints the same
+cookie without asking for anything
+([The login left to the proxy](#the-login-left-to-the-proxy)).
 
 ## Client protocol
 
@@ -4518,6 +4520,65 @@ cookie's `Path`, and a cookie scoped to `/zdesk` is still sent to a path nested
 under it. Serve a gateway under a path only beside what is trusted as much as the
 gateway itself, and give it an origin of its own otherwise. A managed instance has
 no `[server]` block, and the TUI gives each its own origin.
+
+### The login left to the proxy
+
+A served gateway behind a proxy that already signs its user in, such as
+oauth2-proxy in front of Auth0, can leave its login to that proxy rather than
+ask for a password of its own as well. `[server].auth_secret_hash` takes the
+place of `site_username` and `site_passwd_hash`, which must then be absent: the
+proxy adds a fixed secret to every request it sends on, WebSocket handshakes
+included, in the `Zdesk-Auth-Secret` header, and the gateway lets in nothing
+that does not carry it (`require_secret` in `src/server.rs`). `zdesk password
+auth-secret` makes the secret, 32 random bytes, and prints it this once for the
+proxy, beside the value for the config: its SHA-256, sealed under `[master]` as
+the password's hash is ([Target passwords](#target-passwords)). The gateway
+opens the digest at start and compares each request's against it at one length.
+Not bcrypt, as the password is: the secret is not guessable at any cost, and it
+is checked on every request.
+
+The secret proves that a request came through the proxy, not who signed in.
+That is enough because zDesk is for one person ([Direction](#direction)): the
+proxy is set to let that one account through, and the gateway trusts it to. The
+header is the gateway's own rather than `Authorization`, which a proxy may
+already fill with something else, basic auth's credentials or the provider's ID
+token. A request carrying it twice is refused rather than either value taken,
+since a proxy that appends its header to one a browser sent, rather than
+replacing it, is one to fix.
+
+The method stands only with HTTPS in front, as Rails' `force_ssl` holds an
+application to it. The gateway speaks HTTP, so it takes the browser's scheme
+from the proxy's `X-Forwarded-Proto`, and believes it only on a request that
+carries the secret, which is what says the proxy wrote it. Exactly one value,
+`https`, lets the request in, and the answer carries
+`Strict-Transport-Security` for two years, without `includeSubDomains`, since
+the gateway knows nothing of the operator's other hosts. Anything else, no
+header included, sends a page load (`GET` or `HEAD`, no upgrade) to the same
+address over HTTPS with a 301, and refuses the rest, a WebSocket handshake among
+them, with a 403 that says why. A missing or wrong secret is a plain 403 too,
+never a 401 with `WWW-Authenticate`, which would have the browser ask for a
+password of its own. Only the liveness probe, `/api/health`, is answered without
+the secret, since an orchestrator's probe reaches the gateway without the proxy.
+
+The session slot still tells browsers apart by their login cookie: the display
+sockets attach by the login the session was claimed under, and a second browser
+takes the session over rather than joins it ([Sessions](#sessions)). So the
+gateway logs each browser in as a password login would, in the same cookie and
+the same in-memory logins, and every guarded route asks for both the secret and
+the cookie. `/api/auth/status` mints the cookie for a browser that has none
+live, which the page asks first, so its answer here is always yes and the page
+never shows a login screen. `/api/auth/login` refuses with 403, as a worker's
+does. `/api/auth/logout` ends the session as it does after a password login;
+the page then goes to `[server].sign_out_url`, the proxy's own sign-out such as
+oauth2-proxy's `/oauth2/sign_out`, when the config names one, since otherwise the
+proxy's login lets it straight back in. It is a path on the page's origin or an
+`https://` address, and is refused without `auth_secret_hash`.
+
+What the HTTPS check does not cover is the hop from the proxy to the gateway,
+where the secret travels in plain HTTP and, unlike a token, never expires. The
+gateway is for the proxy to reach over loopback, its Unix socket or a private
+network such as a pod's, and the secret is made again with `password
+auth-secret` if it ever leaks.
 
 ### Target passwords
 

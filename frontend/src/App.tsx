@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { standAlone } from "./displayTab.ts";
 import { gatewayFetch, gatewayPath, gatewayUrl } from "./gateway.ts";
 import { gatewayConfig } from "./gatewayConfig.ts";
@@ -34,8 +34,9 @@ if (TAB_DISPLAY !== null) {
 // before the login succeeds.
 //
 // Which login is the gateway's to say, on /api/auth/status: a served gateway's
-// username and password, or, behind the TUI's control plane, the PIN its access
-// panel shows, which the control plane asks for on any of its origins until the
+// username and password, the proxy in front of it (which logs the browser in
+// before the page asks, so the answer is always yes), or, behind the TUI's
+// control plane, the PIN its access panel shows, which the control plane asks for on any of its origins until the
 // browser is in. Logged in, its own origin is its landing page, the list of its
 // instances, and an instance origin is that instance's gateway.
 type Gate =
@@ -47,8 +48,13 @@ type Gate =
 
 type AuthStatus = {
   authenticated: boolean;
-  /** "pin" where the TUI control plane answers; absent on a gateway. */
-  login?: "pin";
+  /**
+   * "pin" where the TUI control plane answers, "header" on a gateway whose
+   * login is the proxy's in front of it; absent on a password login.
+   */
+  login?: "pin" | "header";
+  /** Where log out goes on a "header" gateway, when its config names one. */
+  signOut?: string;
   /** Why no PIN can log anyone in right now, if so. */
   problem?: PinRefusal | null;
 };
@@ -98,21 +104,33 @@ export default function App() {
   // logout, and on a 401 mid-session, when a restart wiped the in-memory
   // logins. Behind the TUI that is the control plane answering where the
   // instance's gateway had been, and the PIN is entered here, in place.
+  const signOut = useRef<string | null>(null);
   const check = useCallback(() => {
     setGate({ kind: "checking" });
     gatewayFetch("/api/auth/status")
       .then((res) => res.json() as Promise<AuthStatus>)
-      .then((status) => setGate(gateOf(status)))
+      .then((status) => {
+        signOut.current = status.signOut ?? null;
+        setGate(gateOf(status));
+      })
       .catch(() => setGate({ kind: "password" }));
   }, []);
 
   useEffect(check, [check]);
 
   // Log out: end this browser's login. The slot token goes too, so
-  // the next login claims fresh instead of silently reattaching.
+  // the next login claims fresh instead of silently reattaching. Where the
+  // login is the proxy's, the page then goes to the proxy's sign-out, which ends
+  // the login that would otherwise let it straight back in.
   const logout = useCallback(() => {
     sessionStorage.removeItem(SESSION_KEY);
-    void gatewayFetch("/api/auth/logout", { method: "POST" }).finally(check);
+    void gatewayFetch("/api/auth/logout", { method: "POST" }).finally(() => {
+      if (signOut.current !== null) {
+        window.location.assign(signOut.current);
+      } else {
+        check();
+      }
+    });
   }, [check]);
 
   switch (gate.kind) {

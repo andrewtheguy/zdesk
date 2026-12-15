@@ -235,77 +235,25 @@ a failed passkey gets back in from outside the machine. Its password login
 stays as the way to register the first passkey, and as that way back in, until
 something better exists.
 
-### The login left to a proxy in front, by a static secret header
+### Verifying the proxy's ID token
 
-A served gateway logs its user in itself: the password of `site_passwd_hash`,
-then a login cookie ([Session lifecycle](architecture.md#session-lifecycle)).
-Behind a proxy that already signs its user in through an identity provider,
-such as oauth2-proxy with Auth0, that is a second login. The idea is to let such
-a gateway leave the login to the proxy. The proxy would add a fixed secret to
-every request it sends on, the handshake of each WebSocket included, in a
-header of the gateway's own, `Zdesk-Auth-Secret`. The gateway would compare it
-in constant time with the secret in its configuration, sealed by the master key
-as its other secrets are ([Target passwords](architecture.md#target-passwords)).
-A request with it is the user's. One without it, or with another value, is
-refused with a plain `403`, never with `WWW-Authenticate`, which would have the
-browser ask for a password of its own.
+A gateway whose login is the proxy's knows a request came through the proxy by a
+fixed secret in a header
+([The login left to the proxy](architecture.md#the-login-left-to-the-proxy)),
+which travels from the proxy to the gateway in plain HTTP and never expires, so
+the proxy has to reach the gateway over loopback, a Unix socket or a private
+network. Verifying the provider's ID token instead, which oauth2-proxy sends on
+as `Authorization: Bearer` with `--pass-authorization-header`, would let that hop
+cross a network: the gateway would check its signature against the provider's
+published keys, its `iss`, `aud` and `exp`, and the one `sub` configured.
 
-The secret proves the request came through the proxy, not who signed in. That
-is enough because zDesk is for one person
-([Direction](architecture.md#direction)): the proxy is set to let that one
-account through, and the gateway trusts the proxy for it. The header is the
-gateway's own rather than `Authorization` because a proxy may already use that
-for something else: oauth2-proxy can send `Basic` credentials or the provider's
-ID token in it, and basic auth on a proxy in front uses it too. Anything that
-can add a fixed request header can send it: oauth2-proxy's
-`injectRequestHeaders` with a `secretSource`, nginx, Caddy, Traefik, a CloudFront
-origin header, a Cloudflare request header transform rule. An AWS Application
-Load Balancer cannot add a header, so behind one a proxy that can goes between
-it and the gateway.
-
-The method only stands with HTTPS in front, as Rails' `force_ssl` holds an
-application to it. The gateway speaks only HTTP, so it learns the browser's
-scheme from the proxy's `X-Forwarded-Proto`, which it already reads to mark its
-cookie `Secure`. That header is believed only on a request that also carries
-the right secret: Rails believes it from anyone, but here the secret is what
-says the proxy wrote it. On such a request:
-
-- `X-Forwarded-Proto` exactly `https`: let in. The response carries
-  `Strict-Transport-Security`, without `includeSubDomains`, since the gateway
-  knows nothing of the operator's other hosts. A chain of proxies has to pass
-  the browser's scheme on as that one value.
-- Anything else, the header missing included: a `GET` or `HEAD` page load is
-  redirected to the same address over `https`, as Rails' redirect does; any
-  other request, a WebSocket handshake among them, is refused with a `403` that
-  says the proxy must serve HTTPS and set `X-Forwarded-Proto`. The user is not
-  let in over HTTP either way.
-
-What the HTTPS check does not cover is the hop from the proxy to the gateway,
-where the secret travels in plain HTTP and, unlike a token, never expires. The
-gateway would be reached only over loopback, its Unix socket, or a private
-network such as a pod's, and the guide would say so. The gateway never logs the
-header. The proxy must set it, replacing any value a client sent, never append
-to it; oauth2-proxy replaces it unless `preserveRequestValue` is set.
-
-Questions to settle first:
-
-- Whether a gateway set up this way keeps its password login. Kept, it is a way
-  in the proxy does not guard; dropped, an operator whose provider is down fixes
-  the proxy or the configuration to get back in.
-- What the page's log-out does, when the session it would end is the proxy's:
-  most likely a link to the proxy's sign-out, such as oauth2-proxy's
-  `/oauth2/sign_out`, which the configuration would name.
-- With the secret on every request, the gateway needs no login cookie of its
-  own, and a WebSocket opened late in a session, for sound or the microphone,
-  carries the secret like the first. What `HeldLogin` (`src/auth.rs`) does for
-  the password login would not be needed here.
-
-Verifying the provider's ID token, which oauth2-proxy sends as
-`Authorization: Bearer` with `--pass-authorization-header`, against its published
-keys would make the proxy-to-gateway hop safe to cross a network. It is left for
-later: it needs an HTTP client in the gateway to fetch the keys, and the token
-expiring while the proxy's session still holds it, which the proxy's refresh
-interval has to be set against.
+Taken up if a proxy that cannot reach the gateway privately turns up. It costs an
+HTTP client in the gateway, to fetch and refresh the keys, and the token expiring
+while the proxy's session still holds it, which the proxy's refresh interval has
+to be set shorter than. Cloudflare Access's `Cf-Access-Jwt-Assertion` is the same
+check with another header, issuer and audience; an AWS Application Load
+Balancer's `x-amzn-oidc-data` is signed by the load balancer, with its keys
+fetched one at a time, and would be a form of its own.
 
 ### Touch on an RDP target (MS-RDPEI)
 

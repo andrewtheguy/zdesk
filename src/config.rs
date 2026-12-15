@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::PcmFormat;
 #[cfg(feature = "tui")]
 use crate::auth::WorkerToken;
-use crate::auth::{GatewayAuth, SiteLogin};
+use crate::auth::{GatewayAuth, HeaderSecret, SiteLogin};
 use crate::language::Language;
 use crate::protocol::HostDisplay;
 use crate::throughput::MeterConfig;
@@ -1750,6 +1750,22 @@ pub struct ServerSection {
     /// [`ConfigFile::unlock`], and `None` until then. Never written in the file.
     #[serde(skip)]
     pub site_passwd_bcrypt: Option<OpenedHash>,
+    /// The SHA-256 of the secret the proxy in front sends in the
+    /// `Zdesk-Auth-Secret` header, sealed under `[master]` as
+    /// [`Self::site_passwd_hash`] is: what `zdesk password auth-secret` prints.
+    /// Set, the login is that proxy's ([`GatewayAuth::Header`]), and
+    /// [`Self::site_username`] and [`Self::site_passwd_hash`] must not be.
+    pub auth_secret_hash: Option<String>,
+    /// The digest [`Self::auth_secret_hash`] opens to, given by
+    /// [`ConfigFile::unlock`], and `None` until then. Never written in the file.
+    #[serde(skip)]
+    pub auth_secret_digest: Option<OpenedDigest>,
+    /// Where the page goes when its user logs out, after the gateway has ended the
+    /// session: the proxy's own sign-out, such as oauth2-proxy's
+    /// `/oauth2/sign_out`. A path on the page's origin or an `https://` address.
+    /// Only with [`Self::auth_secret_hash`]; absent, log out ends the session and
+    /// the page is back at the picker, logged in again by the proxy.
+    pub sign_out_url: Option<String>,
     /// A file holding the master password that opens `[passwords]`: a container's
     /// secret (`/run/secrets/…`), a systemd credential, a file only the service's
     /// account reads. A relative path is taken from the config file's directory.
@@ -1771,6 +1787,9 @@ pub struct ServerSection {
 
 /// Where the web login's password hash is, for its errors.
 const SITE_PASSWD_HASH: &str = "[server].site_passwd_hash";
+
+/// Where the proxy's secret's digest is, for its errors.
+const AUTH_SECRET_HASH: &str = "[server].auth_secret_hash";
 
 /// A target's password as [`ConfigFile::unlock`] decrypts it: a `str` to whatever
 /// logs in with it, and left out of `Debug`, so a config dump never prints it.
@@ -1813,6 +1832,17 @@ impl std::fmt::Debug for TargetPassword {
 /// The bcrypt hash [`ServerSection::site_passwd_hash`] opens to.
 #[derive(Clone)]
 pub struct OpenedHash(String);
+
+/// The digest [`ServerSection::auth_secret_hash`] opens to.
+#[derive(Clone)]
+pub struct OpenedDigest([u8; 32]);
+
+// Manual Debug, for the reason [`OpenedHash`]'s is.
+impl std::fmt::Debug for OpenedDigest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OpenedDigest(..)")
+    }
+}
 
 // Manual Debug, so a config dump leaves the hash out as a `SiteLogin`'s does.
 impl std::fmt::Debug for OpenedHash {
@@ -2543,7 +2573,23 @@ impl ConfigFile {
                 "{SITE_PASSWD_HASH} has no [master] block to check it with — `zdesk password master show` or `create` prints one"
             );
         }
+        if let Some(value) = self.auth_secret_hash() {
+            crate::vault::check_auth_secret_value(AUTH_SECRET_HASH, value)?;
+            anyhow::ensure!(
+                self.master.is_some(),
+                "{AUTH_SECRET_HASH} has no [master] block to check it with — `zdesk password master show` or `create` prints one"
+            );
+        }
         Ok(())
+    }
+
+    /// `[server].auth_secret_hash` as written, when it is there and not blank.
+    fn auth_secret_hash(&self) -> Option<&str> {
+        self.server
+            .as_ref()
+            .and_then(|server| server.auth_secret_hash.as_deref())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
     }
 
     /// `[server].site_passwd_hash` as written, when it is there and not blank.
@@ -2560,6 +2606,7 @@ impl ConfigFile {
     /// serve. A placeholder needs none.
     pub fn needs_master(&self) -> bool {
         self.site_passwd_hash().is_some()
+            || self.auth_secret_hash().is_some()
             || self.targets.iter().any(|target| {
                 [&target.password_ref, &target.vnc_password_ref]
                     .into_iter()
@@ -2595,6 +2642,12 @@ impl ConfigFile {
             let hash = key.open_hash(SITE_PASSWD_HASH, value)?;
             if let Some(server) = &mut self.server {
                 server.site_passwd_bcrypt = Some(OpenedHash(hash));
+            }
+        }
+        if let Some(value) = self.auth_secret_hash() {
+            let digest = key.open_auth_secret(AUTH_SECRET_HASH, value)?;
+            if let Some(server) = &mut self.server {
+                server.auth_secret_digest = Some(OpenedDigest(digest));
             }
         }
         let open = |name: &str| match self.passwords[name].as_str() {
@@ -2770,33 +2823,13 @@ impl ConfigFile {
             .transpose()
             .context("invalid [server].base_path")?
             .unwrap_or_default();
-        let username = server
-            .site_username
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let hash = server
-            .site_passwd_hash
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let (Some(username), Some(hash)) = (username, hash) else {
-            anyhow::bail!(
-                "[server].site_username and [server].site_passwd_hash are required — \
-                 site_passwd_hash is what `zdesk password hash` prints"
-            );
-        };
-        crate::vault::check_hash_value(SITE_PASSWD_HASH, hash)?;
-        // The hash is `None` here when the file was only checked, never unlocked;
-        // such a login lets nobody in (see `SiteLogin::verify`).
-        let login = SiteLogin::new(username, server.site_passwd_bcrypt.map(|hash| hash.0))
-            .context("invalid [server] web login")?;
+        let auth = Self::resolve_auth(&server)?;
         let branding = Self::resolve_branding(self.branding.as_ref())?;
         Ok(AppConfig {
             listen,
             // Non-empty is guaranteed by `parse`.
             targets: self.targets,
-            auth: GatewayAuth::Login(login),
+            auth,
             branding,
             meter: Self::resolve_meter(self.meter, state_dir),
             hevc_wasm: Self::resolve_hevc_wasm(self.hevc_wasm, data_dir),
@@ -2804,6 +2837,80 @@ impl ConfigFile {
             language: server.language.unwrap_or_default(),
         })
     }
+
+    /// The served gateway's way in: the `[server]` username and password, or the
+    /// proxy in front by its secret, one and never both.
+    fn resolve_auth(server: &ServerSection) -> anyhow::Result<GatewayAuth> {
+        let set = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        let username = set(&server.site_username);
+        let hash = set(&server.site_passwd_hash);
+        let sign_out = set(&server.sign_out_url);
+        if let Some(secret) = set(&server.auth_secret_hash) {
+            anyhow::ensure!(
+                username.is_none() && hash.is_none(),
+                "{AUTH_SECRET_HASH} leaves the login to the proxy in front, so \
+                 [server].site_username and [server].site_passwd_hash must not be set"
+            );
+            crate::vault::check_auth_secret_value(AUTH_SECRET_HASH, &secret)?;
+            let sign_out = sign_out
+                .map(|url| parse_sign_out_url(&url).map(|()| url))
+                .transpose()
+                .context("invalid [server].sign_out_url")?;
+            // The digest is `None` here when the file was only checked, never
+            // unlocked; such a secret lets nobody in (see `HeaderSecret::admits`).
+            return Ok(GatewayAuth::Header(HeaderSecret::new(
+                server.auth_secret_digest.as_ref().map(|digest| digest.0),
+                sign_out,
+            )));
+        }
+        anyhow::ensure!(
+            sign_out.is_none(),
+            "[server].sign_out_url is where log out goes when the login is the proxy's, \
+             and {AUTH_SECRET_HASH} is not set"
+        );
+        let (Some(username), Some(hash)) = (username, hash) else {
+            anyhow::bail!(
+                "[server].site_username and [server].site_passwd_hash are required — \
+                 site_passwd_hash is what `zdesk password hash` prints — unless \
+                 {AUTH_SECRET_HASH}, what `zdesk password auth-secret` prints, leaves the \
+                 login to the proxy in front"
+            );
+        };
+        crate::vault::check_hash_value(SITE_PASSWD_HASH, &hash)?;
+        // The hash is `None` here when the file was only checked, never unlocked;
+        // such a login lets nobody in (see `SiteLogin::verify`).
+        let login = SiteLogin::new(
+            &username,
+            server
+                .site_passwd_bcrypt
+                .as_ref()
+                .map(|hash| hash.0.clone()),
+        )
+        .context("invalid [server] web login")?;
+        Ok(GatewayAuth::Login(login))
+    }
+}
+
+/// Check a `[server].sign_out_url`: a path on the page's own origin, or an
+/// `https://` address. Nothing else, since it is where a page that served over
+/// HTTPS sends its user next.
+fn parse_sign_out_url(url: &str) -> anyhow::Result<()> {
+    let on_origin = url.starts_with('/') && !url.starts_with("//");
+    anyhow::ensure!(
+        on_origin || url.starts_with("https://"),
+        "{url:?} is neither a path such as /oauth2/sign_out nor an https:// address"
+    );
+    anyhow::ensure!(
+        !url.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "{url:?} has a space or a control character in it"
+    );
+    Ok(())
 }
 
 /// Validate a base path and return it as the router mounts it: `/zdesk`, with no
@@ -4035,6 +4142,86 @@ mod tests {
             format!("{err:#}").contains("site_passwd_hash has no [master]"),
             "{err:#}"
         );
+    }
+
+    /// `[server].auth_secret_hash` leaves the login to the proxy: it opens under the
+    /// master to the secret's digest, admits that secret and nothing until opened,
+    /// stands alone without the password login, and alone takes a sign-out
+    /// address, which is a path on the origin or an https:// one.
+    #[test]
+    fn the_auth_secret_hash_leaves_the_login_to_the_proxy() {
+        let master = crate::vault::MasterPassword::new("correct horse".to_owned()).unwrap();
+        let (section, key) = crate::vault::Key::create(&master).unwrap();
+        let (secret, value) = key.auth_secret().unwrap();
+        let config = |server: &str| {
+            format!(
+                "[server]\n{server}\n\n\
+                 [master]\nsalt = \"{}\"\ncheck = \"{}\"\n\n\
+                 [[targets]]\nname = \"one\"\nprotocol = \"vnc\"\nhost = \"192.0.2.10\"\n",
+                section.salt, section.check,
+            )
+        };
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            crate::auth::SECRET_HEADER,
+            axum::http::HeaderValue::from_str(&secret).unwrap(),
+        );
+
+        let text = config(&format!(
+            "auth_secret_hash = \"{value}\"\nsign_out_url = \"/oauth2/sign_out\""
+        ));
+        let mut file = ConfigFile::parse(&text).unwrap();
+        assert!(file.needs_master());
+        let checked = file.clone().resolve().unwrap();
+        let unopened = checked.auth.header_secret().unwrap();
+        assert!(!unopened.admits(&headers), "only checked, never unlocked");
+        file.unlock(Some(&key)).unwrap();
+        assert!(format!("{file:?}").contains("OpenedDigest(..)"));
+        let resolved = file.resolve().unwrap();
+        assert!(resolved.auth.login().is_none());
+        let opened = resolved.auth.header_secret().unwrap();
+        assert!(opened.admits(&headers));
+        assert_eq!(opened.sign_out(), Some("/oauth2/sign_out"));
+
+        let refused = |server: String, says: &str| {
+            let err = ConfigFile::parse(&config(&server))
+                .and_then(ConfigFile::resolve)
+                .unwrap_err();
+            assert!(format!("{err:#}").contains(says), "{err:#}");
+        };
+        refused(
+            format!("auth_secret_hash = \"{value}\"\nsite_username = \"admin\""),
+            "must not be set",
+        );
+        refused(
+            format!(
+                "auth_secret_hash = \"{value}\"\nsite_passwd_hash = \"{}\"",
+                key.hash("hunter22").unwrap()
+            ),
+            "must not be set",
+        );
+        refused(
+            format!("auth_secret_hash = \"{secret}\""),
+            "zdesk password auth-secret",
+        );
+        for url in ["http://example.com/out", "//example.com/out", "out", "/a b"] {
+            refused(
+                format!("auth_secret_hash = \"{value}\"\nsign_out_url = \"{url}\""),
+                "sign_out_url",
+            );
+        }
+        refused(
+            format!(
+                "site_username = \"admin\"\nsite_passwd_hash = \"{}\"\n\
+                 sign_out_url = \"/oauth2/sign_out\"",
+                key.hash("hunter22").unwrap()
+            ),
+            "auth_secret_hash is not set",
+        );
+        let https = config(&format!(
+            "auth_secret_hash = \"{value}\"\nsign_out_url = \"https://auth.example.com/out\""
+        ));
+        ConfigFile::parse(&https).unwrap().resolve().unwrap();
     }
 
     #[test]

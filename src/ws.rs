@@ -899,11 +899,8 @@ pub async fn handler(
 ) -> Response {
     // The route's guard has already checked the cookie; this is the login it held,
     // kept alive while the page is. A worker's launch token has no lifetime.
-    let login = state
-        .config
-        .auth
-        .login()
-        .and(crate::auth::token_from_headers(&headers))
+    let login = crate::auth::token_from_headers(&headers)
+        .filter(|_| state.config.auth.holds_logins())
         .map(|token| HeldLogin::new(Arc::clone(&state.auth), token));
     let display = match (params.w, params.h, params.scale) {
         (Some(w), Some(h), Some(scale)) => Some(protocol::HostDisplay {
