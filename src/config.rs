@@ -394,8 +394,6 @@ pub enum Passthrough {
     /// Every rectangle is drawn against what the ones before it left, the page's
     /// tile cache among it, so a browser that comes back has nothing a running
     /// session can be resumed onto: a reattach reconnects the Mac instead.
-    ///
-    /// Tested against a virtual Mac alone.
     AppleAdaptive,
     /// wlshare's H.264 of the whole desktop, 4:2:0, its quality and then its frame
     /// rate walked on the browser's link and refined once the desktop stops, which

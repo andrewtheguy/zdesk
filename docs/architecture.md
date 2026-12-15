@@ -206,8 +206,7 @@ that nothing here decodes, are passed for the page to decode. The Adaptive
 picture is a coarse pass of each changed area and its refinement after it, at the
 same precision on any link: the Mac sends fewer updates on a slower link, and
 refines them once the screen is still, and the page's painting is the link it
-finds; it never settles to lossless. Both are tested against a virtual Mac alone,
-from a desktop browser. See [A Standard Mac's picture](#a-standard-macs-picture).
+finds; it never settles to lossless. See [A Standard Mac's picture](#a-standard-macs-picture).
 
 #### wlshare on Linux
 
