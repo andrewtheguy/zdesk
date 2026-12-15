@@ -3851,8 +3851,10 @@ or for a click, goes out as the Alt it is. A dead key's press is dropped, the ne
 key reporting the character the two make. With Control, Alt or Super held, an
 ASCII character goes out cased by Shift alone, so Caps Lock does not add Shift to
 a shortcut, and any other character, a Cyrillic layout's, as the key's US letter.
-The keypad and every key with no character keep the US table. Whether a
-character is typed then rests on wlshare's keymap having a key for it.
+The keypad and every key with no character keep the US table. wlshare reaches
+the level of its own keymap that types a character, AltGr's included, and binds
+one its keymap has no key for to a spare key, so its layout need not be the
+browser's.
 
 A plain target and a `wlshare` one advertise two pixel encodings, ZRLE and Raw.
 ZRLE is the one asked for: RFC 6143 defines it and every
