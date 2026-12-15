@@ -3315,7 +3315,7 @@ export function useRemoteDesktop(
     ) => {
       sendWire(
         macKeys.translate(
-          { code, pressed, caps, meta },
+          { code, key, pressed, caps, meta },
           macKeyOverridesActiveRef.current,
         ),
         { code, key },

@@ -4059,7 +4059,10 @@ its own button and does not use `(display-mode: fullscreen)` as evidence that ke
 are locked.
 
 The Command translation table itself does not change with window mode; the mode
-only determines which events reach it. *Install page as app…* reparents the live
+only determines which events reach it. A chord is looked up by the letter the Mac's
+layout gives its key, as macOS matches a menu's shortcut, so a German Mac's ⌘Z is
+undo, and by the key's place where that is no Latin letter, as a Russian Mac's
+Command chords are (`macKeys.ts`). It goes out on the key pressed. *Install page as app…* reparents the live
 document instead of reloading it, so `appWindow.ts` latches the transition to an app
 window and notifies current listeners. That latch also prevents element full screen's
 `display-mode: fullscreen` result from being mistaken for leaving the app window. If

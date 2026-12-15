@@ -11,14 +11,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MacKeyboardTranslator, type TranslatedKey } from "./macKeys.ts";
 
-const down = (code: string, meta = false) => ({
+// `key` defaults to none, which leaves a chord to its key's place: the cases that
+// turn on what a layout types give it.
+const down = (code: string, meta = false, key = "") => ({
   code,
+  key,
   pressed: true,
   caps: false,
   meta,
 });
-const up = (code: string, meta = false) => ({
+const up = (code: string, meta = false, key = "") => ({
   code,
+  key,
   pressed: false,
   caps: false,
   meta,
@@ -394,7 +398,13 @@ test("CapsLock is sent as a tap whichever way it was reported", () => {
   // guest wants a tap either way, and the caps flag rides on every message.
   assert.deepEqual(
     t.translate(
-      { code: "CapsLock", pressed: true, caps: true, meta: false },
+      {
+        code: "CapsLock",
+        key: "CapsLock",
+        pressed: true,
+        caps: true,
+        meta: false,
+      },
       true,
     ),
     [
@@ -404,7 +414,13 @@ test("CapsLock is sent as a tap whichever way it was reported", () => {
   );
   assert.deepEqual(
     t.translate(
-      { code: "CapsLock", pressed: false, caps: false, meta: false },
+      {
+        code: "CapsLock",
+        key: "CapsLock",
+        pressed: false,
+        caps: false,
+        meta: false,
+      },
       true,
     ),
     [
@@ -418,7 +434,10 @@ test("caps rides along on a translated chord", () => {
   const t = new MacKeyboardTranslator();
   t.translate(down("MetaLeft"), true);
   assert.deepEqual(
-    t.translate({ code: "KeyC", pressed: true, caps: true, meta: true }, true),
+    t.translate(
+      { code: "KeyC", key: "C", pressed: true, caps: true, meta: true },
+      true,
+    ),
     [
       { code: "ControlLeft", pressed: true, caps: true },
       { code: "KeyC", pressed: true, caps: true },
@@ -504,4 +523,63 @@ test("pass-through ends a key held under a Command the page never saw", () => {
     sent("KeyQ", true),
   ]);
   assert.deepEqual(t.lapse(false, false), [sent("KeyQ", false)]);
+});
+
+test("a German Mac's Command-Z is undo from the key a US keyboard has Y on", () => {
+  const t = new MacKeyboardTranslator();
+  t.translate(down("MetaLeft"), true);
+  assert.deepEqual(t.translate(down("KeyY", true, "z"), true), [
+    sent("ControlLeft", true),
+    sent("KeyY", true),
+  ]);
+  assert.deepEqual(t.translate(up("KeyY", true, "z"), true), [
+    sent("KeyY", false),
+    sent("ControlLeft", false),
+  ]);
+  // And its Command-Y, on the key a US keyboard has Z on, is no undo: Y is not
+  // in the table, so Command goes out as itself.
+  assert.deepEqual(t.translate(down("KeyZ", true, "y"), true), [
+    sent("MetaLeft", true),
+    sent("KeyZ", true),
+  ]);
+});
+
+test("a French Mac's Command-Z is not the Command-W its key has on a US Mac", () => {
+  const t = new MacKeyboardTranslator();
+  t.translate(down("MetaLeft"), true);
+  assert.deepEqual(t.translate(down("KeyW", true, "z"), true), [
+    sent("ControlLeft", true),
+    sent("KeyW", true),
+  ]);
+  t.translate(up("KeyW", true, "z"), true);
+  assert.deepEqual(t.translate(down("KeyQ", true, "a"), true), [
+    sent("ControlLeft", true),
+    sent("KeyQ", true),
+  ]);
+});
+
+test("Command-Shift-Z is redo whichever case the browser reports", () => {
+  for (const key of ["z", "Z"]) {
+    const t = new MacKeyboardTranslator();
+    t.translate(down("MetaLeft"), true);
+    t.translate(down("ShiftLeft", true), true);
+    assert.deepEqual(t.translate(down("KeyY", true, key), true), [
+      sent("ControlLeft", true),
+      sent("KeyY", true),
+    ]);
+  }
+});
+
+test("a key that types no Latin letter under Command goes by its place", () => {
+  const t = new MacKeyboardTranslator();
+  t.translate(down("MetaLeft"), true);
+  assert.deepEqual(t.translate(down("KeyC", true, "с"), true), [
+    sent("ControlLeft", true),
+    sent("KeyC", true),
+  ]);
+  t.translate(up("KeyC", true, "с"), true);
+  assert.deepEqual(t.translate(down("Digit1", true, "1"), true), [
+    sent("MetaLeft", true),
+    sent("Digit1", true),
+  ]);
 });
