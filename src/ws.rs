@@ -379,6 +379,10 @@ struct PaintTracker {
     /// the baseline published to the encoders, because a minute of a slow link is
     /// exactly when this must not come to read that link's delay as distance.
     fastest: Option<Duration>,
+    /// The fastest pong this socket has returned: its distance as a ping measures
+    /// it, never forgotten for the reason [`Self::fastest`] is not, and unlike the
+    /// baseline, whose minute of a link kept full holds only queued pings.
+    nearest: Option<Duration>,
     /// How long the most recently completed batch took to be acknowledged.
     last_round_trip: Duration,
     sent: u64,
@@ -471,8 +475,12 @@ impl PaintTracker {
         if let Some(answered) = self.pinged.iter().position(|(sent, _)| *sent == ping) {
             let (_, at) = self.pinged[answered];
             self.pinged.drain(..=answered);
-            let round_trip =
-                u32::try_from(now.saturating_duration_since(at).as_millis()).unwrap_or(u32::MAX);
+            let round_trip = now.saturating_duration_since(at);
+            self.nearest = Some(
+                self.nearest
+                    .map_or(round_trip, |nearest| nearest.min(round_trip)),
+            );
+            let round_trip = u32::try_from(round_trip.as_millis()).unwrap_or(u32::MAX);
             while self
                 .recent_round_trips
                 .front()
@@ -498,14 +506,15 @@ impl PaintTracker {
     }
 
     /// How long an acknowledgment takes on this link however little is queued:
-    /// the lower of its baseline and the fastest acknowledgment this socket has
-    /// returned, whichever it has, and none before either. The lower, because the
-    /// pings travel behind the batches: on a link kept full for longer than
-    /// [`BASELINE_WINDOW`] every round trip in the baseline carries the queue, and
-    /// a distance that grew with it would let the window admit more the fuller the
-    /// link got. The fastest acknowledgment is never forgotten, so it cannot.
+    /// the lower of the fastest pong and the fastest acknowledgment this socket
+    /// has returned, whichever it has, and none before either. Both never
+    /// forgotten, because the pings travel behind the batches: on a link kept full
+    /// for longer than [`BASELINE_WINDOW`] every round trip in the baseline carries
+    /// the queue, and a distance that grew with it would let the window admit more
+    /// the fuller the link got. A link full from its first ping has no unqueued
+    /// round trip to measure, and its distance includes that queue.
     fn distance(&self) -> Duration {
-        [self.baseline(), self.fastest]
+        [self.nearest, self.fastest]
             .into_iter()
             .flatten()
             .min()
@@ -2508,17 +2517,21 @@ mod tests {
 
     /// A link kept full for longer than the baseline's window has only queued
     /// pings left in it, and the queue must not come to count as distance: the
-    /// fastest acknowledgment, from before the link filled, still bounds it.
+    /// first ping, from before the link filled, still bounds it, though every
+    /// acknowledgment carried a large batch's transmission.
     #[tokio::test(start_paused = true)]
     async fn a_link_kept_full_does_not_widen_the_lag_limit() {
         let near = Duration::from_millis(20);
+        let transmitted = Duration::from_millis(500);
         let queued = Duration::from_millis(800);
         let mut paint = PaintTracker::default();
         let ping = paint.pinged(0);
         paint.sent(1, Vec::new());
         tokio::time::advance(near).await;
         paint.ponged(&ping);
+        tokio::time::advance(transmitted - near).await;
         paint.acknowledge(1, 0, 0);
+        assert_eq!(paint.fastest, Some(transmitted));
         for _ in 0..10 {
             let ping = paint.pinged(1);
             tokio::time::advance(queued).await;
