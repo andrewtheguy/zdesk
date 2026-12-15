@@ -26,7 +26,7 @@
 //   Display: see `VIEWS`. Screen Sharing Standard's alone; no other target has a
 //   combined view. One at a time until Combined is chosen.
 // - A Standard Mac's picture shown one screen at a time is one of two: the Mac's
-//   own Adaptive picture passed through (beta), which this page decodes, or the
+//   own Adaptive picture passed through, which this page decodes, or the
 //   gateway's tiles of the Mac's Full quality, which settle to lossless, named by
 //   no passthrough: see `pictureOptions`. The Adaptive one until the other is
 //   chosen, and neither greyed. Combined Display is the tiles of every screen, so

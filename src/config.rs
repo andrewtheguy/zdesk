@@ -382,7 +382,7 @@ pub enum Passthrough {
     /// any browser: none is asked whether it decodes it, so one that does not
     /// finds out from its decoder.
     AppleH264,
-    /// BETA. A Standard Mac's picture as Apple's viewer's Adaptive quality has it:
+    /// A Standard Mac's picture as Apple's viewer's Adaptive quality has it:
     /// the Mac's 8×8 tiles (`0x3f3`), which it codes coarsely first and refines
     /// as the connection lets it, for the page to decode
     /// (`frontend/wasm/apple-adaptive`). Offered by `ard`, and the one picture of a Standard

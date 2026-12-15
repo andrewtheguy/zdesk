@@ -501,7 +501,7 @@ password_ref = "example"
 #
 # `subtype = "ard"` is Standard screen sharing: the Mac's physical display list and
 # native pasteboard, with one framebuffer holding every attached display at once.
-# The picker chooses its picture. "Apple's Adaptive (beta), passed through" asks
+# The picker chooses its picture. "Apple's Adaptive, passed through" asks
 # the Mac for Apple's Adaptive quality, its own 8x8 tiles, which are passed for the
 # page to decode, paced by the browser's link, and never lossless. "Gateway
 # adaptive, settles to lossless", the one a session that names no passthrough gets,

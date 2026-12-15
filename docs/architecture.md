@@ -124,7 +124,7 @@ camera and microphone, and how its picture reaches the browser.
 |---|---|---|---|---|---|
 | Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality, H.264 full screen (beta) or H.264 region (alpha); lossless when the host's policy requests it; tiles from the gateway on the bitmap path |
 | macOS Screen Sharing, High Performance | `vnc`, `subtype = "ard-high-performance"` | one virtual display, following the window at its density; or two, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | AAC-ELD, always | no | the Mac's HEVC or its H.264 (beta), passed through |
-| macOS Screen Sharing, Standard | `vnc`, `subtype = "ard"`, the unofficial `virtual_display = true` included | the Mac's physical displays, one or all, at their own size and density; the unofficial virtual display follows the window | none | no | tiles from the gateway of the Mac's lossless Full quality, which settle to lossless; or the Mac's Adaptive picture, passed through (beta) |
+| macOS Screen Sharing, Standard | `vnc`, `subtype = "ard"`, the unofficial `virtual_display = true` included | the Mac's physical displays, one or all, at their own size and density; the unofficial virtual display follows the window | none | no | tiles from the gateway of the Mac's lossless Full quality, which settle to lossless; or the Mac's Adaptive picture, passed through |
 | wlshare on Linux | `vnc`, `subtype = "wlshare"` | the compositor's outputs, switched from the picker or, on *All Displays* over two of them, the second shown in a browser tab of its own (beta); a headless one follows the window at its density | Opus or FLAC | yes, experimental | its own H.264 of the whole desktop, passed through, paced to the browser's link |
 | any other VNC server, not prioritized | `vnc` | one framebuffer at the size the server says, at 1x, never resized from the browser | none | no | tiles from the gateway |
 
@@ -200,7 +200,7 @@ settled, on one screen, on the virtual display, and on Combined Display (alpha),
 where the gateway composes every screen first; see
 [A Standard Mac's Combined Display](#a-standard-macs-combined-display). No other
 target has a combined view. One screen at a time (beta) can instead be started
-with the Mac's own Adaptive picture, passed (beta): the Mac is asked for Adaptive
+with the Mac's own Adaptive picture, passed: the Mac is asked for Adaptive
 quality as Apple's viewer asks for it, and its rectangles, in Apple's own codec
 that nothing here decodes, are passed for the page to decode. The Adaptive
 picture is a coarse pass of each changed area and its refinement after it, at the
@@ -743,7 +743,7 @@ passed through](#wlshares-tiles-with-motion-passed-through).
 #### A Standard Mac's picture
 
 An `ard` target's screens shown one at a time have a picture chosen at the
-picker of two, in this order: the Mac's own Adaptive picture passed (beta), and
+picker of two, in this order: the Mac's own Adaptive picture passed, and
 the gateway's tiles of the Mac's Full quality, which settle to lossless. The
 Adaptive one is taken until the other is chosen, and neither is greyed: the page
 decodes the Adaptive picture in WebAssembly, which every page that starts has,
@@ -1704,7 +1704,7 @@ Safari on a Mac.
 
 #### A Standard Mac's own picture, passed through
 
-BETA. An `ard` session started with the picker's Adaptive picture is asked for
+An `ard` session started with the picker's Adaptive picture is asked for
 what Apple's viewer's Adaptive quality asks for, and the Mac's rectangles go to
 the page as the Mac sent them. The gateway decodes none of them: the rules are in
 [A Standard Mac's picture](#a-standard-macs-picture), and the encodings in
@@ -2582,7 +2582,7 @@ and `GET /api/targets` carries it:
 | `rdp` with `egfx = false` | no | shown | hidden | hidden | shown |
 | `vnc` | no | hidden | hidden | hidden | hidden |
 | `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video at 4:4:4 (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
-| `vnc`, `ard` | no | hidden | shown, as Picture: the Mac's Adaptive picture, passed (beta), greyed under Combined Display, or the gateway's tiles of its Full quality; and as Displays: one at a time (beta) or Combined (alpha) | hidden | hidden |
+| `vnc`, `ard` | no | hidden | shown, as Picture: the Mac's Adaptive picture, passed, greyed under Combined Display, or the gateway's tiles of its Full quality; and as Displays: one at a time (beta) or Combined (alpha) | hidden | hidden |
 | `vnc`, `ard` with `virtual_display` | yes | hidden | shown, as Picture only, as for `ard`: a virtual display is one screen, so there is no Displays row | hidden | hidden |
 | `vnc`, `ard-high-performance` | yes | hidden: always carried | shown, as Picture: the Mac's HEVC or its H.264 (beta), always passed | hidden | hidden |
 
@@ -2630,7 +2630,7 @@ and `GET /api/targets` carries it:
   takes the first that is not greyed until somebody chooses another (`pictureOptions`
   in `frontend/src/targetChoices.ts`). A `connect` that names neither is
   refused: no picture of a High Performance Mac's is coded here. A Standard
-  Mac's Picture group is Apple's Adaptive (beta) passed through, which `connect`
+  Mac's Picture group is Apple's Adaptive passed through, which `connect`
   names as `apple-adaptive`, taken first, and the gateway's tiles of the Mac's
   Full quality, which settle to lossless and which `connect` names as no
   passthrough at all. A `wlshare` target's Picture group is chosen kind

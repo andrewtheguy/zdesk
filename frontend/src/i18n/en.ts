@@ -263,7 +263,7 @@ export const en = {
     "The Mac's own picture in 4:2:0, in the browser's own decoder. For compatibility.",
   "choice.appleH264.none":
     "This browser has no video decoder for the Mac's H.264.",
-  "choice.appleAdaptive": "Apple's Adaptive (beta), passed through",
+  "choice.appleAdaptive": "Apple's Adaptive, passed through",
   "choice.appleAdaptive.note":
     "The Mac's own Adaptive quality, as Apple's viewer has it: a coarse pass and its refinement, the same on any link, where a slower link gets fewer updates. Decoded by this page, and never lossless.",
   "choice.wlshareVideo": "Video",

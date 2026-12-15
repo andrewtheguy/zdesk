@@ -252,7 +252,10 @@ test("a Standard Mac's picture is its Adaptive picture passed, or the gateway's 
     "a browser that takes no other passthrough takes these",
   );
   assert.equal(first.choices.passthrough, "apple-adaptive", "the first");
-  assert.match(first.pictures?.[0].label ?? "", /^Apple's Adaptive \(beta\)/);
+  assert.match(
+    first.pictures?.[0].label ?? "",
+    /^Apple's Adaptive, passed through/,
+  );
   assert.match(first.pictures?.[1].label ?? "", /^Gateway adaptive/);
   assert.match(first.pictures?.[1].note ?? "", /lossless once it has settled/);
   // Nothing remembered is the first; a remembered null is the gateway's tiles.
