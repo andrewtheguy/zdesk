@@ -72,6 +72,9 @@ pub struct LinkFeedback {
     /// The smallest ping round trip (in ms) over the tracker's recent window —
     /// the link's distance. [`BASELINE_UNKNOWN`] until the first pong.
     baseline_ms: AtomicU32,
+    /// The attachment's fastest ping round trip in ms, never forgotten as the
+    /// baseline's window forgets: [`BASELINE_UNKNOWN`] until the first pong.
+    nearest_ms: AtomicU32,
     /// Microseconds since [`epoch`] (offset by one) when the last passed frame
     /// was handed to the browser's queue. `0` before any was.
     handed_us: AtomicU64,
@@ -85,6 +88,7 @@ impl LinkFeedback {
         Self {
             oldest_sent_us: AtomicU64::new(0),
             baseline_ms: AtomicU32::new(BASELINE_UNKNOWN),
+            nearest_ms: AtomicU32::new(BASELINE_UNKNOWN),
             handed_us: AtomicU64::new(0),
             attachment: AtomicU64::new(0),
         }
@@ -136,6 +140,19 @@ impl LinkFeedback {
         self.baseline_ms.store(ms, Ordering::Relaxed);
     }
 
+    /// Record a pong's round trip, keeping the attachment's fastest.
+    pub fn ponged(&self, ms: u32) {
+        self.nearest_ms.fetch_min(ms, Ordering::Relaxed);
+    }
+
+    /// The attachment's fastest ping round trip, or `None` before the first pong:
+    /// a distance a link kept full cannot raise, as it raises the baseline once its
+    /// window holds only pings that queued behind the batches.
+    pub fn nearest(&self) -> Option<Duration> {
+        let nearest = self.nearest_ms.load(Ordering::Relaxed);
+        (nearest != BASELINE_UNKNOWN).then(|| Duration::from_millis(u64::from(nearest)))
+    }
+
     /// The link's distance, as [`Self::baseline`] last recorded it, or `None`
     /// before the first pong.
     pub fn distance(&self) -> Option<Duration> {
@@ -174,6 +191,7 @@ impl LinkFeedback {
     pub fn reset(&self) {
         self.oldest_sent_us.store(0, Ordering::Relaxed);
         self.baseline_ms.store(BASELINE_UNKNOWN, Ordering::Relaxed);
+        self.nearest_ms.store(BASELINE_UNKNOWN, Ordering::Relaxed);
         self.handed_us.store(0, Ordering::Relaxed);
         self.attachment.fetch_add(1, Ordering::Relaxed);
     }
@@ -203,6 +221,21 @@ mod tests {
         // told from distance until an acknowledgment has measured the floor.
         feedback.owed_since(Some(now));
         assert_eq!(feedback.lag(now + Duration::from_secs(1)), Duration::ZERO);
+    }
+
+    /// The fastest pong stays the distance however slow the later ones queue,
+    /// and a new attachment measures its own.
+    #[test]
+    fn nearest_keeps_the_fastest_pong_until_the_attachment_changes() {
+        let feedback = LinkFeedback::new();
+        assert_eq!(feedback.nearest(), None);
+        feedback.ponged(20);
+        feedback.ponged(800);
+        assert_eq!(feedback.nearest(), Some(Duration::from_millis(20)));
+        feedback.reset();
+        assert_eq!(feedback.nearest(), None);
+        feedback.ponged(800);
+        assert_eq!(feedback.nearest(), Some(Duration::from_millis(800)));
     }
 
     #[test]

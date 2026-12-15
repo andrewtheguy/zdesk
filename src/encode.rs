@@ -180,7 +180,9 @@ struct Video {
 /// the bound to its floor.
 ///
 /// Until a small rectangle is painted, the link's distance stands in for its trip:
-/// a ping's round trip, which carries no rectangle's time on the link either. An
+/// the fastest ping round trip, which carries no rectangle's time on the link
+/// either, and the fastest rather than the recent baseline so a link kept full
+/// cannot lengthen it. An
 /// attachment whose rectangles are all larger, one that comes to a screen in
 /// motion, was otherwise held to the floor, one rectangle a round trip, for as long
 /// as nothing small changed. With neither the bound is the floor.
@@ -209,8 +211,8 @@ struct PaintWindow {
     rates: std::collections::VecDeque<(Instant, f64)>,
     /// The shortest round trip so far of a rectangle no larger than [`TRIP_BYTES`].
     shortest: Option<Duration>,
-    /// The link's distance as the socket last measured it, a ping's round trip
-    /// ([`LinkFeedback::distance`]), and `None` before its first: what stands in for
+    /// The link's distance, the attachment's fastest ping round trip
+    /// ([`LinkFeedback::nearest`]), and `None` before its first: what stands in for
     /// [`Self::shortest`] until there is one.
     distance: Option<Duration>,
     /// What the link has been seen to carry, in bytes a second, with when each was
@@ -395,7 +397,7 @@ impl PaintAhead {
     fn window(&self) -> std::sync::MutexGuard<'_, PaintWindow> {
         let mut window = self.window.lock().unwrap();
         window.attach(self.link.attachment());
-        window.distance = self.link.distance();
+        window.distance = self.link.nearest();
         window
     }
 

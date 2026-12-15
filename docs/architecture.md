@@ -1734,7 +1734,7 @@ Adaptive picture's framing, and nothing else of it needed passing.
   page acknowledges the batch it rode in (a `Painted` in the record, as a
   pipeline's frame has). The bound is twice what the page paints in the
   session's shortest round trip of a small rectangle, or before one in the
-  link's distance as a ping measures it, at the fastest rate it
+  fastest ping round trip, at the fastest rate it
   painted within the last second, and never less than `AHEAD` (32 KiB)
   or more than 16 MiB, so each round on a fast link carries twice the last until
   the link or the painting holds it. The shortest only falls, so a slow link's

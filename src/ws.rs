@@ -492,6 +492,7 @@ impl PaintTracker {
             if let Some(feedback) = &self.feedback {
                 let baseline = self.baseline().expect("just recorded");
                 feedback.baseline(u32::try_from(baseline.as_millis()).unwrap_or(u32::MAX));
+                feedback.ponged(round_trip);
             }
         }
     }
