@@ -72,6 +72,8 @@ export const zhCN: Messages = {
   "login.tooManyIn_other": "登录失败次数过多，请 {secs} 秒后再试。",
   "login.failed": "登录失败（{status}）",
   "login.unreachable": "无法连接到服务器",
+  "login.cookieRefused":
+    "此浏览器没有保存网关的登录 Cookie，因此无法登录。请检查前面的反向代理是否转发 Cookie，以及此网站是否允许设置 Cookie。",
   "pin.loggedIn": "此浏览器已登录。",
   "pin.continue": "继续",
   "pin.hint":

@@ -23,7 +23,7 @@ exclude = ["frontend/wasm/egfx", "frontend/wasm/apple-adaptive"]
 
 [package]
 name = "zdesk"
-version = "0.0.554"
+version = "0.0.555"
 license = "MIT"
 edition = "2024"
 default-run = "zdesk"
@@ -59,6 +59,7 @@ axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal", "process", "fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+url = "2"
 # The built frontend, compiled into the binary (src/assets.rs): build.rs puts the
 # bundle in Cargo's OUT_DIR and the gateway is one file, with no web root beside
 # it to find, configure or get wrong. `debug-embed` so a debug build is the same

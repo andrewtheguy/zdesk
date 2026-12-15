@@ -4689,7 +4689,7 @@ dependencies = [
 
 [[package]]
 name = "zdesk"
-version = "0.0.554"
+version = "0.0.555"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4747,6 +4747,7 @@ dependencies = [
  "toml_edit 0.25.13+spec-1.1.0",
  "tower",
  "unicode-width",
+ "url",
  "uuid",
  "windows-native-keyring-store",
  "windows-sys 0.61.2",

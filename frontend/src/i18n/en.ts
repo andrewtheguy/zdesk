@@ -81,6 +81,8 @@ export const en = {
     "Too many failed logins. Try again in {secs} seconds.",
   "login.failed": "Login failed ({status})",
   "login.unreachable": "Could not reach the server",
+  "login.cookieRefused":
+    "This browser did not keep the gateway's login cookie, so it cannot be logged in. Check that the proxy in front passes cookies through, and that this site may set them.",
   "pin.loggedIn": "This browser is already logged in.",
   "pin.continue": "Continue",
   "pin.hint":

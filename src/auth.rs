@@ -23,8 +23,18 @@
 //! still refuses `/api/auth/login` and `/api/auth/logout`: there is no credential
 //! to check and no session to end.
 //!
-//! So a browser has two ways in, one per kind of gateway: a served gateway's
-//! username and password, and the TUI's PIN.
+//! **The secret header.** A served gateway can leave its login to the proxy in
+//! front of it instead, one that signs its user in through an identity provider.
+//! `[server].auth_secret_hash` holds the SHA-256 of a secret that proxy adds to
+//! every request in [`SECRET_HEADER`], sealed as the password's hash is. Every
+//! request but the liveness probe must carry it, and must say through
+//! `X-Forwarded-Proto` that the browser reached the proxy over HTTPS (see
+//! `require_secret` in [`crate::server`]). The gateway still logs each browser in
+//! with a session cookie of its own, minted by `/api/auth/status` without asking
+//! for anything, because the session slot tells browsers apart by it.
+//!
+//! So a browser has three ways in, one per kind of gateway: a served gateway's
+//! username and password, or the proxy in front of it, and the TUI's PIN.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -157,18 +167,102 @@ fn digest(text: &str) -> [u8; 32] {
     sha2::Sha256::digest(text.as_bytes()).into()
 }
 
+/// The request header a proxy in front sends this gateway's secret in, on a
+/// [`GatewayAuth::Header`] gateway. A header of the gateway's own rather than
+/// `Authorization`, which a proxy may already fill with something else: basic
+/// auth's credentials, or the provider's ID token.
+pub const SECRET_HEADER: axum::http::HeaderName =
+    axum::http::HeaderName::from_static("zdesk-auth-secret");
+
+/// [`SECRET_HEADER`] as a person writes it in a proxy's configuration.
+pub const SECRET_HEADER_NAME: &str = "Zdesk-Auth-Secret";
+
+/// A served gateway whose login is the proxy's in front of it: the SHA-256 of the
+/// secret that proxy sends in [`SECRET_HEADER`], which
+/// `[server].auth_secret_hash` opens to, and where the page's log out goes after
+/// ending the session, `[server].sign_out_url`.
+///
+/// Only the digest is kept, so nothing the gateway holds is the secret. It is
+/// compared at one length whatever was sent. Not bcrypt as a password is: the
+/// secret is 32 random bytes nobody can guess at any cost, and it is checked on
+/// every request.
+#[derive(Clone)]
+pub struct HeaderSecret {
+    /// `None` when the config was only checked, never unlocked: such a secret lets
+    /// nobody in.
+    digest: Option<[u8; 32]>,
+    sign_out: Option<String>,
+}
+
+// Manual Debug, so a config dump prints where log out goes and nothing else.
+impl std::fmt::Debug for HeaderSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeaderSecret")
+            .field("sign_out", &self.sign_out)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HeaderSecret {
+    /// How many random bytes a secret [`Self::generate`] makes carries.
+    const BYTES: usize = 32;
+
+    pub fn new(digest: Option<[u8; 32]>, sign_out: Option<String>) -> Self {
+        Self { digest, sign_out }
+    }
+
+    /// A new secret for a proxy to send: 32 random bytes, base64url, so it sits in
+    /// a header as it is.
+    pub fn generate() -> String {
+        use base64::Engine as _;
+
+        let mut bytes = [0u8; Self::BYTES];
+        rand::fill(&mut bytes[..]);
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+    }
+
+    /// The digest a config keeps of `secret`.
+    pub fn digest_of(secret: &str) -> [u8; 32] {
+        digest(secret)
+    }
+
+    /// Whether `headers` carry the secret, once. Two values are refused rather than
+    /// either taken: a proxy that appends its header to one the browser sent, rather
+    /// than replacing it, is one to be told about.
+    pub fn admits(&self, headers: &axum::http::HeaderMap) -> bool {
+        let mut values = headers.get_all(SECRET_HEADER).iter();
+        let (Some(value), None) = (values.next(), values.next()) else {
+            return false;
+        };
+        let presented: [u8; 32] = sha2::Sha256::digest(value.as_bytes()).into();
+        self.digest
+            .is_some_and(|expected| bytes_match(&presented, &expected))
+    }
+
+    /// Where the page goes after its log out: the proxy's sign-out, when the
+    /// config names one.
+    pub fn sign_out(&self) -> Option<&str> {
+        self.sign_out.as_deref()
+    }
+}
+
 /// How this process decides that a request may proceed at all.
 ///
-/// One of the two, fixed at startup: a `serve` gateway can only be a
-/// [`Self::Login`] and a `serve-worker` one can only be a [`Self::Token`]. That
-/// is the point of an enum here rather than two optional fields — neither mode
-/// carries a way in that it does not use, and `require_auth` in
-/// [`crate::server`] matches on this and on nothing else.
+/// One of them, fixed at startup: a `serve` gateway is a [`Self::Login`] or a
+/// [`Self::Header`], and a `serve-worker` one can only be a [`Self::Token`]. That
+/// is the point of an enum here rather than optional fields — no mode carries a
+/// way in that it does not use, and `require_auth` in [`crate::server`] matches on
+/// this and on nothing else.
 #[derive(Clone, Debug)]
 pub enum GatewayAuth {
     /// A web login: the `[server]` username and password, the `zdesk_session`
     /// cookie, and the [`AuthSessions`] behind it.
     Login(SiteLogin),
+    /// The proxy in front's login: every request carries its secret, and the
+    /// gateway logs each browser in with the same `zdesk_session` cookie and
+    /// [`AuthSessions`] as a [`Self::Login`], minted without asking for anything.
+    /// `/api/auth/login` refuses on such a gateway: there is no password to check.
+    Header(HeaderSecret),
     /// One token, minted at startup and given to the control plane that started
     /// this gateway, which presents it for its logged-in browsers as the same
     /// `zdesk_session` cookie a login would have set. `/api/auth/login` and `/api/auth/logout` refuse on such a
@@ -183,8 +277,28 @@ impl GatewayAuth {
     pub fn login(&self) -> Option<&SiteLogin> {
         match self {
             Self::Login(login) => Some(login),
+            Self::Header(_) => None,
             #[cfg(feature = "tui")]
             Self::Token(_) => None,
+        }
+    }
+
+    /// The proxy's secret when this gateway's login is the proxy's.
+    pub fn header_secret(&self) -> Option<&HeaderSecret> {
+        match self {
+            Self::Header(secret) => Some(secret),
+            _ => None,
+        }
+    }
+
+    /// Whether this gateway's cookie names a login in [`AuthSessions`], which
+    /// expires and is kept alive by an open page ([`HeldLogin`]). A worker's
+    /// launch token is no such login.
+    pub fn holds_logins(&self) -> bool {
+        match self {
+            Self::Login(_) | Self::Header(_) => true,
+            #[cfg(feature = "tui")]
+            Self::Token(_) => false,
         }
     }
 
@@ -192,7 +306,7 @@ impl GatewayAuth {
     /// and selected for this process.
     pub fn authenticates(&self, sessions: &AuthSessions, presented: &str) -> bool {
         match self {
-            Self::Login(_) => sessions.validate(presented),
+            Self::Login(_) | Self::Header(_) => sessions.validate(presented),
             #[cfg(feature = "tui")]
             Self::Token(expected) => expected.matches(presented),
         }
@@ -589,6 +703,57 @@ mod tests {
             rendered.contains("admin") && !rendered.contains("hunter22"),
             "{rendered}"
         );
+    }
+
+    fn secret_headers(values: &[&str]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for value in values {
+            headers.append(SECRET_HEADER, HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    /// A secret admits its own value, sent once, and nothing else: not another
+    /// value, not a prefix, not none, not its value twice or beside another, and not
+    /// anything when the config was never unlocked.
+    #[test]
+    fn a_header_secret_admits_only_itself_once() {
+        let value = HeaderSecret::generate();
+        let secret = HeaderSecret::new(Some(HeaderSecret::digest_of(&value)), None);
+        assert!(secret.admits(&secret_headers(&[&value])));
+        assert!(!secret.admits(&secret_headers(&[])));
+        assert!(!secret.admits(&secret_headers(&[""])));
+        assert!(!secret.admits(&secret_headers(&[&value[..value.len() - 1]])));
+        assert!(!secret.admits(&secret_headers(&[&HeaderSecret::generate()])));
+        assert!(!secret.admits(&secret_headers(&[&value, &value])), "twice");
+        assert!(
+            !secret.admits(&secret_headers(&["mallory", &value])),
+            "appended"
+        );
+        let locked = HeaderSecret::new(None, None);
+        assert!(!locked.admits(&secret_headers(&[&value])));
+    }
+
+    /// A generated secret is 32 fresh bytes that sit in a header untouched, and the
+    /// gateway's Debug output never holds its digest.
+    #[test]
+    fn a_header_secret_is_fresh_header_safe_and_not_printed() {
+        let (a, b) = (HeaderSecret::generate(), HeaderSecret::generate());
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 43, "{a}");
+        assert!(HeaderValue::from_str(&a).is_ok());
+        let auth = GatewayAuth::Header(HeaderSecret::new(
+            Some(HeaderSecret::digest_of(&a)),
+            Some("/oauth2/sign_out".to_owned()),
+        ));
+        let rendered = format!("{auth:?}");
+        assert!(rendered.contains("/oauth2/sign_out"), "{rendered}");
+        assert!(!rendered.contains("digest"), "{rendered}");
+        assert!(
+            auth.login().is_none(),
+            "a header gateway has no password login"
+        );
+        assert!(auth.holds_logins());
     }
 
     #[test]

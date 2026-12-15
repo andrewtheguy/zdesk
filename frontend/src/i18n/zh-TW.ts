@@ -74,6 +74,8 @@ export const zhTW: Messages = {
   "login.tooManyIn_other": "登入失敗次數過多，請在 {secs} 秒後再試。",
   "login.failed": "登入失敗（{status}）",
   "login.unreachable": "無法連線到伺服器",
+  "login.cookieRefused":
+    "這個瀏覽器沒有保存閘道的登入 Cookie，因此無法登入。請檢查前面的反向代理伺服器是否轉送 Cookie，以及這個網站是否允許設定 Cookie。",
   "pin.loggedIn": "這個瀏覽器已經登入。",
   "pin.continue": "繼續",
   "pin.hint":

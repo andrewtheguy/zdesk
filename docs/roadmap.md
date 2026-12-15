@@ -235,6 +235,26 @@ a failed passkey gets back in from outside the machine. Its password login
 stays as the way to register the first passkey, and as that way back in, until
 something better exists.
 
+### Verifying the proxy's ID token
+
+A gateway whose login is the proxy's knows a request came through the proxy by a
+fixed secret in a header
+([The login left to the proxy](architecture.md#the-login-left-to-the-proxy)),
+which travels from the proxy to the gateway in plain HTTP and never expires, so
+the proxy has to reach the gateway over loopback, a Unix socket or a private
+network. Verifying the provider's ID token instead, which oauth2-proxy sends on
+as `Authorization: Bearer` with `--pass-authorization-header`, would let that hop
+cross a network: the gateway would check its signature against the provider's
+published keys, its `iss`, `aud` and `exp`, and the one `sub` configured.
+
+Taken up if a proxy that cannot reach the gateway privately turns up. It costs an
+HTTP client in the gateway, to fetch and refresh the keys, and the token expiring
+while the proxy's session still holds it, which the proxy's refresh interval has
+to be set shorter than. Cloudflare Access's `Cf-Access-Jwt-Assertion` is the same
+check with another header, issuer and audience; an AWS Application Load
+Balancer's `x-amzn-oidc-data` is signed by the load balancer, with its keys
+fetched one at a time, and would be a form of its own.
+
 ### Touch on an RDP target (MS-RDPEI)
 
 Taken up if the need for it shows. Nothing carries touch today: the RDP client

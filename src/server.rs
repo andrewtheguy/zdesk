@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{Query, Request, State},
-    http::{HeaderMap, HeaderName, HeaderValue, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{any, get, post},
@@ -11,8 +11,7 @@ use axum::{
 use log::warn;
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "tui")]
-use crate::auth::GatewayAuth;
+use crate::auth::{GatewayAuth, HeaderSecret};
 use crate::language::Language;
 use crate::{
     auth::{self, AuthSessions, LoginThrottle},
@@ -252,21 +251,24 @@ pub fn router_with_sessions(
     // `status` is the exception, and registering it either way is the point: the
     // page asks the same question on both, and there it answers yes because the
     // control plane adds the launch token to every request it forwards.
-    #[cfg(feature = "tui")]
+    //
+    // A gateway whose login is the proxy's has no password to check, so its login
+    // refuses too, while its logout is real: it ends the session as a password
+    // login's does.
     let auth_routes = match config.auth {
         GatewayAuth::Login(_) => Router::new()
             .route("/auth/login", post(login_handler))
             .route("/auth/logout", post(logout_handler)),
+        GatewayAuth::Header(_) => Router::new()
+            .route("/auth/login", post(no_login_handler))
+            .route("/auth/logout", post(logout_handler)),
+        #[cfg(feature = "tui")]
         GatewayAuth::Token(_) => Router::new()
             .route("/auth/login", post(no_login_handler))
             .route("/auth/logout", post(no_login_handler)),
     }
     .route("/auth/status", get(status_handler));
-    #[cfg(not(feature = "tui"))]
-    let auth_routes = Router::new()
-        .route("/auth/login", post(login_handler))
-        .route("/auth/logout", post(logout_handler))
-        .route("/auth/status", get(status_handler));
+    let secret = config.auth.header_secret().cloned();
 
     let base_path = config.base_path.clone();
     let state = AppState {
@@ -340,7 +342,7 @@ pub fn router_with_sessions(
             },
         )
         .with_state(state);
-    if base_path.is_empty() {
+    let app = if base_path.is_empty() {
         routed
     } else {
         // Everything under the base path, which the routes above see taken off
@@ -348,7 +350,105 @@ pub fn router_with_sessions(
         // as `/zdesk/` is. Any other path is a 404: the proxy sends this gateway
         // only its own, and the page is never anywhere else.
         Router::new().nest_service(&base_path, routed)
+    };
+    match secret {
+        // Outermost, so it sees every request as the proxy sent it, base path and
+        // all, before anything else answers: the page itself is the proxy's to
+        // serve, not just what the page talks to.
+        Some(secret) => app.layer(middleware::from_fn_with_state(
+            Arc::new(SecretGate {
+                secret,
+                health: format!("{base_path}/api/health"),
+            }),
+            require_secret,
+        )),
+        None => app,
     }
+}
+
+/// What [`require_secret`] checks a request against.
+struct SecretGate {
+    secret: HeaderSecret,
+    /// The liveness probe's path, base path and all: the one route left open,
+    /// since an orchestrator's probe reaches the gateway without the proxy.
+    health: String,
+}
+
+/// How long a browser is told to reach this gateway over HTTPS alone, as Rails'
+/// `force_ssl` tells it: two years.
+const HSTS: HeaderValue = HeaderValue::from_static("max-age=63072000");
+
+/// Middleware in front of everything on a gateway whose login is the proxy's:
+/// the request carries the proxy's secret once, and came to the proxy over HTTPS,
+/// or it gets no further.
+///
+/// The scheme is the proxy's word in `X-Forwarded-Proto`, which is believed only
+/// here, on a request that also carries the secret: anyone can write the header,
+/// and the secret is what says the proxy did. Over HTTPS the answer tells the
+/// browser to stay on it (`Strict-Transport-Security`, without
+/// `includeSubDomains`: the gateway knows nothing of the operator's other hosts).
+/// Over anything else a page load is sent to the same address over HTTPS, as
+/// Rails' `force_ssl` sends it, and the rest, a WebSocket handshake among them, is
+/// refused: nobody is let in over plain HTTP.
+///
+/// A missing or wrong secret is a plain 403, never a 401 with
+/// `WWW-Authenticate`, which would have the browser ask for a password of its own.
+async fn require_secret(State(gate): State<Arc<SecretGate>>, req: Request, next: Next) -> Response {
+    if req.uri().path() == gate.health {
+        return next.run(req).await;
+    }
+    if !gate.secret.admits(req.headers()) {
+        return (StatusCode::FORBIDDEN, "forbidden").into_response();
+    }
+    if !forwarded_https(req.headers()) {
+        return to_https(&req);
+    }
+    let mut response = next.run(req).await;
+    response
+        .headers_mut()
+        .insert(header::STRICT_TRANSPORT_SECURITY, HSTS);
+    response
+}
+
+/// The answer to a request the proxy forwarded from plain HTTP: a page load is
+/// moved permanently to HTTPS, at the host the browser asked for, and anything
+/// else is refused.
+fn to_https(req: &Request) -> Response {
+    let page_load = matches!(*req.method(), Method::GET | Method::HEAD)
+        && !req.headers().contains_key(header::UPGRADE);
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .or_else(|| req.uri().authority().map(|authority| authority.as_str()));
+    let path = req.uri().path_and_query().map_or("/", |path| path.as_str());
+    let location = host
+        .filter(|_| page_load)
+        .and_then(|host| HeaderValue::try_from(format!("https://{host}{path}")).ok());
+    match location {
+        Some(location) => (
+            StatusCode::MOVED_PERMANENTLY,
+            [(header::LOCATION, location)],
+        )
+            .into_response(),
+        None => (
+            StatusCode::FORBIDDEN,
+            "this gateway's login is the proxy's, which must serve it over HTTPS \
+             and say so in X-Forwarded-Proto",
+        )
+            .into_response(),
+    }
+}
+
+/// Whether the proxy in front says the browser reached it over HTTPS: one
+/// `X-Forwarded-Proto`, saying exactly `https`. A chain of proxies passes the
+/// browser's scheme on as that one value.
+fn forwarded_https(headers: &HeaderMap) -> bool {
+    let mut values = headers.get_all("x-forwarded-proto").iter();
+    matches!(
+        (values.next(), values.next()),
+        (Some(proto), None) if proto.as_bytes() == b"https"
+    )
 }
 
 /// Middleware guarding everything session-related: whatever this gateway's
@@ -409,6 +509,9 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> bool {
 /// requests the browser sends it with, which is why a base path is for an origin
 /// whose other paths are trusted as much as the gateway (docs/architecture.md).
 fn cookie_flags(headers: &HeaderMap, base_path: &str) -> String {
+    // The first value, not [`forwarded_https`]'s one: what a proxy says of the
+    // scheme only decides the flag here, and only `require_secret` lets nobody
+    // in on it.
     let https = headers
         .get("x-forwarded-proto")
         .is_some_and(|proto| proto.as_bytes() == b"https");
@@ -560,21 +663,29 @@ async fn logo_handler(State(state): State<AppState>) -> ApiResult<impl IntoRespo
     Ok(([(header::CONTENT_TYPE, logo.mime)], bytes))
 }
 
-/// The login routes on a worker: 403, always.
+/// The login routes on a worker, and the password login on a gateway whose login
+/// is the proxy's: 403, always.
 ///
 /// A refusal rather than a missing route, because the two say different things. A
 /// 404 reads as "this build is older than you thought" and sends somebody looking
 /// for a routing mistake; a 403 says the request was understood and is not allowed
 /// here — which is the truth, and it is the same answer whatever credentials are
-/// offered, since a worker holds none to check them against.
-#[cfg(feature = "tui")]
+/// offered, since neither holds a password to check them against.
 async fn no_login_handler() -> AppError {
     AppError::Forbidden
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StatusResponse {
     authenticated: bool,
+    /// `"header"` on a gateway whose login is the proxy's; absent on the rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    login: Option<&'static str>,
+    /// Where the page goes after its log out, on such a gateway when its config
+    /// names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_out: Option<String>,
 }
 
 /// Whether the caller holds a live session — the SPA asks on load to decide
@@ -584,10 +695,39 @@ struct StatusResponse {
 /// same SPA runs there and asks the same question first. Its control plane adds
 /// the launch token to every request it forwards, once the browser has logged in
 /// with the TUI's PIN.
-async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Json<StatusResponse> {
-    Json(StatusResponse {
-        authenticated: authenticate(&state, &headers),
-    })
+///
+/// On a gateway whose login is the proxy's, the request has already shown the
+/// proxy's secret ([`require_secret`]), so a browser without a live login is
+/// given one here, in the same cookie a password login sets: the cookie is what
+/// tells this browser's session apart from another's. The answer still says
+/// whether this request had one, so the page asks again, once, and a browser that
+/// did not keep the cookie is told no a second time rather than sent round
+/// between this and a 401 for ever.
+async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let authenticated = authenticate(&state, &headers);
+    let Some(secret) = state.config.auth.header_secret() else {
+        return Json(StatusResponse {
+            authenticated,
+            login: None,
+            sign_out: None,
+        })
+        .into_response();
+    };
+    let status = Json(StatusResponse {
+        authenticated,
+        login: Some("header"),
+        sign_out: secret.sign_out().map(str::to_owned),
+    });
+    if authenticated {
+        return status.into_response();
+    }
+    let cookie = format!(
+        "{}={}; {}",
+        auth::COOKIE_NAME,
+        state.auth.create(),
+        cookie_flags(&headers, &state.config.base_path)
+    );
+    ([(header::SET_COOKIE, cookie)], status).into_response()
 }
 
 #[derive(Serialize)]
@@ -1278,6 +1418,186 @@ mod tests {
             .unwrap();
         let cleared = logout.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(cleared.contains("; Path=/zdesk"), "{cleared}");
+    }
+
+    /// A gateway whose login is the proxy's answers nothing but its liveness probe
+    /// without the proxy's secret, sends a page load forwarded from plain HTTP to
+    /// HTTPS and refuses the rest of it, and over HTTPS logs a browser in without
+    /// asking for anything, in a cookie its other routes still require.
+    #[tokio::test]
+    async fn a_header_gateway_lets_in_only_its_proxy_over_https() {
+        use tower::ServiceExt as _;
+
+        let secret = HeaderSecret::generate();
+        let mut config = router_config();
+        config.base_path = "/zdesk".to_owned();
+        config.auth = GatewayAuth::Header(HeaderSecret::new(
+            Some(HeaderSecret::digest_of(&secret)),
+            Some("/oauth2/sign_out".to_owned()),
+        ));
+        let app = router(config, Throughput::default(), None);
+        let send = |method: &str, uri: &str, headers: Vec<(&str, String)>| {
+            let mut request = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "desk.example.com");
+            for (name, value) in headers {
+                request = request.header(name, value);
+            }
+            app.clone()
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+        };
+        let https = || {
+            vec![
+                ("zdesk-auth-secret", secret.clone()),
+                ("x-forwarded-proto", "https".to_owned()),
+            ]
+        };
+        let text = |response: Response| async move {
+            let body = axum::body::to_bytes(response.into_body(), 1 << 24)
+                .await
+                .unwrap();
+            String::from_utf8(body.to_vec()).unwrap()
+        };
+
+        let health = send("GET", "/zdesk/api/health", vec![]).await.unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+        for headers in [
+            vec![("x-forwarded-proto", "https".to_owned())],
+            vec![
+                ("zdesk-auth-secret", HeaderSecret::generate()),
+                ("x-forwarded-proto", "https".to_owned()),
+            ],
+        ] {
+            for uri in ["/zdesk/", "/zdesk/api/config", "/zdesk/api/auth/status"] {
+                let refused = send("GET", uri, headers.clone()).await.unwrap();
+                assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{uri}");
+                assert!(
+                    !refused.headers().contains_key(header::WWW_AUTHENTICATE),
+                    "{uri}"
+                );
+            }
+        }
+
+        // The proxy's secret, forwarded from plain HTTP or with no word of it.
+        for proto in [Some("http"), None] {
+            let mut headers = vec![("zdesk-auth-secret", secret.clone())];
+            headers.extend(proto.map(|proto| ("x-forwarded-proto", proto.to_owned())));
+            let page = send("GET", "/zdesk/display/2?x=1", headers.clone())
+                .await
+                .unwrap();
+            assert_eq!(page.status(), StatusCode::MOVED_PERMANENTLY, "{proto:?}");
+            assert_eq!(
+                page.headers()[header::LOCATION],
+                "https://desk.example.com/zdesk/display/2?x=1"
+            );
+            let mut upgrade = headers.clone();
+            upgrade.push(("upgrade", "websocket".to_owned()));
+            for (method, uri, headers) in [
+                ("POST", "/zdesk/api/session", headers.clone()),
+                ("GET", "/zdesk/ws", upgrade),
+            ] {
+                let refused = send(method, uri, headers).await.unwrap();
+                assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{uri} {proto:?}");
+            }
+        }
+
+        let refused = send("POST", "/zdesk/api/auth/login", https())
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "no password login");
+
+        let status = send("GET", "/zdesk/api/auth/status", https())
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+        assert_eq!(
+            status.headers()[header::STRICT_TRANSPORT_SECURITY],
+            "max-age=63072000"
+        );
+        let set_cookie = status.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            set_cookie.contains("; Path=/zdesk") && set_cookie.ends_with("; Secure"),
+            "{set_cookie}"
+        );
+        assert_eq!(
+            text(status).await,
+            r#"{"authenticated":false,"login":"header","signOut":"/oauth2/sign_out"}"#,
+            "no login came with the request"
+        );
+        let cookie = set_cookie.split(';').next().unwrap().to_owned();
+        let mut logged_in = https();
+        logged_in.push(("cookie", cookie.clone()));
+
+        let again = send("GET", "/zdesk/api/auth/status", logged_in.clone())
+            .await
+            .unwrap();
+        assert!(
+            !again.headers().contains_key(header::SET_COOKIE),
+            "a live login is kept"
+        );
+        assert_eq!(
+            text(again).await,
+            r#"{"authenticated":true,"login":"header","signOut":"/oauth2/sign_out"}"#
+        );
+        let targets = send("GET", "/zdesk/api/targets", logged_in.clone())
+            .await
+            .unwrap();
+        assert_eq!(targets.status(), StatusCode::OK);
+        let without_cookie = send("GET", "/zdesk/api/targets", https()).await.unwrap();
+        assert_eq!(without_cookie.status(), StatusCode::UNAUTHORIZED);
+        let without_secret = send(
+            "GET",
+            "/zdesk/api/targets",
+            vec![
+                ("x-forwarded-proto", "https".to_owned()),
+                ("cookie", cookie.clone()),
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(without_secret.status(), StatusCode::FORBIDDEN);
+
+        let logout = send("POST", "/zdesk/api/auth/logout", logged_in.clone())
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::OK);
+        let targets = send("GET", "/zdesk/api/targets", logged_in).await.unwrap();
+        assert_eq!(targets.status(), StatusCode::UNAUTHORIZED, "logged out");
+    }
+
+    /// A password login's cookie is `Secure` when the first `X-Forwarded-Proto` says
+    /// `https`, however many the proxies in front sent.
+    #[tokio::test]
+    async fn a_login_cookie_is_secure_by_the_first_forwarded_proto() {
+        use tower::ServiceExt as _;
+
+        let app = router(router_config(), Throughput::default(), None);
+        for (protos, secure) in [
+            (vec!["https"], true),
+            (vec!["https", "http"], true),
+            (vec!["http", "https"], false),
+            (vec![], false),
+        ] {
+            let mut request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/auth/login")
+                .header(header::CONTENT_TYPE, "application/json");
+            for proto in &protos {
+                request = request.header("x-forwarded-proto", *proto);
+            }
+            let body = r#"{"username":"admin","password":"hunter22"}"#;
+            let response = app
+                .clone()
+                .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+                .await
+                .unwrap();
+            let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            assert_eq!(cookie.ends_with("; Secure"), secure, "{protos:?}: {cookie}");
+        }
     }
 
     /// `/api/throughput` is behind the login, reads back from the gateway's clock, and is a 404

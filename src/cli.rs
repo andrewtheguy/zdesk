@@ -124,6 +124,10 @@ pub enum PasswordAction {
         #[arg(short, long)]
         config: Option<PathBuf>,
     },
+    AuthSecret {
+        #[arg(short, long)]
+        config: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]

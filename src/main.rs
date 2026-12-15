@@ -200,6 +200,16 @@ fn password(action: PasswordAction) -> anyhow::Result<()> {
             let password = read_secret("Web login password", true)?;
             println!("{}", key.hash(&password)?);
         }
+        PasswordAction::AuthSecret { config } => {
+            let key = config_key(config.as_deref())?;
+            let (secret, value) = key.auth_secret()?;
+            // The header line the proxy is to send, then the lines the config is
+            // to have: the secret itself is printed this once and kept nowhere.
+            println!(
+                "{}: {secret}\n\n[server]\nauth_secret_hash = \"{value}\"",
+                zdesk::auth::SECRET_HEADER_NAME
+            );
+        }
     }
     Ok(())
 }
@@ -421,6 +431,12 @@ async fn serve(config: AppConfig) -> anyhow::Result<()> {
     }
     if let Some(login) = config.auth.login() {
         info!("web login: user {:?}", login.username());
+    }
+    if config.auth.header_secret().is_some() {
+        info!(
+            "web login: the proxy in front's, by its {} header, over HTTPS only",
+            zdesk::auth::SECRET_HEADER_NAME
+        );
     }
 
     // Race the servers against an explicit shutdown signal. Relying on the OS
