@@ -31,6 +31,7 @@ import {
 import { versionMismatch } from "./gatewayVersion.ts";
 import { HeldModifiers, modifierFlags } from "./heldModifiers.ts";
 import { t } from "./i18n/index.ts";
+import { layoutKey } from "./layoutKey.ts";
 import { tightMemory } from "./memoryBudget.ts";
 import { type MicSender, startMicSender } from "./micSender.ts";
 import "./keyboardLock.ts";
@@ -2861,10 +2862,16 @@ export function useRemoteDesktop(
     // Synthetic sends have no CapsLock state; case is expressed by including an
     // explicit Shift code in `codes` (the soft keyboard's one-shot modifier).
     for (const code of codes) {
-      send({ type: "key", code, pressed: true, caps: false });
+      send({ type: "key", code, pressed: true, caps: false, key: "" });
     }
     for (let i = codes.length - 1; i >= 0; i -= 1) {
-      send({ type: "key", code: codes[i], pressed: false, caps: false });
+      send({
+        type: "key",
+        code: codes[i],
+        pressed: false,
+        caps: false,
+        key: "",
+      });
     }
   }, []);
 
@@ -3242,7 +3249,7 @@ export function useRemoteDesktop(
       for (const code of pressedKeys) {
         // caps is irrelevant on release: the backend releases the keysym it
         // recorded at press time.
-        send({ type: "key", code, pressed: false, caps: false });
+        send({ type: "key", code, pressed: false, caps: false, key: "" });
       }
       pressedKeys.clear();
       // After the releases, not before: the translator holds no state the sweep
@@ -3270,7 +3277,13 @@ export function useRemoteDesktop(
     // Taken apart from the DOM event so the translation and the held-key
     // bookkeeping have one home. In an installed app window the chords a normal
     // browser tab keeps — ⌘W, ⌘T and the rest — arrive here as ordinary key events.
-    const sendWire = (translated: TranslatedKey[]) => {
+    // `typed` is what the layout typed for the event's own key, which only that
+    // key's press and release carry: the Control or Command the translator
+    // adds around it typed nothing.
+    const sendWire = (
+      translated: TranslatedKey[],
+      typed?: { code: string; key: string },
+    ) => {
       for (const key of translated) {
         // The code on the wire, which on a PC keyboard driving a Mac is not the
         // code that was typed: the left Alt key is Command there
@@ -3285,7 +3298,12 @@ export function useRemoteDesktop(
         } else {
           pressedKeys.delete(wire);
         }
-        send({ type: "key", ...key, code: wire });
+        send({
+          type: "key",
+          ...key,
+          code: wire,
+          key: key.code === typed?.code ? typed.key : "",
+        });
       }
     };
     const emitKey = (
@@ -3293,12 +3311,14 @@ export function useRemoteDesktop(
       pressed: boolean,
       caps: boolean,
       meta: boolean,
+      key = "",
     ) => {
       sendWire(
         macKeys.translate(
           { code, pressed, caps, meta },
           macKeyOverridesActiveRef.current,
         ),
+        { code, key },
       );
     };
     // A lapsed modifier goes out as the keyup it stands in for, through the
@@ -3323,7 +3343,13 @@ export function useRemoteDesktop(
     const sendTranslated = (e: KeyboardEvent, pressed: boolean) => {
       e.preventDefault();
       releaseLapsed(heldModifiers.key(e.code, pressed, modifierFlags(e)), e);
-      emitKey(e.code, pressed, e.getModifierState("CapsLock"), e.metaKey);
+      emitKey(
+        e.code,
+        pressed,
+        e.getModifierState("CapsLock"),
+        e.metaKey,
+        layoutKey(e, IS_MAC_HOST),
+      );
     };
     const onKeyDown = (e: KeyboardEvent) => sendTranslated(e, true);
     const onKeyUp = (e: KeyboardEvent) => sendTranslated(e, false);

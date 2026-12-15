@@ -55,6 +55,8 @@ pub mod vnc_camera;
 pub mod vnc_clipboard;
 pub mod vnc_encodings;
 #[cfg(feature = "wlshare")]
+pub mod vnc_layout;
+#[cfg(feature = "wlshare")]
 pub mod vnc_mic;
 pub mod vnc_record;
 pub mod vnc_rsa_aes;

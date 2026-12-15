@@ -56,7 +56,10 @@ export type ClientMsg =
   // knows the lock state authoritatively (it can't otherwise tell CapsLock is
   // already on at connect time). Synthetic sends without a real event pass
   // false — they express case through an explicit Shift code instead.
-  | { type: "key"; code: string; pressed: boolean; caps: boolean }
+  // `key` is what the browser's own layout typed (layoutKey.ts), which a
+  // wlshare target is sent instead of what a US keyboard types at `code`;
+  // empty for a key the page makes itself.
+  | { type: "key"; code: string; pressed: boolean; caps: boolean; key: string }
   // Requested desktop size in points (CSS pixels). Engines apply their own policy.
   // The gateway raises a Mac's to no less than its own client's smallest.
   | { type: "viewport"; w: number; h: number }

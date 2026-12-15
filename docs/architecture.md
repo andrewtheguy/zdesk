@@ -951,6 +951,7 @@ See *H.264 full screen, passed as video* under
 | `frontend/src/planesPicture.ts`, `glPicture.ts` | a software decoder's planes, uploaded from the module's memory, only where the picture, or a strip of it, changed, as its decoder says, when the textures hold the picture before, and converted on the WebGL canvas over the desktop's |
 | `frontend/src/softwareSupport.ts` | which of its software decoders the page can run and present the pictures of |
 | `keymap.rs` | DOM key codes to RDP scancodes or X11 keysyms |
+| `vnc_layout.rs`, `frontend/src/layoutKey.ts` | the character the browser's own keyboard layout typed, as a `wlshare` target is sent it |
 
 Each engine consumes `ClientMsg` input and emits the same `ServerMsg` stream.
 Where the gateway codes the picture, RDP and VNC pass dirty pixels through the
@@ -3833,6 +3834,25 @@ physical key a browser calls `AltLeft` is settled before that, in the page, whic
 is the only end that knows what the host keyboard is. The
 server also drops pointer and key input during the first seconds of a session;
 `tests/ws_probe.py --key` waits eight seconds before injecting for that reason.
+
+A key reaches a VNC server as a keysym, which names a character rather than a
+key, and the server finds a key on its own keymap that types it. A plain target
+and a Mac are sent the keysym a US keyboard gives the key's DOM `code`. A
+`wlshare` target is sent the character the browser's own layout typed, the
+`KeyboardEvent.key` every key message carries (`src/vnc_layout.rs`), so a QWERTZ
+keyboard's Z types `z` and a Czech one's `ě` types `ě`. Around that character,
+AltGr is the layout's level key: its press is withheld and what is typed under it
+goes out bare, with Windows' Control, which arrives before it, let go again. A Mac
+has no AltGr, so the page reports Option as one (`frontend/src/layoutKey.ts`) and
+reports a character typed under it only when it is ASCII: a German Mac types its
+`@` with Option-L, while every Option character of a US Mac is non-ASCII, so there
+Option stays the Alt of Alt-F. A level key held for a key that is not a character,
+or for a click, goes out as the Alt it is. A dead key's press is dropped, the next
+key reporting the character the two make. With Control, Alt or Super held, an
+ASCII character goes out cased by Shift alone, so Caps Lock does not add Shift to
+a shortcut, and any other character, a Cyrillic layout's, as the key's US letter.
+The keypad and every key with no character keep the US table. Whether a
+character is typed then rests on wlshare's keymap having a key for it.
 
 A plain target and a `wlshare` one advertise two pixel encodings, ZRLE and Raw.
 ZRLE is the one asked for: RFC 6143 defines it and every

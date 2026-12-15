@@ -3991,7 +3991,9 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
     // after Shift is let go still releases the shifted keysym it was pressed
     // with (down/up symmetry). Doubles as the live Shift state. CapsLock is not
     // tracked here — every key event carries the browser's authoritative lock
-    // state (see [`ClientMsg::Key`]).
+    // state (see [`ClientMsg::Key`]). A `wlshare` target's key whose press sent
+    // nothing, a dead key or a layout's level key, is held as
+    // `vnc_layout::WITHHELD`.
     let mut pressed_keys: HashMap<String, u32> = HashMap::new();
     let buttons = Buttons::new(events);
     let mut held = HeldMotion::default();
@@ -8999,6 +9001,18 @@ fn translate_input(
             }
             // A click is no part of a scroll's gesture.
             let ended = wheel.end_gesture(*last_pos);
+            // A layout's level key held for the click is the Alt it is on the
+            // remote, as it is for an arrow (`vnc_layout`).
+            #[cfg(feature = "wlshare")]
+            let ended = {
+                let mut ended = ended;
+                if pressed && matches!(wheel, Wheel::Wlshare { .. }) {
+                    for (down, sym) in crate::vnc_layout::release_level(pressed_keys) {
+                        ended.push(key_event(down, sym).to_vec());
+                    }
+                }
+                ended
+            };
             let event = match buttons {
                 Buttons::Apple(apple) => apple.click(bit, pressed, clicks, *button_mask, *last_pos),
                 Buttons::Rfb => pointer_event(*button_mask, *last_pos).to_vec(),
@@ -9120,6 +9134,7 @@ fn translate_input(
             code,
             pressed,
             caps,
+            key,
         } => {
             // CapsLock is never forwarded: leaving the server's Lock modifier
             // off keeps our pre-resolved keysym from being re-cased by
@@ -9144,6 +9159,23 @@ fn translate_input(
                 } else {
                     shift_down
                 };
+                // wlshare is sent what the browser's own layout typed.
+                #[cfg(feature = "wlshare")]
+                if matches!(wheel, Wheel::Wlshare { .. }) {
+                    let positional = keysym(&code, shift);
+                    return crate::vnc_layout::press(
+                        code,
+                        &key,
+                        shift_down,
+                        positional,
+                        pressed_keys,
+                    )
+                    .into_iter()
+                    .map(|(down, sym)| key_event(down, sym).to_vec())
+                    .collect();
+                }
+                #[cfg(not(feature = "wlshare"))]
+                let _ = key;
                 match keysym(&code, shift) {
                     Some(sym) => {
                         pressed_keys.insert(code, sym);
@@ -9157,6 +9189,12 @@ fn translate_input(
             } else {
                 // Release exactly what was pressed; fall back to the unshifted
                 // keysym for a release with no matching press.
+                #[cfg(feature = "wlshare")]
+                if matches!(wheel, Wheel::Wlshare { .. }) {
+                    return crate::vnc_layout::release(&code, keysym(&code, false), pressed_keys)
+                        .map(|sym| vec![key_event(false, sym).to_vec()])
+                        .unwrap_or_default();
+                }
                 match pressed_keys.remove(&code).or_else(|| keysym(&code, false)) {
                     Some(sym) => vec![key_event(false, sym).to_vec()],
                     None => {
@@ -15123,6 +15161,7 @@ mod tests {
                 code: code.to_owned(),
                 pressed,
                 caps,
+                key: String::new(),
             },
             &Buttons::Rfb,
             &mut mask,
@@ -15132,6 +15171,92 @@ mod tests {
             macos,
         )
         .concat()
+    }
+
+    /// A key the browser's layout typed `typed` with, against a wlshare server or
+    /// a plain one.
+    fn typed_on(
+        wlshare: bool,
+        keys: &mut HashMap<String, u32>,
+        code: &str,
+        pressed: bool,
+        typed: &str,
+    ) -> Vec<u8> {
+        let (mut mask, mut pos) = (0u8, (0u16, 0u16));
+        #[cfg(feature = "wlshare")]
+        let mut wheel = if wlshare {
+            Wheel::wlshare()
+        } else {
+            Wheel::new(false)
+        };
+        #[cfg(not(feature = "wlshare"))]
+        let mut wheel = {
+            let _ = wlshare;
+            Wheel::new(false)
+        };
+        translate_input(
+            ClientMsg::Key {
+                code: code.to_owned(),
+                pressed,
+                caps: false,
+                key: typed.to_owned(),
+            },
+            &Buttons::Rfb,
+            &mut mask,
+            &mut pos,
+            keys,
+            &mut wheel,
+            false,
+        )
+        .concat()
+    }
+
+    #[cfg(feature = "wlshare")]
+    #[test]
+    fn wlshare_types_the_browsers_layout_and_a_plain_server_the_us_one() {
+        // A QWERTZ keyboard's Z, where a US one has Y.
+        let mut keys = HashMap::new();
+        assert_eq!(
+            typed_on(true, &mut keys, "KeyY", true, "z"),
+            key_event(true, u32::from('z'))
+        );
+        assert_eq!(
+            typed_on(true, &mut keys, "KeyY", false, ""),
+            key_event(false, u32::from('z'))
+        );
+        let mut keys = HashMap::new();
+        assert_eq!(
+            typed_on(false, &mut keys, "KeyY", true, "z"),
+            key_event(true, u32::from('y'))
+        );
+    }
+
+    #[cfg(feature = "wlshare")]
+    #[test]
+    fn wlshare_sends_a_held_level_key_before_a_click() {
+        let mut keys = HashMap::new();
+        assert!(typed_on(true, &mut keys, "AltLeft", true, "AltGraph").is_empty());
+        let (mut mask, mut pos) = (0u8, (0u16, 0u16));
+        let click = translate_input(
+            ClientMsg::MouseButton {
+                button: MouseButton::Left,
+                pressed: true,
+                clicks: 1,
+            },
+            &Buttons::Rfb,
+            &mut mask,
+            &mut pos,
+            &mut keys,
+            &mut Wheel::wlshare(),
+            false,
+        );
+        assert_eq!(
+            click,
+            [
+                key_event(true, 0xFFE9).to_vec(),
+                pointer_event(1, (0, 0)).to_vec()
+            ]
+        );
     }
 
     #[test]
@@ -16431,6 +16556,7 @@ mod tests {
             code: "KeyA".into(),
             pressed: true,
             caps: false,
+            key: String::new(),
         };
         assert!(matches!(held.hold(key), Some(ClientMsg::Key { .. })));
         let click = ClientMsg::MouseButton {
