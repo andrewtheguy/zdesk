@@ -252,7 +252,7 @@ export const zhTW: Messages = {
   "choice.appleH264.note":
     "Mac 自己的 4:2:0 畫面，由瀏覽器自己的解碼器解碼。用於相容性。",
   "choice.appleH264.none": "這個瀏覽器沒有能解碼 Mac H.264 的視訊解碼器。",
-  "choice.appleAdaptive": "Apple 的 Adaptive（beta），直通",
+  "choice.appleAdaptive": "Apple 的 Adaptive，直通",
   "choice.appleAdaptive.note":
     "Mac 自己的 Adaptive 品質，與 Apple 檢視器相同：先粗略繪製再精修，在任何連線上都一樣，連線較慢時更新較少。由這個頁面解碼，一律有損。",
   "choice.wlshareVideo": "視訊",

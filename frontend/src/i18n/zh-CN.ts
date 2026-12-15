@@ -248,7 +248,7 @@ export const zhCN: Messages = {
   "choice.appleH264.note":
     "Mac 自己的 4:2:0 画面，由浏览器自己的解码器解码。用于兼容。",
   "choice.appleH264.none": "此浏览器没有能解码 Mac H.264 的视频解码器。",
-  "choice.appleAdaptive": "Apple 的 Adaptive（beta），直通",
+  "choice.appleAdaptive": "Apple 的 Adaptive，直通",
   "choice.appleAdaptive.note":
     "Mac 自己的 Adaptive 质量，与 Apple 查看器相同：先粗略绘制再细化，在任何链路上都一样，链路较慢时更新较少。由此页面解码，从不无损。",
   "choice.wlshareVideo": "视频",

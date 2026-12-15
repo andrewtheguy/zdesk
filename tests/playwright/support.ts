@@ -322,7 +322,7 @@ async function choosePicture(
     const names = {
       "apple-media": /^HEVC, passed through/,
       "apple-h264": /^H\.264, passed through/,
-      "apple-adaptive": /^Apple's Adaptive \(beta\), passed through/,
+      "apple-adaptive": /^Apple's Adaptive, passed through/,
       "wlshare-444": /^Video 4:4:4 \(alpha\)/,
     };
     const name =

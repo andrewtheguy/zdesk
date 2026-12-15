@@ -382,7 +382,7 @@ pub enum Passthrough {
     /// any browser: none is asked whether it decodes it, so one that does not
     /// finds out from its decoder.
     AppleH264,
-    /// BETA. A Standard Mac's picture as Apple's viewer's Adaptive quality has it:
+    /// A Standard Mac's picture as Apple's viewer's Adaptive quality has it:
     /// the Mac's 8×8 tiles (`0x3f3`), which it codes coarsely first and refines
     /// as the connection lets it, for the page to decode
     /// (`frontend/wasm/apple-adaptive`). Offered by `ard`, and the one picture of a Standard
@@ -394,8 +394,6 @@ pub enum Passthrough {
     /// Every rectangle is drawn against what the ones before it left, the page's
     /// tile cache among it, so a browser that comes back has nothing a running
     /// session can be resumed onto: a reattach reconnects the Mac instead.
-    ///
-    /// Tested against a virtual Mac alone.
     AppleAdaptive,
     /// wlshare's H.264 of the whole desktop, 4:2:0, its quality and then its frame
     /// rate walked on the browser's link and refined once the desktop stops, which
