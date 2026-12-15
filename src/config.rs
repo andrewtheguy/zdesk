@@ -2901,31 +2901,38 @@ impl ConfigFile {
 /// `https://` address. Nothing else, since it is where a page that served over
 /// HTTPS sends its user next.
 ///
-/// Read as the page's browser reads it, by the WHATWG URL parser `url` implements,
-/// and resolved against an origin standing in for the page's: so a path a browser
-/// would take off the origin, such as `/\other.example/` (a backslash is a slash
-/// there), is told as one, and so is an address the browser would refuse to go
-/// to, which would leave the page where it was after its login had ended.
+/// Read as the page's browser reads it, by the WHATWG URL parser `url` implements.
+/// An address is written out as `https://` and must parse with a host, so one the
+/// browser would refuse to go to, which would leave the page where it was after its
+/// login had ended, is refused here. `https:host/…` is not one: against an `https`
+/// page a browser takes it as a path. A path starts with one `/`, and neither `//`
+/// nor `/\` (a backslash is a slash there), which a browser would take off the
+/// origin, and must stay on the origin it is resolved against.
 fn parse_sign_out_url(value: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         !value.chars().any(|c| c.is_whitespace() || c.is_control()),
         "{value:?} has a space or a control character in it"
     );
-    let page = url::Url::parse("https://gateway.invalid/").expect("a valid URL");
-    let resolved = page
-        .join(value)
-        .with_context(|| format!("{value:?} is not a URL"))?;
-    if url::Url::parse(value).is_ok() {
+    if value.starts_with("https://") {
+        let address = url::Url::parse(value).with_context(|| format!("{value:?} is not a URL"))?;
         anyhow::ensure!(
-            resolved.scheme() == "https" && resolved.host().is_some(),
+            address.host().is_some(),
             "{value:?} is not an https:// address"
         );
-    } else {
-        anyhow::ensure!(
-            value.starts_with('/') && resolved.origin() == page.origin(),
-            "{value:?} is not a path on the page's origin, such as /oauth2/sign_out"
-        );
+        return Ok(());
     }
+    let page = url::Url::parse("https://gateway.invalid/").expect("a valid URL");
+    let on_origin = value.starts_with('/')
+        && !value.starts_with("//")
+        && !value.starts_with("/\\")
+        && page
+            .join(value)
+            .is_ok_and(|path| path.origin() == page.origin());
+    anyhow::ensure!(
+        on_origin,
+        "{value:?} is neither a path on the page's origin, such as /oauth2/sign_out, \
+         nor an https:// address"
+    );
     Ok(())
 }
 
@@ -4231,6 +4238,10 @@ mod tests {
             "https://",
             "https://example.com:abc/out",
             "javascript:alert(1)",
+            "https:auth.example/out",
+            "https:/auth.example/out",
+            "//gateway.invalid/out",
+            "/\\gateway.invalid/out",
         ] {
             refused(
                 format!("auth_secret_hash = \"{value}\"\nsign_out_url = '{url}'"),
