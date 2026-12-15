@@ -799,7 +799,10 @@ switched to or from mid-session.
   sends one rectangle of its changes per update and reads it off the screen as
   it sends it, so any wait between updates has a moving window's strips read
   off different moments. Do not add a request per update or an interval above
-  zero.
+  zero. While the session's page is hidden the pushes are armed off, the
+  all-ones interval, and at 0 again when it shows, as Apple's viewer arms them
+  while its window is minimised, covered or hidden; a layout meanwhile re-arms
+  them off.
 - **No ceiling.** The Mac's rectangles are no stream of the whole desktop, so a
   physical screen of any size is shown as the Mac sends it, a 5K one at 2x
   included, in tiles or passed. Do not hold or shrink one for its size. The
@@ -1730,7 +1733,8 @@ Adaptive picture's framing, and nothing else of it needed passing.
   whole bound, from a bound of its own (`PaintWindow`), and gives it back when the
   page acknowledges the batch it rode in (a `Painted` in the record, as a
   pipeline's frame has). The bound is twice what the page paints in the
-  session's shortest round trip of a small rectangle, at the fastest rate it
+  session's shortest round trip of a small rectangle, or before one in the
+  link's distance as a ping measures it, at the fastest rate it
   painted within the last second, and never less than `AHEAD` (32 KiB)
   or more than 16 MiB, so each round on a fast link carries twice the last until
   the link or the painting holds it. The shortest only falls, so a slow link's
@@ -2878,7 +2882,10 @@ and logs those measurements with the attachment totals. A socket generation trav
 completion from a dead attachment cannot acknowledge a new one. This is the
 measurement contract for application-level backpressure, and the gateway acts on
 it three times: the paint window in `ws.rs` holds the next batch when too many are
-owed or the oldest is owed too long, on a `wlshare` target the same measurement —
+owed or the oldest is owed too long past the link's distance (its ping round trip,
+or before a pong its fastest acknowledgment: no acknowledgment comes back sooner,
+and counted from the sending, a link whose round trip came near the limit was held
+to one batch a round trip), on a `wlshare` target the same measurement —
 published through `LinkFeedback` and held into wlshare's fence echoes — moves
 wlshare's quality before the window ever parks, and it decides when a batch's
 share of `QUEUE_BUDGET` (see
