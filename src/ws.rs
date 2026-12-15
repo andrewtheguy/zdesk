@@ -230,7 +230,8 @@ const MAX_TRACKED_PAINTS: usize = 4096;
 /// video is [`PAINT_LAG_LIMIT`], which counts time instead of messages.
 const PAINT_WINDOW: usize = 24;
 
-/// How far behind the painter may fall before nothing more is added to its queue.
+/// How far behind the painter may fall, past the link's distance, before nothing
+/// more is added to its queue.
 ///
 /// A depth window alone cannot pace video, which the UAT showed rather than
 /// argued: with the renderer throttled twenty times, a video attachment ran
@@ -250,6 +251,12 @@ const PAINT_WINDOW: usize = 24;
 /// the throttled painters ran 222ms and 336ms behind. Nothing is dropped to
 /// achieve it — an access unit's dependency order is untouched, and a decoder
 /// that has every frame in order needs no keyframe to recover.
+///
+/// Past the distance ([`PaintTracker::distance`]), because an acknowledgment
+/// cannot come back sooner than the link's round trip, and those measurements
+/// were of short links. Counted from the sending, the limit held a link whose round
+/// trip is near it or longer to one batch a round trip whatever its painter did:
+/// lock-step for a reason that is not the painter at all.
 const PAINT_LAG_LIMIT: Duration = Duration::from_millis(150);
 
 /// How long a client that *holds* everything it owes may stay silent before the
@@ -278,9 +285,8 @@ const PAINT_WINDOW_GRACE: Duration = Duration::from_millis(500);
 /// [`PaintTracker::sent`]'s decision about a batch's queue budget.
 ///
 /// Queueing, not distance: how long the oldest batch has been owed or the last
-/// one took, whichever is longer, less the link's distance — its ping round trip,
-/// or until a pong has measured one the fastest acknowledgment this socket has
-/// returned. The last one's time matters because a client far enough behind
+/// one took, whichever is longer, less the link's distance
+/// ([`PaintTracker::distance`]). The last one's time matters because a client far enough behind
 /// is sent to in lock-step, and then owes nothing at the moment of every write. Measured at 100 ms of round trip
 /// with no bandwidth limit, holding every batch's budget until its receipt capped
 /// an attachment at 22 Mbit/s that carried 65 without it — the budget divided by
@@ -373,6 +379,10 @@ struct PaintTracker {
     /// the baseline published to the encoders, because a minute of a slow link is
     /// exactly when this must not come to read that link's delay as distance.
     fastest: Option<Duration>,
+    /// The fastest pong this socket has returned: its distance as a ping measures
+    /// it, never forgotten for the reason [`Self::fastest`] is not, and unlike the
+    /// baseline, whose minute of a link kept full holds only queued pings.
+    nearest: Option<Duration>,
     /// How long the most recently completed batch took to be acknowledged.
     last_round_trip: Duration,
     sent: u64,
@@ -427,11 +437,12 @@ impl PaintTracker {
     }
 
     /// Whether another batch may go out, which is both rules of the window: not
-    /// too many owed, and the oldest not owed for too long. An attachment owing
-    /// nothing always may — that is what keeps the lag rule from being a deadlock
-    /// rather than a pacing.
+    /// too many owed, and the oldest not owed for too long past the link's
+    /// distance. An attachment owing nothing always may — that is what keeps the
+    /// lag rule from being a deadlock rather than a pacing.
     fn admits_a_batch(&self) -> bool {
-        self.in_flight() < PAINT_WINDOW && self.behind() <= PAINT_LAG_LIMIT
+        self.in_flight() < PAINT_WINDOW
+            && self.behind().saturating_sub(self.distance()) <= PAINT_LAG_LIMIT
     }
 
     /// A ping is going out behind `sequence`: its payload, numbered, and the
@@ -464,8 +475,12 @@ impl PaintTracker {
         if let Some(answered) = self.pinged.iter().position(|(sent, _)| *sent == ping) {
             let (_, at) = self.pinged[answered];
             self.pinged.drain(..=answered);
-            let round_trip =
-                u32::try_from(now.saturating_duration_since(at).as_millis()).unwrap_or(u32::MAX);
+            let round_trip = now.saturating_duration_since(at);
+            self.nearest = Some(
+                self.nearest
+                    .map_or(round_trip, |nearest| nearest.min(round_trip)),
+            );
+            let round_trip = u32::try_from(round_trip.as_millis()).unwrap_or(u32::MAX);
             while self
                 .recent_round_trips
                 .front()
@@ -488,6 +503,22 @@ impl PaintTracker {
             .iter()
             .map(|(_, ms)| Duration::from_millis(u64::from(*ms)))
             .min()
+    }
+
+    /// How long an acknowledgment takes on this link however little is queued:
+    /// the lower of the fastest pong and the fastest acknowledgment this socket
+    /// has returned, whichever it has, and none before either. Both never
+    /// forgotten, because the pings travel behind the batches: on a link kept full
+    /// for longer than [`BASELINE_WINDOW`] every round trip in the baseline carries
+    /// the queue, and a distance that grew with it would let the window admit more
+    /// the fuller the link got. A link full from its first ping has no unqueued
+    /// round trip to measure, and its distance includes that queue.
+    fn distance(&self) -> Duration {
+        [self.nearest, self.fastest]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or_default()
     }
 
     /// A pong came back carrying `sequence`: everything written up to that batch
@@ -548,8 +579,7 @@ impl PaintTracker {
     /// distance allows — see [`KEEPING_UP`].
     fn keeping_up(&self) -> bool {
         let slowest = self.behind().max(self.last_round_trip);
-        let distance = self.baseline().or(self.fastest).unwrap_or_default();
-        slowest.saturating_sub(distance) <= KEEPING_UP
+        slowest.saturating_sub(self.distance()) <= KEEPING_UP
     }
 
     /// Record a batch about to be written, and return the queue budget to give
@@ -2454,6 +2484,65 @@ mod tests {
         // An older pong arriving late takes nothing back.
         paint.received_through(1);
         assert!(paint.overdue_at(parked).is_some());
+    }
+
+    /// A batch owed for the link's round trip is not a painter behind: on a link
+    /// 200 ms away one owed 300 ms is past the limit counted from its sending and
+    /// still within it past the distance, and the limit holds past that. Before a
+    /// pong the fastest acknowledgment stands in for the distance.
+    #[tokio::test(start_paused = true)]
+    async fn the_lag_limit_counts_past_the_links_distance() {
+        let far = Duration::from_millis(200);
+        let mut paint = PaintTracker::default();
+        let ping = paint.pinged(0);
+        tokio::time::advance(far).await;
+        paint.ponged(&ping);
+        paint.sent(1, Vec::new());
+        tokio::time::advance(Duration::from_millis(300)).await;
+        assert!(paint.behind() > PAINT_LAG_LIMIT);
+        assert!(paint.admits_a_batch());
+        tokio::time::advance(far + PAINT_LAG_LIMIT - Duration::from_millis(299)).await;
+        assert!(!paint.admits_a_batch());
+
+        let mut paint = PaintTracker::default();
+        paint.sent(1, Vec::new());
+        tokio::time::advance(far).await;
+        paint.acknowledge(1, 0, 0);
+        paint.sent(2, Vec::new());
+        tokio::time::advance(far + PAINT_LAG_LIMIT).await;
+        assert!(paint.admits_a_batch());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(!paint.admits_a_batch());
+    }
+
+    /// A link kept full for longer than the baseline's window has only queued
+    /// pings left in it, and the queue must not come to count as distance: the
+    /// first ping, from before the link filled, still bounds it, though every
+    /// acknowledgment carried a large batch's transmission.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_kept_full_does_not_widen_the_lag_limit() {
+        let near = Duration::from_millis(20);
+        let transmitted = Duration::from_millis(500);
+        let queued = Duration::from_millis(800);
+        let mut paint = PaintTracker::default();
+        let ping = paint.pinged(0);
+        paint.sent(1, Vec::new());
+        tokio::time::advance(near).await;
+        paint.ponged(&ping);
+        tokio::time::advance(transmitted - near).await;
+        paint.acknowledge(1, 0, 0);
+        assert_eq!(paint.fastest, Some(transmitted));
+        for _ in 0..10 {
+            let ping = paint.pinged(1);
+            tokio::time::advance(queued).await;
+            paint.ponged(&ping);
+            tokio::time::advance(Duration::from_secs(7)).await;
+        }
+        assert_eq!(paint.baseline(), Some(queued));
+        assert_eq!(paint.distance(), near);
+        paint.sent(2, Vec::new());
+        tokio::time::advance(near + PAINT_LAG_LIMIT + Duration::from_millis(1)).await;
+        assert!(!paint.admits_a_batch());
     }
 
     #[tokio::test(start_paused = true)]

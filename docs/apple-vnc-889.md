@@ -1044,9 +1044,13 @@ rectangle.
   stream, and the Mac's pixel updates are stepped over unread, so one a second
   is the least it can be made to push while still arming the cursor shapes.
 - **`0xffffffff` turns the pushes off.** The daemon records whether the word is
-  the all-ones value and pushes nothing while it is. A published description reads
-  the word as a screen id, with all-ones meaning all displays. It is not one:
-  `SetDisplay` selects the screen.
+  the all-ones value and pushes nothing while it is. Apple's viewer arms it when
+  it pauses its session: its window minimised or fully covered, its view hidden,
+  the viewing Mac's lid closed or its Space left. It arms 0 again when the
+  window shows, with no request. A Standard session in zDesk does the same
+  while its page is hidden. A published description reads the word as a screen
+  id, with all-ones meaning all displays. It is not one: `SetDisplay` selects
+  the screen.
 
 Unpaced pushes cost a client its input. The Mac
 [reads nothing while it writes an update](#resizing-a-high-performance-display-as-measured),

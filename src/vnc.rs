@@ -742,8 +742,14 @@ struct DesktopState {
     repaint_owed: bool,
     /// The interval the Mac's unasked updates are armed with, in microseconds,
     /// fixed for the session ([`push_interval_us`]): what every layout re-arms
-    /// with.
+    /// with, unless the session is paused ([`Self::armed_interval`]).
     push_interval_us: u32,
+    /// A Standard session's page is hidden, and the Mac's unasked updates are off
+    /// until it shows ([`set_paused`]).
+    paused: bool,
+    /// The Mac's unasked updates have been armed: a pause or its end is sent
+    /// from then on, and before it only recorded for the first arming to carry.
+    armed: bool,
     /// A High Performance session's window-driven resizes — see [`HpResize`].
     hp: HpResize,
     /// How many virtual displays the session asked the Mac for, one or two: the
@@ -1600,6 +1606,16 @@ impl DesktopState {
             HP_HOLD_REQUEST
         } else {
             self.framebuffer()
+        }
+    }
+
+    /// The interval the Mac's unasked updates are armed with now: the session's
+    /// own, or none at all while it is paused.
+    fn armed_interval(&self) -> u32 {
+        if self.paused {
+            vnc_apple::PUSH_PAUSED
+        } else {
+            self.push_interval_us
         }
     }
 
@@ -3851,6 +3867,9 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
         declared: None,
         repaint_owed: false,
         push_interval_us: push_interval_us(media_stream),
+        paused: false,
+        // A session on a virtual display armed them in the handshake.
+        armed: virtual_display,
         hp,
         hp_displays,
         wlshare_displays,
@@ -4141,6 +4160,12 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                     }
                     ClientMsg::DisplayShown { display, feed } => {
                         hp_tab_shown(&shared_here, display, feed, macos).await;
+                        continue;
+                    }
+                    ClientMsg::Visibility { hidden } => {
+                        if let Err(e) = set_paused(&uplink, &desktop, hidden).await {
+                            break Err(e);
+                        }
                         continue;
                     }
                     other => other,
@@ -4860,7 +4885,7 @@ async fn hp_resize_step(
                 }
                 let (size, interval) = {
                     let d = desktop.lock().unwrap();
-                    (d.poll_size(), d.push_interval_us)
+                    (d.poll_size(), d.armed_interval())
                 };
                 send_all(
                     uplink,
@@ -4909,7 +4934,7 @@ async fn hp_send_due(
             }
         }
         let drained = draining && !matches!(d.hp.phase, HpPhase::Draining(_));
-        (request, drained, d.push_interval_us)
+        (request, drained, d.armed_interval())
     };
     match request {
         Some(HpRequest { msg, changes: true }) => {
@@ -6907,7 +6932,7 @@ async fn read_rect<R: AsyncRead + Unpin>(
             let (armed, interval) = {
                 let mut d = desktop.lock().unwrap();
                 stream_stopped(&mut d, &shared.tab);
-                (d.poll_size(), d.push_interval_us)
+                (d.poll_size(), d.armed_interval())
             };
             cover(desktop, sink).await?;
             tab_cover(&shared.tab, Some(media)).await;
@@ -8425,10 +8450,11 @@ async fn rearm_after_layout(
 ) -> anyhow::Result<()> {
     let mut uplink = uplink.lock().await;
     let (armed, interval, pixel_format) = {
-        let d = desktop.lock().unwrap();
+        let mut d = desktop.lock().unwrap();
+        d.armed = true;
         (
             d.poll_size(),
-            d.push_interval_us,
+            d.armed_interval(),
             d.media_stream && !d.hp.holds_pixels() && !d.moved_off,
         )
     };
@@ -9144,6 +9170,9 @@ fn translate_input(
         ClientMsg::Viewport { .. } => Vec::new(),
         // Intercepted by the input loop (full repaint) before translation.
         ClientMsg::Refresh => Vec::new(),
+        // Intercepted by the input loop, which pauses a Standard Mac's picture by it;
+        // every other server has nothing to be told.
+        ClientMsg::Visibility { .. } => Vec::new(),
         // Intercepted by the input loop (the clipboard bridge, which needs the
         // shared buffer and the tile sink) before translation.
         ClientMsg::Clipboard { .. } | ClientMsg::ClipboardRequest => Vec::new(),
@@ -9216,6 +9245,41 @@ fn set_encodings(encodings: &[i32]) -> Vec<u8> {
         msg.extend_from_slice(&encoding.to_be_bytes());
     }
     msg
+}
+
+/// Pause a Standard session's picture while its page is `hidden`, and resume it
+/// when the page shows: the Mac's unasked updates armed off
+/// ([`vnc_apple::PUSH_PAUSED`]), then at the session's own interval again. Apple's
+/// viewer does the same while its window is minimised, covered or hidden, and
+/// nothing more: no request goes with either, and the Mac pushes what changed
+/// once it is armed again. A High Performance session's picture is its media
+/// stream, which this would not touch, and its pushes are of one pixel, so it is
+/// left alone, and so is every session that is not a Mac's. Before the first
+/// arming the pause is only recorded, for that arming to carry.
+async fn set_paused(
+    uplink: &SharedUplink,
+    desktop: &SharedDesktop,
+    hidden: bool,
+) -> anyhow::Result<()> {
+    let mut uplink = uplink.lock().await;
+    let (interval, size) = {
+        let mut d = desktop.lock().unwrap();
+        if d.standard.is_none() || d.media_stream || d.paused == hidden {
+            return Ok(());
+        }
+        d.paused = hidden;
+        if !d.armed {
+            return Ok(());
+        }
+        (d.armed_interval(), d.poll_size())
+    };
+    debug!(
+        "vnc: the page is {}; arming the Mac's updates at {interval}",
+        if hidden { "hidden" } else { "shown" }
+    );
+    uplink
+        .send(&vnc_apple::auto_framebuffer_update(interval, size))
+        .await
 }
 
 /// The interval a session arms the Mac's unasked updates with: High
@@ -13058,6 +13122,8 @@ mod tests {
             declared: None,
             repaint_owed: false,
             push_interval_us: vnc_apple::PUSH_INTERVAL_STANDARD_US,
+            paused: false,
+            armed: true,
             hp: HpResize::default(),
             hp_displays: 1,
             wlshare_displays: 1,
@@ -16476,6 +16542,69 @@ mod tests {
     fn a_standard_picture_is_pushed_back_to_back() {
         assert_eq!(push_interval_us(false), 0);
         assert_eq!(push_interval_us(true), vnc_apple::PUSH_INTERVAL_MEDIA_US);
+    }
+
+    /// A Standard session's page hidden turns the Mac's pushes off and its showing
+    /// arms them at the session's interval again, each once, as Apple's viewer
+    /// does; a layout meanwhile re-arms them off. Every other session is told
+    /// nothing.
+    #[tokio::test]
+    async fn a_hidden_page_pauses_a_standard_picture() {
+        let size = (64, 32);
+        for (standard, media_stream) in [(None, false), (Some(StandardQuality::Adaptive), true)] {
+            let (uplink, sent) = test_uplink();
+            let desktop = shared_desktop(size, None, None);
+            {
+                let mut d = desktop.lock().unwrap();
+                d.standard = standard;
+                d.media_stream = media_stream;
+            }
+            set_paused(&uplink, &desktop, true).await.unwrap();
+            assert!(written(&sent).is_empty());
+            assert!(!desktop.lock().unwrap().paused);
+        }
+
+        let (uplink, sent) = test_uplink();
+        let desktop = shared_desktop(size, None, None);
+        desktop.lock().unwrap().standard = Some(StandardQuality::Adaptive);
+        for hidden in [true, true] {
+            set_paused(&uplink, &desktop, hidden).await.unwrap();
+        }
+        let mut expected = vnc_apple::auto_framebuffer_update(vnc_apple::PUSH_PAUSED, size);
+        assert_eq!(written(&sent), expected);
+        rearm_after_layout(&uplink, &desktop, false).await.unwrap();
+        expected.extend(vnc_apple::auto_framebuffer_update(
+            vnc_apple::PUSH_PAUSED,
+            size,
+        ));
+        assert_eq!(written(&sent), expected);
+        set_paused(&uplink, &desktop, false).await.unwrap();
+        expected.extend(vnc_apple::auto_framebuffer_update(
+            vnc_apple::PUSH_INTERVAL_STANDARD_US,
+            size,
+        ));
+        assert_eq!(written(&sent), expected);
+    }
+
+    /// A page hidden before the Mac's pushes were first armed sends nothing, and
+    /// the first arming carries the pause.
+    #[tokio::test]
+    async fn a_pause_before_the_first_arming_is_carried_by_it() {
+        let size = (64, 32);
+        let (uplink, sent) = test_uplink();
+        let desktop = shared_desktop(size, None, None);
+        {
+            let mut d = desktop.lock().unwrap();
+            d.standard = Some(StandardQuality::Full);
+            d.armed = false;
+        }
+        set_paused(&uplink, &desktop, true).await.unwrap();
+        assert!(written(&sent).is_empty());
+        rearm_after_layout(&uplink, &desktop, false).await.unwrap();
+        assert_eq!(
+            written(&sent),
+            vnc_apple::auto_framebuffer_update(vnc_apple::PUSH_PAUSED, size)
+        );
     }
 
     /// A second `EndOfContinuousUpdates` is the acknowledgement of a disable, and

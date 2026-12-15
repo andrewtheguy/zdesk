@@ -3109,6 +3109,8 @@ fn translate_input(
         // Answered by the active loop before translation: the host has no
         // message for it and is asked for nothing.
         ClientMsg::SelectDisplay { .. } => Vec::new(),
+        // A page hidden or shown, which only a Standard Mac's picture is paused by.
+        ClientMsg::Visibility { .. } => Vec::new(),
         // A tab's socket and the input made over it, both answered by the active
         // loop before translation.
         ClientMsg::DisplayShown { .. } | ClientMsg::OnDisplay { .. } => Vec::new(),

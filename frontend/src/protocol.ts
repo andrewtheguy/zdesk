@@ -108,6 +108,12 @@ export type ClientMsg =
   // `pong` naming the same `n`. Its link to the gateway can stop with the socket
   // still open and the last picture still up; see linkWatch.ts.
   | { type: "ping"; n: number }
+  // Whether the page holding the session is hidden (its tab in the background,
+  // its window minimised or covered, its screen locked), sent by that page on
+  // its session socket whenever it changes and once at connect. A Standard Mac's
+  // picture is paused by it, as Apple's viewer pauses while its window is hidden;
+  // every other remote ignores it.
+  | { type: "visibility"; hidden: boolean }
   // The paint worker finished this batch after its ordered parse/decode/draw
   // pass. The sequence came from the batch header; the timings make the
   // browser backlog visible to the gateway instead of stopping at WebSocket

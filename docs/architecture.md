@@ -799,7 +799,10 @@ switched to or from mid-session.
   sends one rectangle of its changes per update and reads it off the screen as
   it sends it, so any wait between updates has a moving window's strips read
   off different moments. Do not add a request per update or an interval above
-  zero.
+  zero. While the session's page is hidden the pushes are armed off, the
+  all-ones interval, and at 0 again when it shows, as Apple's viewer arms them
+  while its window is minimised, covered or hidden; a layout meanwhile re-arms
+  them off.
 - **No ceiling.** The Mac's rectangles are no stream of the whole desktop, so a
   physical screen of any size is shown as the Mac sends it, a 5K one at 2x
   included, in tiles or passed. Do not hold or shrink one for its size. The
@@ -2878,7 +2881,12 @@ and logs those measurements with the attachment totals. A socket generation trav
 completion from a dead attachment cannot acknowledge a new one. This is the
 measurement contract for application-level backpressure, and the gateway acts on
 it three times: the paint window in `ws.rs` holds the next batch when too many are
-owed or the oldest is owed too long, on a `wlshare` target the same measurement —
+owed or the oldest is owed too long past the link's distance (the lower of the
+fastest ping round trip and the fastest acknowledgment the socket has shown: no
+acknowledgment comes back sooner, and counted from the sending, a link whose
+round trip came near the limit was held to one batch a round trip; the fastest
+ever, because pings queue behind the batches and a link kept full would otherwise
+widen its own limit), on a `wlshare` target the same measurement —
 published through `LinkFeedback` and held into wlshare's fence echoes — moves
 wlshare's quality before the window ever parks, and it decides when a batch's
 share of `QUEUE_BUDGET` (see
@@ -2901,8 +2909,7 @@ exists to prevent.
 
 The same distinction settles the budget. A client whose acknowledgments arrive
 about as fast as its distance allows — the oldest batch owed or the last round
-trip, less the link's ping round trip (or the fastest acknowledgment the socket has
-shown, until a pong has measured one), within 100 ms — gets a
+trip, less the link's distance as the paint window takes it, within 100 ms — gets a
 batch's share back at the write, and its flight is the window's to bound: holding
 it to receipt instead capped an unthrottled attachment 100 ms away at 22 Mbit/s
 that otherwise carried 65. A client that is behind keeps the share with the batch
