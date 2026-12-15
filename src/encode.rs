@@ -177,13 +177,7 @@ struct Video {
 /// [`TRIP_BYTES`], not a recent one's: under motion a slow link's queue never
 /// empties, and a recent shortest would come to the queue's own length and double the
 /// bound at each, the lag the floor keeps out. One that only falls can at worst hold
-/// the bound to its floor.
-///
-/// Until a small rectangle is painted, the link's distance stands in for its trip:
-/// a ping's round trip, which carries no rectangle's time on the link either. An
-/// attachment whose rectangles are all larger, one that comes to a screen in
-/// motion, was otherwise held to the floor, one rectangle a round trip, for as long
-/// as nothing small changed. With neither the bound is the floor.
+/// the bound to its floor, and so does none.
 ///
 /// Both are sampled at each rectangle's painting: its round trip is the time from its
 /// sending to its painting, and the rate what the browser painted since the last
@@ -209,10 +203,6 @@ struct PaintWindow {
     rates: std::collections::VecDeque<(Instant, f64)>,
     /// The shortest round trip so far of a rectangle no larger than [`TRIP_BYTES`].
     shortest: Option<Duration>,
-    /// The link's distance as the socket last measured it, a ping's round trip
-    /// ([`LinkFeedback::distance`]), and `None` before its first: what stands in for
-    /// [`Self::shortest`] until there is one.
-    distance: Option<Duration>,
     /// What the link has been seen to carry, in bytes a second, with when each was
     /// sampled, and the latest of them, which outlives [`CARRY_SPAN`]: see
     /// [`Self::carries`].
@@ -260,7 +250,7 @@ impl PaintWindow {
             self.rates.pop_front();
         }
         let rate = self.rates.iter().map(|(_, rate)| *rate).fold(0.0, f64::max);
-        let trip = self.shortest.or(self.distance).unwrap_or_default();
+        let trip = self.shortest.unwrap_or_default();
         // In range by the clamp, so the cast cannot truncate anything kept.
         ((AHEAD_GAIN * rate * trip.as_secs_f64()) as u64).clamp(AHEAD, AHEAD_MOST)
     }
@@ -391,11 +381,10 @@ impl PaintAhead {
         }
     }
 
-    /// The window, of the attachment the link is now, at its distance now.
+    /// The window, of the attachment the link is now.
     fn window(&self) -> std::sync::MutexGuard<'_, PaintWindow> {
         let mut window = self.window.lock().unwrap();
         window.attach(self.link.attachment());
-        window.distance = self.link.distance();
         window
     }
 
@@ -2397,42 +2386,6 @@ mod tests {
         .await
         .expect("painting the large one made room")
         .unwrap();
-    }
-
-    /// Large rectangles alone, on a link 155 ms away that paints each as it comes:
-    /// with no small one painted the floor holds them to one a round trip, and the
-    /// link's distance in its place widens the bound as a small one's trip would.
-    #[test]
-    fn the_links_distance_stands_in_for_a_small_rectangles_trip() {
-        let far = Duration::from_millis(155);
-        for distance in [None, Some(far)] {
-            let start = Instant::now();
-            let mut window = PaintWindow {
-                distance,
-                ..PaintWindow::default()
-            };
-            let mut now = start;
-            let mut in_flight = std::collections::VecDeque::new();
-            let mut most = 0;
-            for _ in 0..600 {
-                now += Duration::from_millis(17);
-                while in_flight.front().is_some_and(|(due, _)| *due <= now) {
-                    let (due, ticket) = in_flight.pop_front().unwrap();
-                    window.painted(ticket, due);
-                }
-                if let Some(ticket) = window.take(76_000, now) {
-                    in_flight.push_back((now + far, ticket));
-                }
-                most = most.max(in_flight.len());
-            }
-            if distance.is_none() {
-                assert_eq!(most, 1, "held to the floor");
-            } else {
-                // The ten a 17 ms picture takes over the round trip, and no queue.
-                assert!(most >= 10, "{most} in flight");
-                assert!(window.bound(now) < AHEAD_MOST);
-            }
-        }
     }
 
     /// The bound follows how fast the browser paints: no wider than the floor for
