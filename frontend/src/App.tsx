@@ -3,6 +3,7 @@ import { standAlone } from "./displayTab.ts";
 import { gatewayFetch, gatewayPath, gatewayUrl } from "./gateway.ts";
 import { gatewayConfig } from "./gatewayConfig.ts";
 import Instances from "./Instances.tsx";
+import { t } from "./i18n/index.ts";
 import Login from "./Login.tsx";
 import PinLogin from "./PinLogin.tsx";
 import { type PinRefusal, refusalText } from "./pinRefusal.ts";
@@ -34,9 +35,9 @@ if (TAB_DISPLAY !== null) {
 // before the login succeeds.
 //
 // Which login is the gateway's to say, on /api/auth/status: a served gateway's
-// username and password, the proxy in front of it (which logs the browser in
-// before the page asks, so the answer is always yes), or, behind the TUI's
-// control plane, the PIN its access panel shows, which the control plane asks for on any of its origins until the
+// username and password, the proxy in front of it (whose gateway gives the
+// browser its login cookie on that request, without asking for anything), or,
+// behind the TUI's control plane, the PIN its access panel shows, which the control plane asks for on any of its origins until the
 // browser is in. Logged in, its own origin is its landing page, the list of its
 // instances, and an instance origin is that instance's gateway.
 type Gate =
@@ -44,7 +45,8 @@ type Gate =
   | { kind: "password" }
   | { kind: "pin"; problem: string | null }
   | { kind: "instances" }
-  | { kind: "desktop" };
+  | { kind: "desktop" }
+  | { kind: "cookieRefused" };
 
 type AuthStatus = {
   authenticated: boolean;
@@ -60,6 +62,9 @@ type AuthStatus = {
 };
 
 function gateOf(status: AuthStatus): Gate {
+  if (status.login === "header" && !status.authenticated) {
+    return { kind: "cookieRefused" };
+  }
   if (status.login === "pin") {
     return status.authenticated
       ? { kind: "instances" }
@@ -107,8 +112,18 @@ export default function App() {
   const signOut = useRef<string | null>(null);
   const check = useCallback(() => {
     setGate({ kind: "checking" });
-    gatewayFetch("/api/auth/status")
-      .then((res) => res.json() as Promise<AuthStatus>)
+    const ask = () =>
+      gatewayFetch("/api/auth/status").then(
+        (res) => res.json() as Promise<AuthStatus>,
+      );
+    ask()
+      // Where the login is the proxy's, the first answer without a login
+      // carries the cookie that is one, so it is asked once more. A browser
+      // that did not keep the cookie is told no again and stops there, rather
+      // than going round between this and the desktop's 401 for ever.
+      .then((status) =>
+        status.login === "header" && !status.authenticated ? ask() : status,
+      )
       .then((status) => {
         signOut.current = status.signOut ?? null;
         setGate(gateOf(status));
@@ -147,6 +162,12 @@ export default function App() {
       return <PinLogin branding={branding} problem={gate.problem} />;
     case "instances":
       return <Instances onUnauthorized={check} />;
+    case "cookieRefused":
+      return (
+        <div className="login-screen">
+          <p className="login-error">{t("login.cookieRefused")}</p>
+        </div>
+      );
   }
   return (
     <RemoteDesktop

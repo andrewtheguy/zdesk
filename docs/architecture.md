@@ -4565,9 +4565,12 @@ sockets attach by the login the session was claimed under, and a second browser
 takes the session over rather than joins it ([Sessions](#sessions)). So the
 gateway logs each browser in as a password login would, in the same cookie and
 the same in-memory logins, and every guarded route asks for both the secret and
-the cookie. `/api/auth/status` mints the cookie for a browser that has none
-live, which the page asks first, so its answer here is always yes and the page
-never shows a login screen. `/api/auth/login` refuses with 403, as a worker's
+the cookie. `/api/auth/status`, which the page asks first, mints the cookie for
+a browser that has none live, while still answering whether the request had
+one. So the page asks once more after a no, and never shows a login screen: a
+browser that did not keep the cookie is told no again, and the page says it
+did not keep it rather than going round between that and a guarded route's 401.
+`/api/auth/login` refuses with 403, as a worker's
 does. `/api/auth/logout` ends the session as it does after a password login;
 the page then goes to `[server].sign_out_url`, the proxy's own sign-out such as
 oauth2-proxy's `/oauth2/sign_out`, when the config names one, since otherwise the

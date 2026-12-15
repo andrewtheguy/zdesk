@@ -2900,16 +2900,32 @@ impl ConfigFile {
 /// Check a `[server].sign_out_url`: a path on the page's own origin, or an
 /// `https://` address. Nothing else, since it is where a page that served over
 /// HTTPS sends its user next.
-fn parse_sign_out_url(url: &str) -> anyhow::Result<()> {
-    let on_origin = url.starts_with('/') && !url.starts_with("//");
+///
+/// Read as the page's browser reads it, by the WHATWG URL parser `url` implements,
+/// and resolved against an origin standing in for the page's: so a path a browser
+/// would take off the origin, such as `/\other.example/` (a backslash is a slash
+/// there), is told as one, and so is an address the browser would refuse to go
+/// to, which would leave the page where it was after its login had ended.
+fn parse_sign_out_url(value: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
-        on_origin || url.starts_with("https://"),
-        "{url:?} is neither a path such as /oauth2/sign_out nor an https:// address"
+        !value.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "{value:?} has a space or a control character in it"
     );
-    anyhow::ensure!(
-        !url.chars().any(|c| c.is_whitespace() || c.is_control()),
-        "{url:?} has a space or a control character in it"
-    );
+    let page = url::Url::parse("https://gateway.invalid/").expect("a valid URL");
+    let resolved = page
+        .join(value)
+        .with_context(|| format!("{value:?} is not a URL"))?;
+    if url::Url::parse(value).is_ok() {
+        anyhow::ensure!(
+            resolved.scheme() == "https" && resolved.host().is_some(),
+            "{value:?} is not an https:// address"
+        );
+    } else {
+        anyhow::ensure!(
+            value.starts_with('/') && resolved.origin() == page.origin(),
+            "{value:?} is not a path on the page's origin, such as /oauth2/sign_out"
+        );
+    }
     Ok(())
 }
 
@@ -4204,9 +4220,20 @@ mod tests {
             format!("auth_secret_hash = \"{secret}\""),
             "zdesk password auth-secret",
         );
-        for url in ["http://example.com/out", "//example.com/out", "out", "/a b"] {
+        // Literal TOML strings, so a backslash reaches the check as it is.
+        for url in [
+            "http://example.com/out",
+            "//example.com/out",
+            "/\\example.com/out",
+            "/\\/example.com/out",
+            "out",
+            "/a b",
+            "https://",
+            "https://example.com:abc/out",
+            "javascript:alert(1)",
+        ] {
             refused(
-                format!("auth_secret_hash = \"{value}\"\nsign_out_url = \"{url}\""),
+                format!("auth_secret_hash = \"{value}\"\nsign_out_url = '{url}'"),
                 "sign_out_url",
             );
         }

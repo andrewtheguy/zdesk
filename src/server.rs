@@ -509,7 +509,12 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> bool {
 /// requests the browser sends it with, which is why a base path is for an origin
 /// whose other paths are trusted as much as the gateway (docs/architecture.md).
 fn cookie_flags(headers: &HeaderMap, base_path: &str) -> String {
-    let https = forwarded_https(headers);
+    // The first value, not [`forwarded_https`]'s one: what a proxy says of the
+    // scheme only decides the flag here, and only `require_secret` lets nobody
+    // in on it.
+    let https = headers
+        .get("x-forwarded-proto")
+        .is_some_and(|proto| proto.as_bytes() == b"https");
     let path = if base_path.is_empty() { "/" } else { base_path };
     let secure = if https { "; Secure" } else { "" };
     format!("HttpOnly; SameSite=Strict; Path={path}{secure}")
@@ -693,8 +698,11 @@ struct StatusResponse {
 ///
 /// On a gateway whose login is the proxy's, the request has already shown the
 /// proxy's secret ([`require_secret`]), so a browser without a live login is
-/// given one here, in the same cookie a password login sets: the answer is always
-/// yes, and the cookie is what tells this browser's session apart from another's.
+/// given one here, in the same cookie a password login sets: the cookie is what
+/// tells this browser's session apart from another's. The answer still says
+/// whether this request had one, so the page asks again, once, and a browser that
+/// did not keep the cookie is told no a second time rather than sent round
+/// between this and a 401 for ever.
 async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let authenticated = authenticate(&state, &headers);
     let Some(secret) = state.config.auth.header_secret() else {
@@ -706,7 +714,7 @@ async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Re
         .into_response();
     };
     let status = Json(StatusResponse {
-        authenticated: true,
+        authenticated,
         login: Some("header"),
         sign_out: secret.sign_out().map(str::to_owned),
     });
@@ -1517,7 +1525,8 @@ mod tests {
         );
         assert_eq!(
             text(status).await,
-            r#"{"authenticated":true,"login":"header","signOut":"/oauth2/sign_out"}"#
+            r#"{"authenticated":false,"login":"header","signOut":"/oauth2/sign_out"}"#,
+            "no login came with the request"
         );
         let cookie = set_cookie.split(';').next().unwrap().to_owned();
         let mut logged_in = https();
@@ -1529,6 +1538,10 @@ mod tests {
         assert!(
             !again.headers().contains_key(header::SET_COOKIE),
             "a live login is kept"
+        );
+        assert_eq!(
+            text(again).await,
+            r#"{"authenticated":true,"login":"header","signOut":"/oauth2/sign_out"}"#
         );
         let targets = send("GET", "/zdesk/api/targets", logged_in.clone())
             .await
@@ -1554,6 +1567,37 @@ mod tests {
         assert_eq!(logout.status(), StatusCode::OK);
         let targets = send("GET", "/zdesk/api/targets", logged_in).await.unwrap();
         assert_eq!(targets.status(), StatusCode::UNAUTHORIZED, "logged out");
+    }
+
+    /// A password login's cookie is `Secure` when the first `X-Forwarded-Proto` says
+    /// `https`, however many the proxies in front sent.
+    #[tokio::test]
+    async fn a_login_cookie_is_secure_by_the_first_forwarded_proto() {
+        use tower::ServiceExt as _;
+
+        let app = router(router_config(), Throughput::default(), None);
+        for (protos, secure) in [
+            (vec!["https"], true),
+            (vec!["https", "http"], true),
+            (vec!["http", "https"], false),
+            (vec![], false),
+        ] {
+            let mut request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/auth/login")
+                .header(header::CONTENT_TYPE, "application/json");
+            for proto in &protos {
+                request = request.header("x-forwarded-proto", *proto);
+            }
+            let body = r#"{"username":"admin","password":"hunter22"}"#;
+            let response = app
+                .clone()
+                .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+                .await
+                .unwrap();
+            let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            assert_eq!(cookie.ends_with("; Secure"), secure, "{protos:?}: {cookie}");
+        }
     }
 
     /// `/api/throughput` is behind the login, reads back from the gateway's clock, and is a 404
