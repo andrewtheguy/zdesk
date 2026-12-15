@@ -285,9 +285,8 @@ const PAINT_WINDOW_GRACE: Duration = Duration::from_millis(500);
 /// [`PaintTracker::sent`]'s decision about a batch's queue budget.
 ///
 /// Queueing, not distance: how long the oldest batch has been owed or the last
-/// one took, whichever is longer, less the link's distance — its ping round trip,
-/// or until a pong has measured one the fastest acknowledgment this socket has
-/// returned. The last one's time matters because a client far enough behind
+/// one took, whichever is longer, less the link's distance
+/// ([`PaintTracker::distance`]). The last one's time matters because a client far enough behind
 /// is sent to in lock-step, and then owes nothing at the moment of every write. Measured at 100 ms of round trip
 /// with no bandwidth limit, holding every batch's budget until its receipt capped
 /// an attachment at 22 Mbit/s that carried 65 without it — the budget divided by
