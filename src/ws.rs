@@ -499,10 +499,18 @@ impl PaintTracker {
     }
 
     /// How long an acknowledgment takes on this link however little is queued:
-    /// its baseline, or until a pong has measured one the fastest acknowledgment
-    /// this socket has returned, and none before either.
+    /// the lower of its baseline and the fastest acknowledgment this socket has
+    /// returned, whichever it has, and none before either. The lower, because the
+    /// pings travel behind the batches: on a link kept full for longer than
+    /// [`BASELINE_WINDOW`] every round trip in the baseline carries the queue, and
+    /// a distance that grew with it would let the window admit more the fuller the
+    /// link got. The fastest acknowledgment is never forgotten, so it cannot.
     fn distance(&self) -> Duration {
-        self.baseline().or(self.fastest).unwrap_or_default()
+        [self.baseline(), self.fastest]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or_default()
     }
 
     /// A pong came back carrying `sequence`: everything written up to that batch
@@ -2496,6 +2504,32 @@ mod tests {
         tokio::time::advance(far + PAINT_LAG_LIMIT).await;
         assert!(paint.admits_a_batch());
         tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(!paint.admits_a_batch());
+    }
+
+    /// A link kept full for longer than the baseline's window has only queued
+    /// pings left in it, and the queue must not come to count as distance: the
+    /// fastest acknowledgment, from before the link filled, still bounds it.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_kept_full_does_not_widen_the_lag_limit() {
+        let near = Duration::from_millis(20);
+        let queued = Duration::from_millis(800);
+        let mut paint = PaintTracker::default();
+        let ping = paint.pinged(0);
+        paint.sent(1, Vec::new());
+        tokio::time::advance(near).await;
+        paint.ponged(&ping);
+        paint.acknowledge(1, 0, 0);
+        for _ in 0..10 {
+            let ping = paint.pinged(1);
+            tokio::time::advance(queued).await;
+            paint.ponged(&ping);
+            tokio::time::advance(Duration::from_secs(7)).await;
+        }
+        assert_eq!(paint.baseline(), Some(queued));
+        assert_eq!(paint.distance(), near);
+        paint.sent(2, Vec::new());
+        tokio::time::advance(near + PAINT_LAG_LIMIT + Duration::from_millis(1)).await;
         assert!(!paint.admits_a_batch());
     }
 

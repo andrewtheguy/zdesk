@@ -2881,10 +2881,11 @@ and logs those measurements with the attachment totals. A socket generation trav
 completion from a dead attachment cannot acknowledge a new one. This is the
 measurement contract for application-level backpressure, and the gateway acts on
 it three times: the paint window in `ws.rs` holds the next batch when too many are
-owed or the oldest is owed too long past the link's distance (its ping round trip,
-or before a pong its fastest acknowledgment: no acknowledgment comes back sooner,
-and counted from the sending, a link whose round trip came near the limit was held
-to one batch a round trip), on a `wlshare` target the same measurement —
+owed or the oldest is owed too long past the link's distance (the lower of its
+ping round trip and its fastest acknowledgment: no acknowledgment comes back
+sooner, and counted from the sending, a link whose round trip came near the limit
+was held to one batch a round trip; the lower, because pings queue behind the
+batches and a link kept full would otherwise widen its own limit), on a `wlshare` target the same measurement —
 published through `LinkFeedback` and held into wlshare's fence echoes — moves
 wlshare's quality before the window ever parks, and it decides when a batch's
 share of `QUEUE_BUDGET` (see
