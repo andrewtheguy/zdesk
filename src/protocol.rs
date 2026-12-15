@@ -331,6 +331,16 @@ pub enum ClientMsg {
     /// input meanwhile. Attachment transport, consumed by `ws`; engines never see
     /// it.
     Ping { n: u32 },
+    /// Whether the page that holds the session is hidden: its tab in the
+    /// background, its window minimised or covered, its screen locked. Sent by
+    /// that page whenever this changes and once when its session socket
+    /// connects; a display's tab of its own sends none.
+    ///
+    /// Acted on by the VNC engine on a Standard Mac, which turns the Mac's unasked
+    /// updates off while the page is hidden and arms them again when it shows, as
+    /// Apple's viewer does while its window is minimised, covered or hidden. Every
+    /// other engine ignores it.
+    Visibility { hidden: bool },
     /// Pick a target from the post-login picker and start a session against it.
     /// Handled by the session layer (spawns the engine for `target`), never
     /// forwarded to an engine. `target` is a `[[targets]]` profile name.
@@ -2633,6 +2643,10 @@ mod tests {
                 queued_ms: 7,
                 draw_ms: 13
             }
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"visibility","hidden":true}"#).unwrap(),
+            ClientMsg::Visibility { hidden: true }
         ));
         assert!(matches!(
             serde_json::from_str::<ClientMsg>(r#"{"type":"clipboardRequest"}"#).unwrap(),

@@ -2975,6 +2975,23 @@ export function useRemoteDesktop(
     };
   }, [mode, status]);
 
+  // Tell the gateway whether this page is hidden, so a Standard Mac's picture
+  // pauses while nobody can see it, as Apple's viewer does. Once at every connect
+  // too: a page that reattaches, or takes the session over, says where it stands
+  // in place of the one before it, which may have gone hidden. The page holding
+  // the session only: a display's tab of its own has no session socket, and the
+  // sessions that have one are not paused by it.
+  useEffect(() => {
+    if (tabDisplay !== null || mode !== "desktop" || status !== "connected") {
+      return;
+    }
+    const report = () =>
+      sendRef.current({ type: "visibility", hidden: document.hidden });
+    document.addEventListener("visibilitychange", report);
+    report();
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [tabDisplay, mode, status]);
+
   // Report the height (CSS px) of chrome docked over the bottom of the canvas
   // — the on-screen keyboard. Re-clamps the touch view so the covered strip is
   // excluded: the desktop can pan up above it and the gesture cursor won't

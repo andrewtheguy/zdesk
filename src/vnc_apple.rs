@@ -392,6 +392,12 @@ pub const PUSH_INTERVAL_STANDARD_US: u32 = 0;
 /// push before the stream is up and across a display change.
 pub const PUSH_INTERVAL_MEDIA_US: u32 = 1_000_000;
 
+/// The interval that turns the Mac's unasked updates off: the all-ones word, which
+/// the daemon records as no pushes at all. What Apple's viewer arms while its
+/// session is paused, its window minimised, covered or hidden, and what a Standard
+/// session arms while its page is hidden ([`crate::protocol::ClientMsg::Visibility`]).
+pub const PUSH_PAUSED: u32 = u32::MAX;
+
 /// `AutoFrameBufferUpdate`: arm Apple's optional server-driven updates, at most
 /// one each `interval_us`.
 ///
