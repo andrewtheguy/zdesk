@@ -298,6 +298,10 @@ pub struct Coded {
 
 /// Code `run` as PNGs, cut where its tiles go from fitting a palette to not, so a
 /// photograph beside text does not take the text's tiles to RGB with it.
+///
+/// Each tile is weighed alone, so adjacent tiles that each fit a palette but
+/// together hold more than [`PALETTE`] colours are one PNG of RGB: still lossless,
+/// only larger than a palette's would be.
 fn code_run(run: &Run) -> anyhow::Result<Vec<Coded>> {
     let (width, height) = (usize::from(run.rect.w()), usize::from(run.rect.h()));
     let tile = usize::from(TILE);

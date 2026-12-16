@@ -1034,7 +1034,9 @@ RDP host's bitmap updates.
   a mobile device or high motion.
 - **A row's run is few images.** A round takes, row by row, each run of owed tiles,
   and cuts it where its tiles go from a palette to RGB, so a row of text is one
-  palette PNG and a photograph in it one RGB PNG. Runs are coded on every core
+  palette PNG and a photograph in it one RGB PNG. Each tile is weighed alone, so
+  adjacent tiles that each fit a palette but together hold more than 256 colours
+  are one RGB PNG: lossless still, only larger. Runs are coded on every core
   (rayon).
 - **The coder is a crate.** PNG is `png` at its fast compression, a palette
   unfiltered and RGB with each row's filter chosen. It is pure Rust, so the gateway
@@ -2241,7 +2243,9 @@ painted it back under the bound. While the window is full the engine goes on
 reading its remote into the mirror, so the damage merges there, and the round the
 painting lets go carries the newest pixels of every tile that changed meanwhile,
 each once. A slower link gets fewer updates of the current picture, each
-lossless, and what is queued is never more than the window holds. The painting that brings the window back
+lossless. The window admits the next round rather than bounding the one taken: a
+round past it, a whole screen of PNG on a slow link's 32 KiB floor among them, is
+queued whole, and nothing more is taken until it is painted. The painting that brings the window back
 under its bound wakes the engine (`VideoSink::round_returned`), so a round is never
 left waiting for the next frame boundary.
 

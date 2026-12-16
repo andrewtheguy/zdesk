@@ -1158,7 +1158,7 @@ impl StandardUnit {
 
 /// A rectangle of the desktop in the tiles this gateway codes ([`crate::tiles`]),
 /// carried as a `TILE` record inside a [`batch`] frame: where it is, and its image, a
-/// row's run of 64×64 tiles as one JPEG or one PNG.
+/// row's run of 64×64 tiles as one PNG.
 ///
 /// The contract every client implements:
 ///
@@ -1168,8 +1168,8 @@ impl StandardUnit {
 /// - A record is drawn on the desktop's canvas where it says, in its turn: each
 ///   replaces what the canvas held there whatever it held, and none depends on another,
 ///   so a client draws them in order, and decodes them in any.
-/// - A JPEG record is the lossy pass of tiles that are still changing, and the gateway
-///   sends them again as PNG once they are still; a PNG record is lossless.
+/// - A PNG record is lossless, and is the tiles' final picture: nothing is sent
+///   again for them until they change.
 /// - A client acknowledges a batch when it has drawn it and not before: the gateway
 ///   sends the next tiles as the client paints, which is how the picture follows the
 ///   client's link.
