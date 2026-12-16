@@ -19,7 +19,9 @@
 //!   send the withheld key first, as the Alt it is on the remote.
 //! - **Windows' Control.** Windows reports AltGr as Control and Alt, and its
 //!   Control press arrives first; AltGr's own press lets it go again, and its
-//!   release is then not sent.
+//!   release is then not sent. Only the right-hand level key does so, AltGr's
+//!   place: a Mac's left Option held with Control leaves Control held, while its
+//!   right Option takes a Control held before it for Windows' and lets it go.
 //! - **Dead keys.** A dead key types nothing of its own: its press is dropped,
 //!   and the key after it reports the character the two make.
 //! - **Shortcuts.** With Control, Alt or Super held, a letter or other ASCII
@@ -30,6 +32,9 @@
 //!
 //! A key with no character — Enter, an arrow, a modifier, one the page sent
 //! without one — and every key of the numeric keypad keep the US table.
+//!
+//! A level key sent as Alt stays Alt until it is let go of: a character typed
+//! under it after an arrow goes out with Alt held, as a shortcut would.
 
 use std::collections::HashMap;
 
@@ -69,13 +74,16 @@ pub fn press(
 ) -> Vec<(bool, u32)> {
     let mut out = Vec::new();
     if key == "AltGraph" && is_alt(&code) {
-        if let Some(control) = held.get_mut("ControlLeft")
+        if code == "AltRight"
+            && let Some(control) = held.get_mut("ControlLeft")
             && *control != WITHHELD
         {
             out.push((false, *control));
             *control = WITHHELD;
         }
-        held.insert(code, WITHHELD);
+        // A repeat keeps what the first press made of it: an Alt already sent
+        // is still the one to let go of.
+        held.entry(code).or_insert(WITHHELD);
         return out;
     }
     if key == "Dead" {
@@ -100,7 +108,9 @@ pub fn press(
                 };
                 Some(keysym_of(cased))
             } else {
-                positional
+                // Cased by Shift alone, like a letter: Caps Lock must not make
+                // Control+Z Control+Shift+Z.
+                keymap::keysym(&code, shift)
             }
         }
         Some(c) => Some(keysym_of(c)),
@@ -112,6 +122,14 @@ pub fn press(
         }
     };
     if let Some(sym) = sym {
+        // A repeat that types something else -- AltGr let go of while Q repeats
+        // -- lets go of what it typed before, or that stays down on the remote.
+        if let Some(&before) = held.get(&code)
+            && before != WITHHELD
+            && before != sym
+        {
+            out.push((false, before));
+        }
         held.insert(code, sym);
         out.push((true, sym));
     }
@@ -269,6 +287,50 @@ mod tests {
         assert_eq!(release_level(&mut held), [(true, 0xFFE9)]);
         assert!(release_level(&mut held).is_empty());
         assert_eq!(held.get("AltLeft"), Some(&0xFFE9));
+    }
+
+    #[test]
+    fn a_repeat_that_types_something_else_lets_go_of_what_it_typed() {
+        let mut held = HashMap::new();
+        down("ControlLeft", "Control", &mut held);
+        down("AltRight", "AltGraph", &mut held);
+        // German AltGr+Q, then AltGr let go of while Q repeats.
+        assert_eq!(down("KeyQ", "@", &mut held), [(true, u32::from('@'))]);
+        up("AltRight", &mut held);
+        up("ControlLeft", &mut held);
+        assert_eq!(
+            down("KeyQ", "q", &mut held),
+            [(false, u32::from('@')), (true, u32::from('q'))]
+        );
+        assert_eq!(up("KeyQ", &mut held), Some(u32::from('q')));
+    }
+
+    #[test]
+    fn a_level_key_sent_as_alt_stays_alt_through_its_repeats() {
+        let mut held = HashMap::new();
+        down("AltLeft", "AltGraph", &mut held);
+        down("ArrowLeft", "ArrowLeft", &mut held);
+        assert!(down("AltLeft", "AltGraph", &mut held).is_empty());
+        assert_eq!(up("AltLeft", &mut held), Some(0xFFE9));
+    }
+
+    #[test]
+    fn a_macs_left_option_leaves_control_held() {
+        let mut held = HashMap::new();
+        down("ControlLeft", "Control", &mut held);
+        assert!(down("AltLeft", "AltGraph", &mut held).is_empty());
+        assert_eq!(held.get("ControlLeft"), Some(&0xFFE3));
+    }
+
+    #[test]
+    fn caps_lock_leaves_a_non_latin_shortcut_unshifted() {
+        let mut held = HashMap::new();
+        down("ControlLeft", "Control", &mut held);
+        // Caps Lock on: the engine's positional keysym is Z, the shortcut z.
+        assert_eq!(
+            press("KeyZ".into(), "Я", false, keysym("KeyZ", true), &mut held),
+            [(true, u32::from('z'))]
+        );
     }
 
     #[test]
