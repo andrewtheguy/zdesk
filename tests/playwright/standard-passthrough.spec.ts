@@ -579,26 +579,33 @@ async function combinedAdaptiveHolds(page: Page): Promise<void> {
     w: right,
     h: bottom,
   });
-  // A picture of each screen decoded: a rectangle drawn on each region, and
-  // batches painted.
-  const drawnOn = (region: (typeof regions)[number]) =>
-    rects(seen).some(
-      (r) =>
-        r.kind !== "tables" &&
-        r.x < region.pixels.x + region.pixels.w &&
-        r.x + r.w > region.pixels.x &&
-        r.y < region.pixels.y + region.pixels.h &&
-        r.y + r.h > region.pixels.y,
-    );
+  // A picture of each screen decoded: the first batch drawing on each region,
+  // and the page's acknowledgment of the later of them, so neither screen's
+  // decode is left unchecked by the faults below.
+  const firstDrawnOn = (region: (typeof regions)[number]) =>
+    seen.batches.find((batch) =>
+      batch.rects.some(
+        (r) =>
+          r.kind !== "tables" &&
+          r.x < region.pixels.x + region.pixels.w &&
+          r.x + r.w > region.pixels.x &&
+          r.y < region.pixels.y + region.pixels.h &&
+          r.y + r.h > region.pixels.y,
+      ),
+    )?.sequence;
   await expect
-    .poll(() => regions.every(drawnOn), {
+    .poll(() => regions.every((region) => firstDrawnOn(region) !== undefined), {
       message: "a rectangle drawn on every screen",
       timeout: 30_000,
     })
     .toBe(true);
+  const drawn = Math.max(...regions.map((region) => firstDrawnOn(region) ?? 0));
   await expect
-    .poll(() => seen.acknowledged.length, { timeout: 20_000 })
-    .toBeGreaterThan(0);
+    .poll(() => Math.max(0, ...seen.acknowledged), {
+      message: "both screens' pictures painted",
+      timeout: 20_000,
+    })
+    .toBeGreaterThanOrEqual(drawn);
 
   expect(seen.connected).toEqual({
     render: "Combined Display, the Mac's Adaptive picture, passed through",
