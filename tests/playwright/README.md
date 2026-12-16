@@ -42,6 +42,10 @@ desktop the last `resize` announced — and checks that no tile outran the
 `tilesStart` that begins the picture, that the whole desktop is covered, that no
 `videoFormat` is sent, and that the page acknowledges the batches.
 
+`opening-size.spec.ts` is the size an RDP session that follows the window opens
+at, for a window at 1x and at 2x and for a tablet: that the `connect` names the
+size the page's `viewport` states, and that the desktop is announced at no other.
+
 `egfx-passthrough.spec.ts` is an RDP host's graphics pipeline passed for the page
 to compose, read from the same socket: that `graphicsStart` comes ahead of the
 first `GRAPHICS` record, that every record is whole commands by their own
@@ -296,7 +300,14 @@ ZDESK_PLAYWRIGHT_EGFX_TARGET='win' \
 bunx playwright test '/egfx-passthrough\.spec\.ts$'
 ```
 
-Its H.264 case, ALPHA, starts a target with the pipeline on, named by
+The opening-size spec takes the same opt-in, for a target with no `size`:
+
+```sh
+ZDESK_PLAYWRIGHT_EGFX_TARGET='win' \
+bunx playwright test '/opening-size\.spec\.ts$'
+```
+
+The passthrough spec's H.264 case, ALPHA, starts a target with the pipeline on, named by
 `ZDESK_PLAYWRIGHT_EGFX_H264_TARGET`, with the picker's H.264 region, which the
 page composes. The host draws H.264 only where the desktop
 moves like video, so it needs a video playing on the host:
