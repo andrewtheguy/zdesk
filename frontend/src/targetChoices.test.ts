@@ -204,12 +204,31 @@ test("only what the target's type offers has a row", () => {
   const rdp = targetOptions(RDP, undefined, ABLE);
   // Its pipeline is passed in every session, which is said rather than offered.
   assert.equal(rdp.pictures, null);
-  assert.ok(rdp.passed);
+  assert.equal(rdp.stated?.heading, "Passthrough");
   assert.deepEqual(formats(rdp), ["opus", "flac"]);
-  // A plain VNC server has nothing to choose.
+  // A plain VNC server has nothing to choose, and is said to be the gateway's
+  // lossless tiles, as is an RDP host's bitmap path.
   const plain = targetOptions(target({}), undefined, ABLE);
   assert.equal(plain.pictures, null);
   assert.equal(plain.soundRow, null);
+  for (const tiled of [
+    plain,
+    targetOptions(
+      target({ protocol: "rdp", audio: true, camera: true, microphone: true }),
+      undefined,
+      ABLE,
+    ),
+  ]) {
+    assert.deepEqual(
+      [tiled.stated?.heading, tiled.stated?.label],
+      ["Picture", "Lossless tiles"],
+    );
+    assert.match(
+      tiled.stated?.note ?? "",
+      /low-bandwidth link or a mobile device, nor for high motion/,
+    );
+    assert.equal(tiled.choices.passthrough, null);
+  }
   // wlshare's picture is one of its four, its video first, and its sound a choice.
   const wlshare = targetOptions(WLSHARE, undefined, ABLE);
   assert.deepEqual(pictures(wlshare), [
@@ -256,8 +275,12 @@ test("a Standard Mac's picture is its Adaptive picture passed, or the gateway's 
     first.pictures?.[0].label ?? "",
     /^Apple's Adaptive, passed through/,
   );
-  assert.match(first.pictures?.[1].label ?? "", /^Gateway adaptive/);
-  assert.match(first.pictures?.[1].note ?? "", /lossless once it has settled/);
+  assert.equal(first.pictures?.[1].label, "Full quality, lossless (beta)");
+  assert.match(
+    first.pictures?.[1].note ?? "",
+    /lossless PNG tiles.*not recommended on a low-bandwidth link or a mobile device, nor for high motion/,
+  );
+  assert.equal(first.stated, null, "a Standard Mac's picture is a choice");
   // Nothing remembered is the first; a remembered null is the gateway's tiles.
   assert.equal(
     targetOptions(STANDARD, { standardView: "one" }, ABLE).choices.passthrough,
@@ -327,7 +350,7 @@ test("a Mac's picture is its HEVC passed or its H.264 passed", () => {
     ["apple-h264", false],
   ]);
   assert.equal(options.choices.passthrough, "apple-media", "the first");
-  assert.equal(options.passed, null);
+  assert.equal(options.stated, null);
   for (const chosen of ["apple-media", "apple-h264"] as const) {
     const again = targetOptions(
       HIGH_PERFORMANCE,
@@ -767,8 +790,8 @@ test("an RDP host's pipeline is always passed, and needs a page that composes it
   // remembered.
   const able = targetOptions(RDP, { passthrough: "apple-media" }, ABLE);
   assert.equal(able.pictures, null, "no choice");
-  assert.equal(able.passed?.label, "Always passed through");
-  assert.match(able.passed?.note ?? "", /egfx is on/);
+  assert.equal(able.stated?.label, "Always passed through");
+  assert.match(able.stated?.note ?? "", /egfx is on/);
   assert.equal(able.choices.passthrough, null, "passed without being named");
   assert.equal(able.blocked, null);
 
@@ -776,7 +799,7 @@ test("an RDP host's pipeline is always passed, and needs a page that composes it
   // target: nothing stands in.
   const unable = targetOptions(RDP, undefined, UNABLE);
   assert.match(unable.blocked ?? "", /WebGL 2/);
-  assert.ok(unable.passed);
+  assert.ok(unable.stated);
 });
 
 /** A target's ways of drawing the pipeline, as `[value, disabled]`. */
@@ -861,7 +884,7 @@ test("a browser that cannot compose plays the host's H.264 full screen, and noth
     ["adaptive-region", true],
   ]);
   assert.match(options.pipelines?.[0].note ?? "", /WebGL 2/);
-  assert.match(options.passed?.note ?? "", /full screen/);
+  assert.match(options.stated?.note ?? "", /full screen/);
 
   // One that composes but takes no H.264 as video has full screen greyed.
   const composeOnly = targetOptions(

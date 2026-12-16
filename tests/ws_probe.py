@@ -126,7 +126,7 @@ def batch_records(frame: bytes) -> int:
             parts.append(f"adaptive {kind} {w}x{h}+{x}+{y} {length}B")
             at += 13 + length
         elif op == 0x06:
-            image = {1: "jpeg", 2: "png", 4: "still", 5: "median", 6: "webp"}.get(frame[at + 1], "?")
+            image = {2: "png", 4: "still", 5: "median", 6: "webp"}.get(frame[at + 1], "?")
             x, y, w, h = rect(at + 2)
             length = int.from_bytes(frame[at + 10 : at + 14], "little")
             parts.append(f"tile {image} {w}x{h}+{x}+{y} {length}B")

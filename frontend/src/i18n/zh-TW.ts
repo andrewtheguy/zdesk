@@ -282,9 +282,12 @@ export const zhTW: Messages = {
   "choice.kind.lossless.note":
     "桌面靜止後即精確，或全程精確，位元組數是自適應畫面的許多倍。逐步無損的畫面建議使用 Wi-Fi 或更好的連線，完全無損的畫面建議使用有線連線；不建議在手機或平板上使用。",
   "choice.noteSeparator": "",
-  "choice.gatewayAdaptive": "閘道自適應，逐步無損",
-  "choice.gatewayAdaptive.note":
-    "Mac 的無損 Full 品質，由閘道編碼為配合這個瀏覽器連線的圖塊：區域變化時為 JPEG，穩定後即無損。這個瀏覽器回來後會繼續。",
+  "choice.appleFull": "Full 品質，無損（beta）",
+  "choice.appleFull.note":
+    "Mac 的無損 Full 品質，以無損 PNG 圖塊傳送到這個瀏覽器：每處變化立即精確，連線較慢時更新較少。位元組數是 Adaptive 畫面的許多倍：不建議在低頻寬連線或行動裝置上使用，也不建議用於大面積畫面頻繁變化的高動態內容，例如影片。這個瀏覽器回來後會繼續。",
+  "choice.gatewayTiles": "無損圖塊",
+  "choice.gatewayTiles.note":
+    "閘道以無損 PNG 圖塊傳送這個桌面：每處變化立即精確，連線較慢時更新較少。不建議在低頻寬連線或行動裝置上使用，也不建議用於大面積畫面頻繁變化的高動態內容，例如影片。",
   "choice.size.window": "這個視窗的大小",
   "choice.size.window.note": "桌面會隨視窗的變化而調整。",
   "choice.size.screen": "這個螢幕的大小",

@@ -472,7 +472,6 @@ pub fn batch_records(frame: &[u8]) -> Vec<BatchRecord> {
                 let image = frame[start..start + len].to_vec();
                 assert!(!image.is_empty(), "a tile with no image");
                 let is_format = match format {
-                    batch::TILE_JPEG => image.starts_with(&[0xff, 0xd8]),
                     batch::TILE_PNG => image.starts_with(b"\x89PNG"),
                     // A WebP file: RIFF, its length, WEBP.
                     batch::TILE_WEBP => {

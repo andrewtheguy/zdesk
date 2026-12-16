@@ -45,11 +45,9 @@ picture a session started with it passes for the page to decode.
 
 The rest is decoded in the gateway and sent as tiles: a plain VNC server's
 desktop, an RDP host's bitmap path (`egfx = false`) and a Standard Mac's Full
-quality, in 64×64 tiles, each changed tile an image the browser decodes on its
-own, PNG where it holds few enough colours to be lossless and JPEG at the target's
-quality where it does not, every changed tile a coarse JPEG where the link would
-take too long to carry them, and a JPEG tile sent again as PNG once it is still —
-see [The tiles](#the-tiles).
+quality, in 64×64 tiles, each changed tile a lossless PNG the browser decodes on
+its own, a slower link getting fewer of them — see [The tiles](#the-tiles). They
+are not meant for a low-bandwidth link, a mobile device or high motion.
 How a session's desktop is sized, whether it takes the remote's sound, which of
 the Mac's or wlshare's streams it passes, how an RDP host draws its pipeline, and
 whether the remote is offered this browser's camera and microphone are chosen at
@@ -122,11 +120,11 @@ camera and microphone, and how its picture reaches the browser.
 
 | Server | Target | Displays | Sound | Camera and microphone | Picture |
 |---|---|---|---|---|---|
-| Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality, H.264 full screen (beta) or H.264 region (alpha); lossless when the host's policy requests it; tiles from the gateway on the bitmap path |
+| Windows 10 and 11's Remote Desktop | `rdp` | one desktop spanning the host's screens, following the window at its density; or up to two virtual displays, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | Opus or FLAC | yes, experimental | the graphics pipeline passed through, high quality, H.264 full screen (beta) or H.264 region (alpha); lossless when the host's policy requests it; lossless tiles from the gateway on the bitmap path |
 | macOS Screen Sharing, High Performance | `vnc`, `subtype = "ard-high-performance"` | one virtual display, following the window at its density; or two, switched from the picker or, on *All Displays*, the second shown in a browser tab of its own (beta) | AAC-ELD, always | no | the Mac's HEVC or its H.264 (beta), passed through |
-| macOS Screen Sharing, Standard | `vnc`, `subtype = "ard"`, the unofficial `virtual_display = true` included | the Mac's physical displays, one or all, at their own size and density; the unofficial virtual display follows the window | none | no | tiles from the gateway of the Mac's lossless Full quality, which settle to lossless; or the Mac's Adaptive picture, passed through |
+| macOS Screen Sharing, Standard | `vnc`, `subtype = "ard"`, the unofficial `virtual_display = true` included | the Mac's physical displays, one or all, at their own size and density; the unofficial virtual display follows the window | none | no | the Mac's Adaptive picture, passed through; or lossless tiles from the gateway of the Mac's lossless Full quality (beta) |
 | wlshare on Linux | `vnc`, `subtype = "wlshare"` | the compositor's outputs, switched from the picker or, on *All Displays* over two of them, the second shown in a browser tab of its own (beta); a headless one follows the window at its density | Opus or FLAC | yes, experimental | its own H.264 of the whole desktop, passed through, paced to the browser's link |
-| any other VNC server, not prioritized | `vnc` | one framebuffer at the size the server says, at 1x, never resized from the browser | none | no | tiles from the gateway |
+| any other VNC server, not prioritized | `vnc` | one framebuffer at the size the server says, at 1x, never resized from the browser | none | no | lossless tiles from the gateway |
 
 The three native servers have these in common:
 
@@ -193,10 +191,10 @@ and a host that does not draw one ends the session
 Screen Sharing's Standard mode (`ard`, including the unofficial
 `virtual_display = true`) shows the Mac's screens one at a time or, on its
 physical screens, all at once as Combined Display, as the session was started at
-the picker. Its picture is the Mac's Full quality, lossless zlib, which the
+the picker. Its picture is the Mac's Full quality (beta), lossless zlib, which the
 gateway inflates and sends as [the tiles](#the-tiles), as it
-sends any VNC server's desktop: JPEG while a region changes and lossless once it has
-settled, on one screen, on the virtual display, and on Combined Display (alpha);
+sends any VNC server's desktop: every changed tile a lossless PNG at once, on one
+screen, on the virtual display, and on Combined Display (alpha);
 see [A Standard Mac's Combined Display](#a-standard-macs-combined-display). No other
 target has a combined view. Either view can instead be started
 with the Mac's own Adaptive picture, passed: the Mac is asked for Adaptive
@@ -265,7 +263,7 @@ whose bitmap updates are sent as tiles by the gateway.
   them, so it has no crate under `crates/`. It has no threads, needs no shared
   memory, and builds on stable. There is no H.264 module: every H.264 stream,
   a Mac's and wlshare's, is the browser's own decoder's, and greyed at the
-  picker where it has none ([the codec](#the-codec)). Nor a module for the tiles: each is a JPEG or a PNG
+  picker where it has none ([the codec](#the-codec)). Nor a module for the tiles: each is a PNG
   the browser decodes itself (`createImageBitmap`). Nor for sound: Opus, a Mac's
   AAC-ELD and FLAC are each the browser's `AudioDecoder`'s
   ([Lossless sound](#lossless-sound)). Do not fold one module into another, or
@@ -461,24 +459,20 @@ A session's picture reaches the browser one of two ways, both ordinary:
   asks to pass joins them with a rule of its own; do not refuse it on this
   rule's account.
 - **Coded here** as tiles ([The tiles](#the-tiles)): the desktop in 64×64 tiles,
-  a changed tile a PNG where it holds few enough colours to be lossless and a JPEG at
-  the target's quality where it does not, a coarse JPEG first where the link is
-  slow, a JPEG tile sent again as PNG once it is still, and every tile sent as fast
-  as the browser paints them. The coders are
-  the `jpeg-encoder` and `png` crates, both pure Rust, and the browser decodes both
+  every changed tile a lossless PNG, of a palette where it holds few enough colours
+  and of RGB where it does not, and every tile sent as fast as the browser paints
+  them. The coder is the `png` crate, pure Rust, and the browser decodes the
   images itself.
 
-The goal of either way is a picture that settles to lossless wherever the source
-is lossless: a region that has stopped changing ends up on the page losslessly, as
-the remote has it, and the link is fitted while it moves, not after. The tiles do
-this for every source they code, a plain VNC server's ZRLE, an RDP host's bitmap
-path and a Standard Mac's Full quality alike, by sending a still JPEG tile again
-as PNG once it has settled. A passed stream does it only where the remote's own
-codec does: an RDP host under its Lossless policy, and a High Performance Mac's
-HEVC as the Mac refines it. That is why the lossless sources the gateway can
-decode, a Standard Mac's Full quality (plain RFB zlib) among them, are sent as
-tiles today, while wlshare's video, wlshare's own paced stream, and a Mac's
-Adaptive picture, Apple's own and decodable nowhere here, are passed.
+The tiles code only lossless sources, a plain VNC server's ZRLE, an RDP host's
+bitmap path and a Standard Mac's Full quality, and they keep them lossless: every
+tile is the remote's pixels the moment it is sent, with no lossy pass first and
+nothing sent twice. A slower link gets fewer rounds, never a coarser tile, so the
+tiles are for a link with room: not a low-bandwidth link, a mobile device, or high
+motion, such as a video, where large areas of the screen change often, and the
+picker says so. A source that fits a link while it moves is passed instead:
+wlshare's video, wlshare's own paced stream, an RDP host's pipeline and a Mac's
+Adaptive picture, Apple's own and decodable nowhere here.
 
 Whatever the gateway transcodes goes to tiles. A video encoder (H.264, AV1 or
 any other), a codec probe, or a codec key that selects one is not added as a side
@@ -744,9 +738,9 @@ passed through](#wlshares-tiles-with-motion-passed-through).
 
 An `ard` target's screens, one at a time or as Combined Display, have a picture
 chosen at the picker of two, in this order: the Mac's own Adaptive picture
-passed, and the gateway's tiles of the Mac's Full quality, which settle to
-lossless. The Adaptive one is taken until the other is chosen, and neither is
-greyed: the page decodes the Adaptive picture in WebAssembly, which every page
+passed, and the gateway's lossless tiles of the Mac's Full quality (beta), beta
+because the Adaptive picture is the steadier. The Adaptive one is taken until the
+other is chosen, and neither is greyed: the page decodes the Adaptive picture in WebAssembly, which every page
 that starts has, and the tiles are images every page decodes. The tiles name no
 passthrough: a `connect` that names none is the tiles. It is one picture on one
 screen, on the virtual display and on Combined Display alike, as Apple's viewer
@@ -768,10 +762,10 @@ switched to or from mid-session.
   lossless, which the gateway inflates on the connection's one stream
   (`vnc_encodings`, `Payload::Zlib`), as it decodes any VNC server's ZRLE, and
   codes as [the tiles](#the-tiles), unchanged: paced by the
-  page's painting, coarse first on a slow link, lossless once a region has
-  settled, resumed for a browser that comes back and repainted on a `refresh`.
-  The Mac's connection is read as any VNC server's: the tiles fit the browser's
-  link, and the Mac, whose zlib has nothing to make coarser, is not held. Do
+  page's painting, every tile lossless at once, resumed for a browser that comes
+  back and repainted on a `refresh`. The Mac's connection is read as any VNC
+  server's: the tiles are paced by the browser's painting, and the Mac, whose zlib
+  has nothing to make coarser, is not held. Do
   not pass the zlib to the page, and do not give the tiles of a Mac a rule the
   tiles of another server lack.
 - **The Adaptive picture, passed as it came.** Each rectangle goes to the page
@@ -851,7 +845,7 @@ screen at a time at its points, whichever codec filled it.
   density itself.
 - **The tiles, as any picture coded here.** What is composed goes to
   [the tiles](#the-tiles), unchanged: paced by the page's
-  painting, coarse first on a slow link, made lossless once still. The session
+  painting, every tile lossless at once. The session
   resumes for a browser that comes back, the `mosaic` resent ahead of its resize.
   A session of the Adaptive picture starts over instead, as on one screen.
 - **Kept on every screen.** A layout of one screen, which a login or a lock at
@@ -958,7 +952,7 @@ See *H.264 full screen, passed as video* under
 | `camera.rs`, `mic.rs` | browser camera and microphone bridges into the active engine |
 | `shadow.rs` | change detection: what the client already has |
 | `encode.rs`, `video.rs` | the ordered picture paced by the browser's painting: its rounds, its paint window, the passed streams' queue, the mirror and the picture limits |
-| `tiles.rs` | the tiles coded here: which of the desktop's 64×64 tiles the browser is owed, and their JPEG and PNG |
+| `tiles.rs` | the tiles coded here: which of the desktop's 64×64 tiles the browser is owed, and their PNG |
 | `audio.rs`, `opus_stream.rs`, `pcm48.rs` | PCM queue, Opus encoding by the `sound-opus` crate wlshare codes its own sound with, resampling, the FLAC coding of a lossless target's PCM, and the passing of a remote's own stream |
 | `frontend/src/softwareDecoder.ts`, `softwareDecoder.worker.ts`, `softwareDecoderPool.worker.ts`, `softwareDecoderModule.ts` | the page's software HEVC decoder: the `VideoDecoder` shape, its decode worker and its pool's threads, and where its module is loaded from |
 | `frontend/src/planesPicture.ts`, `glPicture.ts` | a software decoder's planes, uploaded from the module's memory, only where the picture, or a strip of it, changed, as its decoder says, when the textures hold the picture before, and converted on the WebGL canvas over the desktop's |
@@ -990,8 +984,8 @@ Full quality. A `wlshare` desktop past the picture ceiling in a session started 
 resize has no picture until the server sends a smaller one — see
 [past the ceiling](#past-the-ceiling).
 
-No key tunes a picture: each is coded one way. The tiles coded here go at one
-JPEG quality, 90 (`tiles::QUALITY`), and wlshare decides its own pictures'
+No key tunes a picture: each is coded one way. The tiles coded here are lossless,
+and wlshare decides its own pictures'
 quality and walk; a passed Mac media stream or RDP graphics pipeline is the
 remote's own. Which passed streams follow the browser's link, and how, is in
 [A passed stream and the browser's link](#a-passed-stream-and-the-browsers-link).
@@ -1007,7 +1001,7 @@ to one `RenderPlan` (`wlshare`, `wlshare_tiles`, `wlshare_codec`,
 the target and the session's choices
   → TargetConfig::render_plan(choices, browser decoders) → RenderPlan → vnc::run / rdp::run
   → VideoSink::new(engine, frame_tx, feedback, oversize)
-  → Tiles (src/tiles.rs) → JPEG and PNG
+  → Tiles (src/tiles.rs) → PNG
 ```
 
 Every size an engine whose picture is a passed stream asks a remote for is held
@@ -1026,55 +1020,28 @@ desktop in 64×64 tiles (`src/tiles.rs`), a tile at a right or bottom edge cut t
 Both picture paths it serves arrive in 64-pixel tiles already: ZRLE's tiles and the
 RDP host's bitmap updates.
 
-- **A changed tile is an image.** A tile of at most 256 colours — text, rules and
-  flat panels, which is most of a desktop — is sent as a PNG of a palette, lossless. Any
-  other, a photograph or a gradient, is sent as a baseline JPEG at quality 90
-  (`tiles::QUALITY`), its colour sampled once per 2×2 pixels. Each tile is drawn on its
-  own, replacing what the browser held there whatever it held, and depends on no
-  other, so nothing is a keyframe and nothing predicts from what came before.
-- **A slow link gets a coarse picture first, coarser on a slower one.** A round of
-  changed tiles the link would take longer than 250 ms (`COARSE_SPAN`) to carry at
-  the target's quality, weighed at what a tile has lately cost there, goes coarse:
-  every changed tile a JPEG at quality 20, text and panels included, and only a
-  tile of one colour a PNG, lossless and smaller. Where the link would take longer
-  than the span to carry the round even at 20, weighed at what a tile has lately
-  cost at 20, it goes at 10, and past that at 5 (`COARSE_QUALITIES`), below which a
-  JPEG saves little more. The 1440×900 photograph a 1 Mbit/s link took four
-  seconds to carry at 90 is 98 KiB at 20, 59 at 10 and 41 at 5, and its blocks'
-  means and headers are still 34 KiB at 1. What the link carries is read from the
-  paint acks (`PaintWindow::carries`): what the browser painted from a rectangle's
-  sending to its painting, over that time less the shortest round trip, the
-  distance, but never less than half of it, since an attachment's first rectangles
-  wait behind its repaint and their shortest trip is the queue's; counted only
-  where it spans 16 KiB (`CARRY_BYTES`), since a smaller one's time is an
-  animation frame on any link, and a slow link's paint window holds no more than
-  32 KiB in flight, so a larger floor never measured one; the most of the last
-  10 s, or the latest before that. Every measure is of one attachment's link: a
-  browser that attaches, a reload among them, starts unmeasured
-  (`PaintWindow::attach`, keyed by the session's `LinkFeedback::attachment`), and
-  a rectangle sent to the one before gives its room back and measures nothing. A
-  link not yet seen to carry anything is a slow one for a round past 32 KiB, which
-  goes at 20, so a session's first picture comes coarse and settles. A coarse tile is lossy like any
-  JPEG tile, and the next bullet makes it lossless once it is still; a refresh is never
-  coarse, so coarse is only ever the first picture of a change.
-- **A still JPEG tile is sent again losslessly.** Every 50 ms (`SETTLE_TICK`) the order
-  task marks still each tile last sent as JPEG that has not changed since the tick
-  before, and a round taken while no tile has changed sends those as PNG of the
-  mirror's pixels, as many as the paint window's room comes to at what a tile's
-  lossless picture has lately cost, top row first, and at least one. It is TigerVNC's
-  lossless refresh (its `EncodeManager`'s lossy and recently changed regions),
-  region by region rather than when the whole screen is still: a tile that keeps
-  changing is not refreshed while it moves, and the screen around it is made lossless
-  meanwhile. A tile sent losslessly owes nothing, so a still screen costs nothing once
-  it is lossless.
-- **A row's run is one image.** A round takes, row by row, each run of owed tiles,
-  and cuts it where its tiles change format, so a row of text is one PNG and a
-  photograph in it one JPEG. Runs are coded on every core (rayon).
-- **The coders are crates.** JPEG is `jpeg-encoder`, its AVX2 kernels chosen at run
-  time; PNG is `png` at its fast compression, a palette unfiltered and RGB with each
-  row's filter chosen. Both are pure Rust, so the gateway links no image library.
-  The browser decodes both itself, off its own thread (`createImageBitmap`), so the
-  page carries no decoder for them.
+- **A changed tile is a lossless image.** A tile of at most 256 colours — text,
+  rules and flat panels, which is most of a desktop — is sent as a PNG of a palette.
+  Any other, a photograph or a gradient, is sent as a PNG of RGB. Each tile is drawn
+  on its own, replacing what the browser held there whatever it held, and depends on
+  no other, so nothing is a keyframe and nothing predicts from what came before.
+- **Every tile is sent once.** A tile is the remote's pixels the moment it goes:
+  there is no lossy pass, no coarser tile on a slow link and no refresh of a still
+  one, so a still screen costs nothing once it is sent. What a slow link changes is
+  how often a round goes ([what the link will
+  bear](#colour-and-what-the-link-will-bear)). A photograph or a video costs a PNG of
+  RGB each time it changes, which is why the tiles are not for a low-bandwidth link,
+  a mobile device or high motion.
+- **A row's run is few images.** A round takes, row by row, each run of owed tiles,
+  and cuts it where its tiles go from a palette to RGB, so a row of text is one
+  palette PNG and a photograph in it one RGB PNG. Each tile is weighed alone, so
+  adjacent tiles that each fit a palette but together hold more than 256 colours
+  are one RGB PNG: lossless still, only larger. Runs are coded on every core
+  (rayon).
+- **The coder is a crate.** PNG is `png` at its fast compression, a palette
+  unfiltered and RGB with each row's filter chosen. It is pure Rust, so the gateway
+  links no image library. The browser decodes it itself, off its own thread
+  (`createImageBitmap`), so the page carries no decoder for it.
 
 Four rules hold the picture up, and each is a rule somewhere:
 
@@ -1100,16 +1067,14 @@ Four rules hold the picture up, and each is a rule somewhere:
   each tile once. A restart for a repaint, a reattach or a resize bypasses the
   interval. When a round is deferred, `VideoSink::due_at` schedules another attempt
   even if no further remote damage arrives, and `VideoSink::round_returned` wakes the
-  engine when a round may be taken that could not be before — a round came back, the
-  browser painted, or tiles went still: RDP waits in a `select!` beside layout
+  engine when a round may be taken that could not be before — a round came back, or
+  the browser painted: RDP waits in a `select!` beside layout
   retry, while VNC races both against its next message and takes a round only at a
   message boundary so it cannot split a `FramebufferUpdate`.
 - **Rounds are serial, and off the engine's task.** A round crops the tiles it takes
   out of the mirror and is coded on a blocking worker while the engine goes on
   blitting into the mirror; what lands meanwhile marks its tiles owed again. At most
-  one round is out, so a tile is marked by what was sent of it — owed its lossless
-  picture or not — before the next round looks at it. A round that comes back after
-  a resize marks nothing, the new desktop's tiles being owed rounds of their own.
+  one round is out, so rounds reach the browser in the order they were taken.
 
 The picture starts, after a resize and whenever the browser is owed the whole of it
 — a reattach, a repaint, the gap of a passed stream — with `tilesStart` on the
@@ -2261,18 +2226,14 @@ desktop's (`frontend/src/planesPicture.ts`).
 
 ### Colour and what the link will bear
 
-**A tile is sRGB.** A PNG holds the desktop's RGB as it is, and a JPEG is baseline
-JFIF, its YCbCr full-range BT.601 as JFIF defines it, which every decoder turns
-back the same way. The page decodes both with no colour space conversion and draws
-them on the desktop's 2D canvas. wlshare's H.264 says its conversion in its
+**A tile is sRGB.** A PNG holds the desktop's RGB as it is. The page decodes it
+with no colour space conversion and draws it on the desktop's 2D canvas. wlshare's H.264 says its conversion in its
 sequence parameter set's VUI, BT.601 studio swing, so a decoder does not guess,
 as Chromium guesses BT.709 for anything HD.
 
-**The tiles follow the browser's painting, at one quality.** They have no quality
-walk: a changed tile of many colours goes at the one quality, 90, on any
-link, or coarse where the link would take too long to carry the round
-([The tiles](#the-tiles)), and settles lossless either way. What a slow link changes
-besides is how often a round goes. A round is taken only
+**The tiles follow the browser's painting, lossless.** They have no quality
+walk: every changed tile is a lossless PNG on any link ([The tiles](#the-tiles)).
+What a slow link changes is how often a round goes. A round is taken only
 while what the browser was sent is painted back under the paint window
 (`PaintWindow` in `src/encode.rs`), the bound a Standard Mac's rectangles are held
 to: twice what the browser paints in its shortest round trip, at the fastest rate
@@ -2281,14 +2242,13 @@ taken, is sent whole whatever it came to, and holds the next until the browser h
 painted it back under the bound. While the window is full the engine goes on
 reading its remote into the mirror, so the damage merges there, and the round the
 painting lets go carries the newest pixels of every tile that changed meanwhile,
-each once. A slower link gets fewer updates of the current picture, each a coarse
-pass that sharpens where it stays, as a Mac's Adaptive picture does for a viewer on
-one ([A Standard Mac's own picture](#a-standard-macs-picture)), and what is
-queued is never more than the window holds. The painting that brings the window back
+each once. A slower link gets fewer updates of the current picture, each
+lossless. The window admits the next round rather than bounding the one taken: a
+round past it, a whole screen of PNG on a slow link's 32 KiB floor among them, is
+queued whole, and nothing more is taken until the bytes not yet painted fall
+below the window's bound. The painting that brings the window back
 under its bound wakes the engine (`VideoSink::round_returned`), so a round is never
-left waiting for the next frame boundary. A still JPEG tile's lossless picture goes
-in the room the window leaves, once nothing changed is waiting
-([The tiles](#the-tiles)).
+left waiting for the next frame boundary.
 
 **A round costs what changed and not the desktop.** Only the tiles the mirror
 changed in since the last round are taken, and a tile that changed many times
@@ -2433,7 +2393,7 @@ at 4:4:4 in another:
 
 #### The codec
 
-The gateway **codes no video**. What it codes is tiles, a JPEG or a PNG each
+The gateway **codes no video**. What it codes is tiles, a PNG each
 ([The tiles](#the-tiles)), and every stream the browser decodes is the remote's
 own, passed as it came: wlshare's H.264, of the whole desktop or its moving regions, a
 High Performance Mac's HEVC or H.264, and an RDP host's pipeline, whose H.264 the
@@ -2442,10 +2402,10 @@ page decodes. There is no codec key.
 **Tiles rather than a video encoder.** A tile holds no state: it is drawn on its
 own and predicts from nothing, so a slow link is sent the newest pixels whenever a
 round goes, with nothing to drop, keep in order for a decoder or start over from a
-keyframe; a still screen is made lossless; and the browser decodes it itself, so the
+keyframe; every tile is lossless; and the browser decodes it itself, so the
 page carries no decoder. What a video encoder would buy is motion in fewer bytes:
 a scroll or a playing video across the desktop costs a tile coder every changed
-tile at its JPEG, where an inter-frame stream codes what moved. The pictures the
+tile at its PNG, where an inter-frame stream codes what moved. The pictures the
 gateway codes are plain VNC's and the RDP bitmap path's, neither prioritized, and
 each prioritized server sends a stream of its own for motion.
 
@@ -2647,9 +2607,12 @@ and `GET /api/targets` carries it:
   in `frontend/src/targetChoices.ts`). A `connect` that names neither is
   refused: no picture of a High Performance Mac's is coded here. A Standard
   Mac's Picture group is Apple's Adaptive passed through, which `connect`
-  names as `apple-adaptive`, taken first, and the gateway's tiles of the Mac's
-  Full quality, which settle to lossless and which `connect` names as no
-  passthrough at all. A `wlshare` target's Picture group is chosen kind
+  names as `apple-adaptive`, taken first, and Full quality, lossless (beta), the
+  gateway's lossless tiles of the Mac's Full quality, which `connect` names as no
+  passthrough at all. A target whose picture is the gateway's tiles and nothing
+  else, a plain `vnc` target or an `rdp` one with `egfx = false`, has no Picture
+  choice: the picker says its picture is lossless tiles, not meant for a
+  low-bandwidth link, a mobile device or high motion. A `wlshare` target's Picture group is chosen kind
   first, its pictures shown under the chosen kind. Adaptive, paced to the link,
   is Video, wlshare's H.264 of the whole desktop, which `connect` names as
   `wlshare-video` and which a session that names none is sent, taken first,
@@ -2840,8 +2803,7 @@ number from the top in `0x0C` and `0x10` on the last strip of its frame —
 any other bit is rejected the same way, as is a number or a frame bit without
 `0x02`. A session whose picture the gateway codes sends `TILE` records, from the
 `tilesStart` that begins its picture: a rectangle of the desktop, a row's run of
-64×64 tiles, its `format` `0x01` for a baseline JPEG and `0x02` for a PNG, any
-other rejected, as are an empty rectangle and one with no image. Each replaces what
+64×64 tiles, its `format` `0x02` for a PNG, any other rejected, as are an empty rectangle and one with no image. Each replaces what
 the canvas held there and depends on no other
 ([The tiles](#the-tiles)). A session of wlshare's tiles with motion sends `TILE` records too, all
 lossless WebP, `format` `0x06`, and among them `REGION` records: an access unit of one moving region's

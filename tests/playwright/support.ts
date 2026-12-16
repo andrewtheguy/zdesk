@@ -327,7 +327,7 @@ async function choosePicture(
     };
     const name =
       choices.passthrough === null
-        ? /^Gateway adaptive/
+        ? /^Full quality, lossless \(beta\)/
         : names[choices.passthrough];
     await item
       .getByRole("group", { name: "Picture" })

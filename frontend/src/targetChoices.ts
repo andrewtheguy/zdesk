@@ -17,7 +17,9 @@
 //   a browser with no audio decoder, or a passthrough this browser cannot take,
 //   a picture its decoder refuses among them.
 // - An RDP host's graphics pipeline is passed in every session, which is said and
-//   not offered: the gateway composes none.
+//   not offered: the gateway composes none. So is the gateway's own picture of a
+//   target that has no other, a plain VNC server's or an RDP host's bitmap path:
+//   lossless tiles, not for a low-bandwidth link, a mobile device or high motion.
 // - A High Performance Mac's picture is one of two, both passed through: its
 //   HEVC, or its H.264, in that order: see `pictureOptions`. The first this
 //   browser can take is taken until another is chosen, and where it takes
@@ -27,8 +29,8 @@
 //   combined view. One at a time until Combined is chosen.
 // - A Standard Mac's picture is one of two, on one screen at a time and on
 //   Combined Display alike, as in Apple's viewer: the Mac's own Adaptive picture
-//   passed through, which this page decodes, or the gateway's tiles of the Mac's
-//   Full quality, which settle to lossless, named by no passthrough: see
+//   passed through, which this page decodes, or the gateway's lossless tiles of
+//   the Mac's Full quality (beta), named by no passthrough: see
 //   `pictureOptions`. The Adaptive one until the other is chosen, and neither
 //   greyed.
 // - A `wlshare` target's picture is one of four, all wlshare's own and passed
@@ -299,10 +301,15 @@ export interface PlacementOption {
   label: string;
 }
 
-/** A stream that is passed in every session, said rather than offered. */
-export interface PassedNote {
+/**
+ * A target's picture where it is no choice, said rather than offered: an RDP
+ * host's pipeline, passed in every session, or the gateway's lossless tiles.
+ */
+export interface StatedPicture {
+  /** The row's heading: passthrough, or picture. */
+  heading: string;
   label: string;
-  /** Why it is always passed. */
+  /** Why it is always so, and what it is for. */
   note: string;
 }
 
@@ -351,8 +358,12 @@ export interface TargetOptions {
   pipelines: PipelineOption[] | null;
   /** How a Standard Mac's screens are shown, as a choice: null elsewhere. */
   views: ViewOption[] | null;
-  /** The target's stream where it is passed in every session: null otherwise. */
-  passed: PassedNote | null;
+  /**
+   * The target's picture where it is no choice: its stream where it is passed in
+   * every session, or the gateway's tiles where the target has no other. Null
+   * where the picture is chosen.
+   */
+  stated: StatedPicture | null;
   /**
    * The ways the target's picture can reach this browser, where that is a
    * choice: null otherwise.
@@ -374,8 +385,9 @@ export interface TargetOptions {
 // An RDP host's graphics pipeline: passed in every session of a target that has
 // it on, so said and not offered. Every text here is the page's language's, so
 // it is asked for when the picker draws rather than once at load.
-function rdpGraphics(): PassedNote & { blocked: string } {
+function rdpGraphics(): StatedPicture & { blocked: string } {
   return {
+    heading: t("picker.passthrough"),
     label: t("choice.rdpGraphics"),
     note: t("choice.rdpGraphics.note"),
     blocked: t("choice.rdpGraphics.blocked"),
@@ -485,7 +497,7 @@ function pictureOptions(
   );
   // A Standard Mac's other picture is coded here, and names no passthrough.
   return target.passthroughs.includes("apple-adaptive")
-    ? [...offered, gatewayAdaptive()]
+    ? [...offered, appleFull()]
     : offered;
 }
 
@@ -539,13 +551,24 @@ function pictureKinds(pictures: PictureOption[] | null): PictureKind[] | null {
 }
 
 // The gateway's own picture of a Standard Mac: its lossless Full quality, zlib,
-// inflated by the gateway and coded as the tiles, as any picture coded here is.
-function gatewayAdaptive(): PictureOption {
+// inflated by the gateway and coded as the tiles, lossless PNGs, as any picture
+// coded here is. Beta: the Adaptive picture is the steadier one.
+function appleFull(): PictureOption {
   return {
     value: null,
-    label: t("choice.gatewayAdaptive"),
-    note: t("choice.gatewayAdaptive.note"),
+    label: t("choice.appleFull"),
+    note: t("choice.appleFull.note"),
     disabled: false,
+  };
+}
+
+// The gateway's own picture of a target that has no other: a plain VNC server's,
+// or an RDP host's bitmap path, as lossless tiles.
+function gatewayTiles(): StatedPicture {
+  return {
+    heading: t("picker.picture"),
+    label: t("choice.gatewayTiles"),
+    note: t("choice.gatewayTiles.note"),
   };
 }
 
@@ -823,12 +846,16 @@ export function targetOptions(
   const drawn = pipelineOptions(target, remembered?.pipeline, abilities);
   const camera = deviceRow(target, "camera", remembered?.camera);
   const microphone = deviceRow(target, "microphone", remembered?.microphone);
-  // An RDP host's pipeline is passed whatever is chosen.
-  const always = target.passthroughs.includes("rdp-graphics");
+  // An RDP host's pipeline is passed whatever is chosen, and a target that
+  // passes nothing is the gateway's tiles.
   const graphics = rdpGraphics();
-  const passed: PassedNote | null = always
-    ? { label: graphics.label, note: graphics.note }
-    : null;
+  const stated: StatedPicture | null = target.passthroughs.includes(
+    "rdp-graphics",
+  )
+    ? { heading: graphics.heading, label: graphics.label, note: graphics.note }
+    : target.passthroughs.length === 0
+      ? gatewayTiles()
+      : null;
   const { views, standardView, pictures } = viewRows(
     target,
     remembered?.standardView,
@@ -869,7 +896,7 @@ export function targetOptions(
     placements: placed,
     pipelines: drawn.options,
     views,
-    passed,
+    stated,
     pictures,
     pictureKinds: pictureKinds(pictures),
     choices,

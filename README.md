@@ -65,9 +65,9 @@ Watch more demos on the [zDesk site](https://zdesk.dev/demo).
   pipeline, a High Performance Mac's HEVC or H.264, a Standard Mac's Adaptive
   picture and wlshare's H.264 are passed through untouched, and all but the High
   Performance Mac's are paced to the browser link.
-- **Tiles that settle to lossless.** Where the gateway codes the picture itself,
-  it sends 64×64 tiles: PNG where they are lossless, JPEG where they move, and
-  sent again losslessly once they are still.
+- **Lossless tiles.** Where the gateway codes the picture itself, it sends
+  64×64 tiles, every one a lossless PNG, for a link with room rather than a
+  low-bandwidth link, a mobile device or high motion.
 - **A gateway with a low memory footprint.** One Rust binary serves one session
   at a time, and where the remote's picture and sound are passed through, the
   browser decodes them, so the gateway holds no decoder or decoded picture for
@@ -107,9 +107,9 @@ seamlessly of the three, since what RFB lacks is added to it.
   The H.264 needs a browser with `VideoDecoder` but nothing added to the page;
   the HEVC needs a browser that decodes it or the page's software decoder.
 - **A Mac's Standard Screen Sharing** (`vnc`, `subtype = "ard"`). The Mac's
-  physical displays, one or all, at their own size and density, as the
-  gateway's tiles of the Mac's lossless Full quality or as the Mac's own Adaptive
-  picture passed through (beta), with no sound, camera or microphone.
+  physical displays, one or all, at their own size and density, as the Mac's own
+  Adaptive picture passed through or as the gateway's lossless tiles of the Mac's
+  lossless Full quality (beta), with no sound, camera or microphone.
 - **wlshare on Linux** (`vnc`, `subtype = "wlshare"`). Because the server is
   ours, what RFB lacks is added to it: it switches outputs, follows the window
   at its density, carries Opus or FLAC sound and the browser's camera and
@@ -144,7 +144,7 @@ What each server and browser does and does not do, in one place.
 | Camera and microphone | ⚠️ experimental | ❌ | ❌ | ⚠️ experimental | ❌ |
 | Unicode clipboard | ✅ | ✅ | ✅ | ✅ | ⚠️ with Extended Clipboard, else Latin-1 |
 | Picture paced to the browser link | ✅ | ❌ the Mac's own rate | ✅ | ✅ | ✅ |
-| Picture settles to lossless | ⚠️ only when the host's policy asks | ❌ | ✅ with Full quality | ⚠️ with *Settles to lossless* or *Fully lossless (experimental)* | ✅ |
+| Picture settles to lossless | ⚠️ only when the host's policy asks | ❌ | ✅ with Full quality (beta) | ⚠️ with *Settles to lossless* or *Fully lossless (experimental)* | ✅ |
 
 | | Chrome, Edge | Safari | Firefox |
 |---|---|---|---|
