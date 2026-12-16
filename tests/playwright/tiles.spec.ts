@@ -1,5 +1,5 @@
 // What a target whose picture the gateway codes puts on the display socket: the
-// desktop in 64x64 tiles, each a JPEG or a PNG, behind the `tilesStart` that begins
+// desktop in 64x64 tiles, each a PNG, behind the `tilesStart` that begins
 // the picture. Everything here is decidable without asking the browser anything:
 // nothing looks at a pixel, and a TILE record is a header this file parses for
 // itself.
@@ -32,7 +32,6 @@ const BATCH_FRAME_KIND = 0x02;
 const BATCH_HEADER_LEN = 8;
 const OP_TILE = 0x06;
 const TILE_HEADER_LEN = 14;
-const TILE_JPEG = 0x01;
 const TILE_PNG = 0x02;
 const TILE = 64;
 
@@ -42,7 +41,7 @@ interface TileRecord {
   y: number;
   w: number;
   h: number;
-  /** Whether the image starts as its format says: a JPEG's SOI, a PNG's signature. */
+  /** Whether the image starts as its format says: a PNG's signature. */
   magic: boolean;
 }
 
@@ -83,10 +82,9 @@ function parseBatch(payload: Buffer): Batch {
       at + TILE_HEADER_LEN,
       at + TILE_HEADER_LEN + len,
     );
-    const magic =
-      format === TILE_JPEG
-        ? image[0] === 0xff && image[1] === 0xd8
-        : image.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const magic = image
+      .subarray(0, 4)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     tiles.push({
       format,
       x: payload.readUInt16LE(at + 2),
@@ -262,9 +260,7 @@ function assertTheEnvelopeHolds(seen: Session): void {
   ).toEqual(seen.batches.map((_, index) => index + 1));
 
   for (const tile of tiles(seen)) {
-    expect([TILE_JPEG, TILE_PNG], "a tile format this build knows").toContain(
-      tile.format,
-    );
+    expect(tile.format, "a tile's image is a PNG").toBe(TILE_PNG);
     expect(tile.magic, "a tile whose image is not its format").toBe(true);
   }
 }

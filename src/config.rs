@@ -308,9 +308,9 @@ pub struct RenderPlan {
     /// session of an `ard` target and no other: Adaptive, the Mac's own picture
     /// passed as it came for the browser to decode ([`Passthrough::AppleAdaptive`],
     /// chosen at the picker), which none of the fields above reach; or Full, the
-    /// Mac's lossless zlib inflated here and coded as the tiles at
-    /// [`crate::tiles::QUALITY`], as any picture coded here is. Either one, on one
-    /// screen at a time or on Combined Display.
+    /// Mac's lossless zlib inflated here and coded as the tiles, lossless PNGs, as
+    /// any picture coded here is. Either one, on one screen at a time or on
+    /// Combined Display.
     pub apple_standard: Option<StandardQuality>,
     /// A Standard Mac's Combined Display, every screen at once
     /// ([`StandardView::Combined`]), in either of the Mac's qualities
@@ -453,9 +453,9 @@ pub enum StandardQuality {
     Adaptive,
     /// RFB's zlib (encoding 6), the Mac's pixels deflated lossless as one stream
     /// across the session, inflated here ([`crate::vnc_encodings::Payload::Zlib`])
-    /// and coded as the tiles, which settle to the same lossless pixels once a
-    /// region is still: the quality of every session that does not choose
-    /// Adaptive, on one screen at a time and on Combined Display alike.
+    /// and coded as the tiles, PNGs of the same lossless pixels: the quality of
+    /// every session that does not choose Adaptive, on one screen at a time and on
+    /// Combined Display alike.
     Full,
 }
 

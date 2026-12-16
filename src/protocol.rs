@@ -467,7 +467,7 @@ pub enum ClientMsg {
 ///
 /// A `TILE` record is a rectangle of the desktop in the tiles this gateway codes, an
 /// image the browser decodes on its own — see [`TileUnit`]. Its format is
-/// [`batch::TILE_JPEG`], [`batch::TILE_PNG`], [`batch::TILE_STILL`], [`batch::TILE_MEDIAN`] or [`batch::TILE_WEBP`], and a receiver rejects any other, an empty rectangle
+/// [`batch::TILE_PNG`], [`batch::TILE_STILL`], [`batch::TILE_MEDIAN`] or [`batch::TILE_WEBP`], and a receiver rejects any other, an empty rectangle
 /// and one with no image.
 ///
 /// A `REGION` record is an access unit of one moving region's stream in wlshare's
@@ -514,8 +514,6 @@ pub mod batch {
 
     /// Bytes a `TILE` record costs besides its image.
     pub const TILE_HEADER_LEN: usize = 14;
-    /// A `TILE` record's image is a baseline JPEG.
-    pub const TILE_JPEG: u8 = 0x01;
     /// A `TILE` record's image is a PNG.
     pub const TILE_PNG: u8 = 0x02;
     /// A `TILE` record's image is one of wlshare's lossless tiles where the desktop
@@ -3536,13 +3534,6 @@ mod tests {
                 0xBB
             ]
         );
-        let mut jpeg = Vec::new();
-        TileUnit {
-            format: crate::tiles::Format::Jpeg,
-            ..unit.clone()
-        }
-        .write_record(&mut jpeg);
-        assert_eq!(jpeg[1], batch::TILE_JPEG);
         assert!(
             (ServerMsg::Tile(unit)).text_frame().is_none(),
             "a tile has no standalone frame"

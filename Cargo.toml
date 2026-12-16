@@ -88,19 +88,15 @@ futures-util = "0.3"
 bytes = "1"
 toml = "1"
 # Cursor shapes, which ride the JSON control channel as base64 PNG
-# (`encode_png` in src/protocol.rs).
+# (`encode_png` in src/protocol.rs), and the 64×64 tiles of the desktop
+# (src/tiles.rs), every changed tile a lossless PNG the browser decodes on its
+# own, so the page carries no decoder for them.
 png = "0.18"
 # SQLite, for `[meter]`: the browser sockets' throughput per timeframe, which the page
 # reads back through `GET /api/throughput` (src/throughput.rs). `bundled` compiles
 # SQLite's one C file with `cc` — no system library to find.
 rusqlite = { version = "0.40", features = ["bundled"] }
 # The picture the gateway codes itself, plain VNC's and the RDP bitmap path's, is
-# 64×64 tiles of the desktop (src/tiles.rs): a changed tile as JPEG, or as PNG
-# (the `png` above) where it is few enough colours to be lossless, and every JPEG tile
-# sent again as PNG once it stops changing. Both are images the browser decodes on
-# its own, so the page carries no decoder for them. Pure Rust: `simd` picks its AVX2
-# kernels at run time, and the baseline build runs on any x86-64 and on arm64.
-jpeg-encoder = { version = "0.7", features = ["simd"] }
 # The tiles of a round are coded on every core (src/tiles.rs). Already in the tree
 # through crates/zdesk-rdp-graphics, so this costs no new dependency.
 rayon = "1"
@@ -387,12 +383,9 @@ opt-level = 3
 [profile.dev.package.crypto-primes]
 opt-level = 3
 
-# The tile coders optimised in a debug build as in release, so that a debug
+# The tile coder optimised in a debug build as in release, so that a debug
 # gateway codes a desktop at the speed a released one does. A dependency's own
 # profile is ignored; only this workspace's applies.
-[profile.dev.package.jpeg-encoder]
-opt-level = 3
-
 [profile.dev.package.png]
 opt-level = 3
 

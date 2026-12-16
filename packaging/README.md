@@ -114,8 +114,7 @@ filenames, which the container build selects by release version.
 An x86-64 gateway is built for the baseline x86-64 ISA: nothing sets
 `target-cpu`, and SIMD is chosen at run time. The prebuilt libopus archive its
 sys crate downloads keeps that baseline, with its hand-written kernels selected
-by CPUID through opus's `MAY_HAVE` dispatch, as the tile coder's JPEG encoder
-picks its AVX2 kernels at run time; the FLAC encoder, `sound-flac`'s own in
+by CPUID through opus's `MAY_HAVE` dispatch; the FLAC encoder, `sound-flac`'s own in
 plain Rust, is compiled for the baseline like the rest of the gateway. The sys
 crate fetches its dependency repository's latest release, so that release's
 archive—not the tag pinned in this repository's `Cargo.toml`—sets the

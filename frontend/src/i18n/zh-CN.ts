@@ -278,9 +278,12 @@ export const zhCN: Messages = {
   "choice.kind.lossless.note":
     "桌面静止后精确，或始终精确，字节数是自适应画面的许多倍。逐渐无损的画面建议使用 Wi-Fi 或更好的连接，完全无损的画面建议使用有线连接；不建议在手机或平板上使用。",
   "choice.noteSeparator": "",
-  "choice.gatewayAdaptive": "网关自适应，逐渐无损",
-  "choice.gatewayAdaptive.note":
-    "Mac 的无损 Full 质量，由网关编码为适应此浏览器链路的图块：区域变化时为 JPEG，稳定后无损。此浏览器回来后会继续。",
+  "choice.appleFull": "Full 质量，无损（beta）",
+  "choice.appleFull.note":
+    "Mac 的无损 Full 质量，以无损 PNG 图块发送到此浏览器：每处变化立即精确，链路较慢时更新较少。字节数是 Adaptive 画面的许多倍：不建议在低带宽链路或移动设备上使用，也不建议用于大面积屏幕频繁变化的高速运动画面，例如视频。此浏览器回来后会继续。",
+  "choice.gatewayTiles": "无损图块",
+  "choice.gatewayTiles.note":
+    "网关以无损 PNG 图块发送此桌面：每处变化立即精确，链路较慢时更新较少。不建议在低带宽链路或移动设备上使用，也不建议用于大面积屏幕频繁变化的高速运动画面，例如视频。",
   "choice.size.window": "此窗口的尺寸",
   "choice.size.window.note": "桌面随窗口的变化而变化。",
   "choice.size.screen": "此屏幕的尺寸",

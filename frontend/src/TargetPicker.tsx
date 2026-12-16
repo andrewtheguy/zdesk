@@ -329,13 +329,13 @@ export default function TargetPicker({
                         </div>
                       </fieldset>
                     )}
-                    {/* A stream passed in every session is said, not
-                        offered. */}
-                    {options.passed && (
+                    {/* A picture that is no choice, a stream passed in every
+                        session or the gateway's tiles, is said, not offered. */}
+                    {options.stated && (
                       <StatedChoice
-                        heading={t("picker.passthrough")}
-                        label={options.passed.label}
-                        note={options.passed.note}
+                        heading={options.stated.heading}
+                        label={options.stated.label}
+                        note={options.stated.note}
                       />
                     )}
                     {/* How the host draws the pipeline, on an RDP target

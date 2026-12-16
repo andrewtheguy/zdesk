@@ -138,8 +138,11 @@ test("a tile record is its format, where its rectangle is, then its image, whole
       ["png", 64, 128, 64, 36, [0x89, 0x50]],
     );
   }
-  const jpeg = decodeBatchFrame(frame(1, 64, [0xff]))?.[0];
-  assert.equal(jpeg?.kind === "tile" && jpeg.format, "jpeg");
+  assert.equal(
+    decodeBatchFrame(frame(1, 64, [0xff])),
+    null,
+    "a format byte this client does not know drops the batch",
+  );
   const still = decodeBatchFrame(frame(4, 64, [0x28, 0xb5]))?.[0];
   assert.equal(still?.kind === "tile" && still.format, "still");
   const median = decodeBatchFrame(frame(5, 64, [0x28, 0xb5]))?.[0];

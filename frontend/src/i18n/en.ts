@@ -293,9 +293,12 @@ export const en = {
   "choice.kind.lossless.note":
     "Exact once the desktop is still, or throughout, for many times the adaptive pictures' bytes. Wi-Fi or better is recommended for the picture that settles to lossless, and a wired connection for the fully lossless one; not recommended on a phone or tablet.",
   "choice.noteSeparator": " ",
-  "choice.gatewayAdaptive": "Gateway adaptive, settles to lossless",
-  "choice.gatewayAdaptive.note":
-    "The Mac's lossless Full quality, coded by the gateway as tiles that fit this browser's link: JPEG while a region changes, lossless once it has settled. Resumes when this browser comes back.",
+  "choice.appleFull": "Full quality, lossless (beta)",
+  "choice.appleFull.note":
+    "The Mac's lossless Full quality, sent to this browser as lossless PNG tiles: every change exact at once, a slower link getting fewer updates. Many times the Adaptive picture's bytes: not recommended on a low-bandwidth link or a mobile device, nor for high motion, such as video, where large areas of the screen change often. Resumes when this browser comes back.",
+  "choice.gatewayTiles": "Lossless tiles",
+  "choice.gatewayTiles.note":
+    "The gateway sends this desktop as lossless PNG tiles: every change exact at once, a slower link getting fewer updates. Not recommended on a low-bandwidth link or a mobile device, nor for high motion, such as video, where large areas of the screen change often.",
   "choice.size.window": "This window's size",
   "choice.size.window.note": "The desktop follows the window as it changes.",
   "choice.size.screen": "This screen's size",

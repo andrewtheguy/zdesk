@@ -586,8 +586,7 @@ export interface StandardMsg {
 }
 
 // A rectangle of the desktop in the tiles the gateway codes, a row's run of 64x64
-// tiles as one image: a JPEG of tiles still changing, which the gateway sends again
-// as PNG once they are still, or a lossless PNG of the pixels; or a lossless WebP of
+// tiles as one image, a lossless PNG of the pixels; or a lossless WebP of
 // them ("webp"), as wlshare's tiles with motion send their stills. Each replaces what the canvas held there and depends
 // on no other, so they are drawn in wire order and may be decoded in any. Or one of
 // wlshare's lossless tiles, a row's run of 64x64 tiles exact: where the desktop
@@ -598,7 +597,7 @@ export interface StandardMsg {
 // `TileUnit` in src/protocol.rs for the contract.
 export interface TileMsg {
   kind: "tile";
-  format: "jpeg" | "png" | "still" | "median" | "webp";
+  format: "png" | "still" | "median" | "webp";
   x: number;
   y: number;
   w: number;
@@ -685,7 +684,6 @@ const TILE_HEADER_LEN = 14;
 // A TILE record's format byte. Any other means a gateway newer than this client,
 // and the batch is dropped rather than guessed at.
 const TILE_FORMATS = {
-  1: "jpeg",
   2: "png",
   4: "still",
   5: "median",

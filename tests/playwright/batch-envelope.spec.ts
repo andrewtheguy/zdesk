@@ -31,7 +31,6 @@ const VIDEO_KEYFRAME = 0x01;
 const VIDEO_STRIP = 0x02;
 const VIDEO_STRIP_INDEX = 0x0c;
 const VIDEO_STRIP_ENDS = 0x10;
-const TILE_JPEG = 0x01;
 const TILE_PNG = 0x02;
 
 /// A record as its header frames it: what the Mac's picture is decides which
@@ -159,10 +158,7 @@ function expectRecordFramed(record: BatchRecordFrame): void {
     ).toBe(0);
   }
   if (record.op === OP_TILE) {
-    expect(
-      [TILE_JPEG, TILE_PNG],
-      "a tile's image is a JPEG or a PNG",
-    ).toContain(record.format);
+    expect(record.format, "a tile's image is a PNG").toBe(TILE_PNG);
   }
   // A Standard record is the Mac's rectangle as it sent it, which may
   // be empty; a unit and a tile never are. Every record has a body.
