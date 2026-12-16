@@ -3744,6 +3744,14 @@ trims it to the changed bounding rectangle, and encodes off the event loop. Inpu
 is mapped from DOM codes to scancodes and queued to the client's thread as
 fast-path events.
 
+A scancode is a key's place, and the host makes a character of it with the
+session's own keyboard layout, so a key types what that layout puts there, not
+what the browser's does. The connection names no layout: a session it creates
+takes the layout of the user's account, and one that already exists keeps its
+own ([MS-RDPBCGR] 2.2.1.3.2). Typing from a keyboard laid out otherwise than the
+remote is the gap, and what it would take is in
+[`roadmap.md`](roadmap.md#an-rdp-session-in-the-browsers-keyboard-layout).
+
 The client carries the desktop, the pointer, keyboard, mouse, resize, the
 clipboard, sound, and the browser's camera and microphone, and no touch: it does
 not ask for MS-RDPEI. What it would take is in
