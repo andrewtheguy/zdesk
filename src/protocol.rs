@@ -264,10 +264,16 @@ pub enum ClientMsg {
     /// backend never has to infer it — it can't be observed until the first key
     /// event otherwise, which would mis-case letters when CapsLock was already
     /// on at connect time. Used by the VNC engine; RDP lets the host track it.
+    /// `key` is the character the browser's own layout typed, its
+    /// `KeyboardEvent.key` (`"z"`, `"ě"`, `"Enter"`, `"Dead"`, `"AltGraph"`),
+    /// where a Mac's page reports Option as `AltGraph` and sends a character
+    /// typed under it only when it is ASCII; empty for a key the page makes
+    /// itself. Only a `wlshare` target is sent by it (`vnc_layout`).
     Key {
         code: String,
         pressed: bool,
         caps: bool,
+        key: String,
     },
     /// Requested desktop size in *points* — the client's available CSS pixels,
     /// as they are. The engine turns points into pixels at the density it is
@@ -2492,7 +2498,7 @@ mod tests {
             }
         ));
         match serde_json::from_str::<ClientMsg>(
-            r#"{"type":"key","code":"KeyA","pressed":false,"caps":true}"#,
+            r#"{"type":"key","code":"KeyA","pressed":false,"caps":true,"key":"a"}"#,
         )
         .unwrap()
         {
@@ -2500,10 +2506,12 @@ mod tests {
                 code,
                 pressed,
                 caps,
+                key,
             } => {
                 assert_eq!(code, "KeyA");
                 assert!(!pressed);
                 assert!(caps);
+                assert_eq!(key, "a");
             }
             other => panic!("unexpected: {other:?}"),
         }

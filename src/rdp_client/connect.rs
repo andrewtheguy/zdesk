@@ -36,11 +36,13 @@ use super::proto::{display, fastpath, license, mcs, tls, x224};
 use super::session::{Connect, PassedSocket};
 use crate::engine;
 
-/// The keyboard layout the session is opened with: US English, which every Windows
-/// host has. It says nothing about which keys arrive — a scancode is a position on a
-/// keyboard, and the host maps it with the layout the *session* is using — so this is
-/// bookkeeping the server keeps rather than anything input depends on.
-const KEYBOARD_LAYOUT: u32 = 0x0409;
+/// The keyboard layout the session is opened with: none, so a session this logon
+/// creates takes the layout of the user's own account ([MS-RDPBCGR] 2.2.1.3.2), as
+/// the machine's owner set it, rather than US English. A scancode is a position on a
+/// keyboard, and the host maps it with the layout the *session* is using, so this is
+/// what decides what every key types in a new session. A session that already exists
+/// keeps its own layout whatever is said here.
+const KEYBOARD_LAYOUT: u32 = 0;
 
 /// The static virtual channels a session asks for, each one a capability the caller
 /// turned on: [`Channel::DYNAMIC`] is the transport Display Control, the graphics

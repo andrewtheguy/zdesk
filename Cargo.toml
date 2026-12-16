@@ -23,7 +23,7 @@ exclude = ["frontend/wasm/egfx", "frontend/wasm/apple-adaptive"]
 
 [package]
 name = "zdesk"
-version = "0.0.556"
+version = "0.0.557"
 license = "MIT"
 edition = "2024"
 default-run = "zdesk"
@@ -39,7 +39,7 @@ default = ["tui", "wlshare"]
 # pictures, sound, camera and microphone. Without it a target of the subtype is
 # refused at startup, and nothing of wlshare is built or linked; a plain `vnc`
 # target still reads a wlshare server through the RFB baseline.
-wlshare = ["dep:wlshare-proto"]
+wlshare = ["dep:wlshare-proto", "dep:xkeysym"]
 tui = [
     "dep:crossterm",
     "dep:jiff",
@@ -142,6 +142,10 @@ sound-flac = { git = "https://github.com/andrewtheguy/sound-flac", tag = "v0.0.9
 # which a wlshare release that changes nothing of it leaves where it is: the
 # version is checked on the wire, and a wlshare of another is refused.
 wlshare-proto = { git = "https://github.com/andrewtheguy/wlshare", tag = "proto-v20", optional = true }
+# The keysym of a character the browser's own layout typed, for a `wlshare`
+# target: X11's legacy keysym where there is one (`ecaron`, `EuroSign`), which is
+# what a keymap names, and the Unicode one otherwise.
+xkeysym = { version = "0.2", optional = true }
 # 44100 -> 48000, because libopus accepts only 8/12/16/24/48 kHz and RDP offers
 # no 48 kHz format. Pure Rust, and it resamples deinterleaved channels — which is
 # the point: the naive interleaved interpolation blends left into right.

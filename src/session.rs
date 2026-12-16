@@ -493,6 +493,7 @@ impl HeldInput {
                 code,
                 pressed: false,
                 caps: false,
+                key: String::new(),
             });
         let buttons =
             std::mem::take(&mut self.buttons)
@@ -4271,6 +4272,7 @@ mod tests {
             code: "ControlLeft".into(),
             pressed: true,
             caps: false,
+            key: String::new(),
         };
         mgr.forward_display_input(third.id, control());
         assert!(matches!(
@@ -4618,6 +4620,7 @@ mod tests {
             code: code.into(),
             pressed,
             caps: false,
+            key: String::new(),
         }
     }
 

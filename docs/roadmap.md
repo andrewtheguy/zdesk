@@ -280,6 +280,29 @@ trackpad gestures and adds no gesture recognition of its own: the guest
 recognises them. A Windows host opens MS-RDPEI and xrdp never does, which is
 the reason this would be an always-offered capability rather than a key.
 
+### An RDP session in the browser's keyboard layout
+
+Taken up if the need for it shows. An RDP host makes a character of each key's
+place with the session's own layout, and the connection names none, so a session
+it creates takes the layout of the user's account: right for a keyboard laid out
+as the machine's owner set it up, and wrong from any other, where a German
+keyboard on a US session types y for z, = for the dead acute and 2 for é, and
+redoes for Ctrl+Z.
+
+The client's half is a layout to name. Windows gives a session the one named in
+the client core data and the input capability set when the logon creates it, even
+one the account does not list, and ignores it when the logon takes over a session
+that exists ([MS-RDPBCGR] 2.2.1.3.2); German and French named that way, checked
+on a Windows 11 host with only US English, typed every key, AltGr, dead keys and
+Ctrl+Z as their keyboards say. So it helps a new session only.
+
+The page's half is knowing the layout, which no browser names. Chromium's
+`navigator.keyboard.getLayoutMap()` gives what each key types at its base level,
+which a table of Windows layouts could be matched against, though not between
+layouts that differ only past that level; Safari and Firefox have nothing, so the
+user would choose. A choice kept in the browser, filled in where Chromium can
+tell, is what the gateway would name at each connect.
+
 ### zdesk-relay beyond QA
 
 [`zdesk-relay`](../crates/zdesk-relay/README.md) reaches a High Performance Mac

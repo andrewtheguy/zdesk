@@ -27,6 +27,12 @@ agree with their own fixtures and disagree with each other. Its frame parser is
 deliberately a second implementation rather than an import of the SPA's, because a
 wrong parser would otherwise agree with itself.
 
+`layout-key.spec.ts` is what the browser's own keyboard layout typed, read off
+the session socket: that each `key` frame carries the event's `KeyboardEvent.key`
+beside its `code`. The events are dispatched through the DevTools protocol with a
+`key` and a `code` no US keyboard pairs, a QWERTZ Z and a Czech ě, so it needs no
+such keyboard and runs in Chromium against any target.
+
 `tiles.spec.ts` is the picture the gateway codes, read from the same socket, on a
 plain `vnc` target or an `rdp` one with `egfx = false`: neither passes a stream,
 so every record is TILE and everything it asserts is

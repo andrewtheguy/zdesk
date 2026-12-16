@@ -609,13 +609,13 @@ async def main() -> int:
             for code in args.key:
                 print(f"  -> key down {code}")
                 await socket.send(
-                    json.dumps({"type": "key", "code": code, "pressed": True, "caps": False})
+                    json.dumps({"type": "key", "code": code, "pressed": True, "caps": False, "key": ""})
                 )
             await asyncio.sleep(args.key_hold)
             for code in reversed(args.key):
                 print(f"  -> key up   {code}")
                 await socket.send(
-                    json.dumps({"type": "key", "code": code, "pressed": False, "caps": False})
+                    json.dumps({"type": "key", "code": code, "pressed": False, "caps": False, "key": ""})
                 )
 
         # A pointer swept round a circle a third of the desktop's shorter side in
@@ -641,7 +641,7 @@ async def main() -> int:
         async def page() -> None:
             for pressed in (True, False):
                 await socket.send(
-                    json.dumps({"type": "key", "code": "Home", "pressed": pressed, "caps": False})
+                    json.dumps({"type": "key", "code": "Home", "pressed": pressed, "caps": False, "key": ""})
                 )
                 await asyncio.sleep(1 / 12)
             started = time.monotonic()
@@ -650,7 +650,7 @@ async def main() -> int:
                 code = "PageDown" if int(elapsed // 2) % 2 == 0 else "PageUp"
                 for pressed in (True, False):
                     await socket.send(
-                        json.dumps({"type": "key", "code": code, "pressed": pressed, "caps": False})
+                        json.dumps({"type": "key", "code": code, "pressed": pressed, "caps": False, "key": ""})
                     )
                     await asyncio.sleep(1 / 12)
             print("  <- paging done")
@@ -666,14 +666,14 @@ async def main() -> int:
                 for code in codes:
                     await socket.send(
                         json.dumps(
-                            {"type": "key", "code": code, "pressed": True, "caps": False}
+                            {"type": "key", "code": code, "pressed": True, "caps": False, "key": ""}
                         )
                     )
                     await asyncio.sleep(1 / 60)
                 for code in reversed(codes):
                     await socket.send(
                         json.dumps(
-                            {"type": "key", "code": code, "pressed": False, "caps": False}
+                            {"type": "key", "code": code, "pressed": False, "caps": False, "key": ""}
                         )
                     )
                     await asyncio.sleep(1 / 60)

@@ -139,7 +139,8 @@ impl ClientInfo<'_> {
         let mut w = Writer::with_capacity(total);
         share::write_security_header(&mut w, share::INFO_PACKET);
         // `CodePage`, which with `INFO_UNICODE` set MUST carry the active language
-        // identifier in its low word ([MS-RDPBCGR] 2.2.1.11.1.1): the layout's own.
+        // identifier in its low word ([MS-RDPBCGR] 2.2.1.11.1.1): the layout's own,
+        // and ignored by the server when the layout is none.
         w.u32_le(self.keyboard_layout & 0xFFFF);
         let audio = if self.audio { 0 } else { NO_AUDIO };
         let capture = if self.microphone { AUDIO_CAPTURE } else { 0 };

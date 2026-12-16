@@ -38,9 +38,11 @@ export type TranslatedKey = {
 
 /// One keyboard event as this translator needs to see it. `meta` is the event's
 /// own `metaKey`, not something inferred from the presses seen so far: Command
-/// may already have been down when the surface took focus.
+/// may already have been down when the surface took focus. `key` is the event's
+/// own `key`, what the Mac's layout made of the press with Command held.
 export type SourceKey = {
   code: string;
+  key: string;
   pressed: boolean;
   caps: boolean;
   meta: boolean;
@@ -81,6 +83,17 @@ const COMMAND_MAPS_TO_CONTROL: ReadonlySet<string> = new Set([
 ]);
 
 const META_CODES: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight"]);
+
+/// The table entry a press under Command is looked up by: the letter the Mac's
+/// layout gives the key, as macOS matches a menu's shortcut, so a German Mac's
+/// Command-Z is undo from the key a US keyboard has Y on. Where that is no Latin
+/// letter it is the key's place, which is the Latin letter a Russian or Greek
+/// Mac's own Command chords go by. The chord still goes out on the key pressed:
+/// a Windows host reads it through its own layout, and wlshare is sent the
+/// letter with it (src/vnc_layout.rs).
+function chordKey(code: string, key: string): string {
+  return /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : code;
+}
 
 // Modifiers that qualify a chord rather than being its key. They must not be
 // mistaken for "some key that isn't in the table", which is what decides that
@@ -204,7 +217,7 @@ export class MacKeyboardTranslator {
     if (META_CODES.has(code)) {
       return this.translateCommand(code, pressed, caps);
     }
-    return this.translateKey(code, pressed, caps, event.meta);
+    return this.translateKey(event);
   }
 
   /// A chord the client took for itself while Command was held. The key Command
@@ -276,18 +289,18 @@ export class MacKeyboardTranslator {
     return translated;
   }
 
-  private translateKey(
-    code: string,
-    pressed: boolean,
-    caps: boolean,
-    meta: boolean,
-  ): TranslatedKey[] {
+  private translateKey(event: SourceKey): TranslatedKey[] {
+    const { code, pressed, caps, meta } = event;
     // Straight through, and deliberately before everything below: a modifier is
     // not a chord's key, so it neither starts a translation nor forwards Command.
     if (CHORD_MODIFIERS.has(code)) {
       return [{ code, pressed, caps }];
     }
-    if (pressed && meta && COMMAND_MAPS_TO_CONTROL.has(code)) {
+    if (
+      pressed &&
+      meta &&
+      COMMAND_MAPS_TO_CONTROL.has(chordKey(code, event.key))
+    ) {
       return this.beginTranslatedChord(code, caps);
     }
     if (!pressed && this.translatedCommandKeys.delete(code)) {

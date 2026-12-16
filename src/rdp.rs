@@ -4485,6 +4485,7 @@ mod tests {
                 code: "KeyA".into(),
                 pressed: true,
                 caps: false,
+                key: String::new(),
             },
             &mut last,
         );
@@ -4502,6 +4503,7 @@ mod tests {
                 code: "KeyA".into(),
                 pressed: false,
                 caps: false,
+                key: String::new(),
             },
             &mut last,
         );
@@ -4521,6 +4523,7 @@ mod tests {
                 code: "ArrowUp".into(),
                 pressed: true,
                 caps: false,
+                key: String::new(),
             },
             &mut last,
         );
@@ -4536,7 +4539,8 @@ mod tests {
                 ClientMsg::Key {
                     code: "NoSuchKey".into(),
                     pressed: true,
-                    caps: false
+                    caps: false,
+                    key: String::new(),
                 },
                 &mut last,
             )
