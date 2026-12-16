@@ -830,14 +830,14 @@ struct DesktopState {
     /// inflated here and coded as the tiles. `None` on every other server.
     standard: Option<StandardQuality>,
     /// The session shows a Standard Mac's Combined Display, every screen at once,
-    /// in the Mac's Full quality decoded here and coded as the tiles
-    /// ([`crate::config::StandardView::Combined`]). The Mac is kept on that view, and
-    /// the browser is offered no single screen.
+    /// in its `standard` quality ([`crate::config::StandardView::Combined`]). The
+    /// Mac is kept on that view, and the browser is offered no single screen.
     combined: bool,
     /// Combined Display as it is composed here for the browser's density
-    /// ([`crate::combined::Composition`]): what the browser is told its desktop
-    /// is, while `size` stays the Mac's framebuffer that rectangles and requests
-    /// are addressed in. `None` wherever the framebuffer is the browser's desktop.
+    /// ([`crate::combined::Composition`]), from the Full quality alone: what the
+    /// browser is told its desktop is, while `size` stays the Mac's framebuffer
+    /// that rectangles and requests are addressed in. `None` wherever the
+    /// framebuffer is the browser's desktop or the page's mosaic presents it.
     composed: Option<Composition>,
     /// A Standard session of one screen at a time has had no layout yet, and the
     /// Mac may still be on the combined view it opens on, which the session is
@@ -8376,10 +8376,14 @@ async fn present(
     // where the browser's density is no finer than any screen's, so a denser
     // screen is resampled down to it, and is otherwise composed by the page from
     // the Mac's pixels, which enlarges the less dense ones: see
-    // [`crate::combined`].
+    // [`crate::combined`]. Only the Full quality is decoded here to compose: the
+    // Adaptive picture passed is always the page's to compose.
     let (combined, host_density) = {
         let d = desktop.lock().unwrap();
-        (d.combined, d.host_density)
+        (
+            d.combined && d.standard != Some(StandardQuality::Adaptive),
+            d.host_density,
+        )
     };
     let regions = if virtual_display {
         None
@@ -18838,6 +18842,69 @@ mod tests {
         assert!(rx.try_recv().is_err(), "nothing said of the one screen");
         assert_eq!(desktop.lock().unwrap().size, (4160, 1800));
         assert!(written(&sent)[before..].starts_with(&vnc_apple::set_display_message(None)));
+    }
+
+    /// Combined Display in the Mac's Adaptive picture, passed, is composed by the
+    /// page alone, as Apple's viewer composes it in either quality: a 1x browser
+    /// is sent the Mac's own pixels with the mosaic too, at factor 1.0, and a
+    /// density change sends nothing, the page drawing its screens at it itself.
+    #[tokio::test]
+    async fn combined_display_in_the_adaptive_picture_is_the_pages_to_compose() {
+        let (uplink, sent) = test_uplink();
+        let (sink, mut rx) = test_sink();
+        let desktop = shared_desktop((100, 100), None, None);
+        {
+            let mut d = desktop.lock().unwrap();
+            d.combined = true;
+            d.standard = Some(StandardQuality::Adaptive);
+        }
+        let shared = test_shared(uplink, Arc::clone(&desktop), test_shadow((100, 100)));
+        let screens: [TestScreen; 2] = [
+            (11, (1280, 800), (1280, 800), 0x01),
+            (22, (1440, 900), (2880, 1800), 0x00),
+        ];
+        read_display_layout(
+            &mut layout_payload(None, &screens).as_slice(),
+            &shared,
+            false,
+            &sink,
+        )
+        .await
+        .unwrap();
+        sink.flush().await;
+        let told: Vec<ServerMsg> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(
+            matches!(
+                told.as_slice(),
+                [ServerMsg::Mosaic { regions, resize: true }, ServerMsg::Resize { w: 4160, h: 1800, .. }]
+                    if regions.len() == 2
+            ),
+            "{told:?}"
+        );
+        assert!(
+            desktop.lock().unwrap().composed.is_none(),
+            "nothing composed here"
+        );
+        assert!(
+            !written(&sent)
+                .windows(vnc_apple::set_server_scaling(1.0).len())
+                .any(|w| w == vnc_apple::set_server_scaling(0.5).as_slice()),
+            "never scaled down"
+        );
+
+        let layout = shared
+            .display
+            .lock()
+            .unwrap()
+            .apple_layout
+            .clone()
+            .expect("the layout");
+        desktop.lock().unwrap().host_density = 2.0;
+        let before = written(&sent).len();
+        recompose(&shared, &layout, &sink).await.unwrap();
+        sink.flush().await;
+        assert!(rx.try_recv().is_err(), "the page recomposes for itself");
+        assert_eq!(written(&sent).len(), before, "no repaint asked");
     }
 
     /// The checkmark follows the Mac and nothing else. It is placed from the

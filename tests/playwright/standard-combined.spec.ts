@@ -2,6 +2,8 @@
 // socket: the Mac's Full quality, inflated by the gateway and coded as its 64x64
 // tiles, on one screen at a time, or on Combined Display, every screen at once,
 // composed by the gateway. Combined Display is Screen Sharing Standard's alone.
+// Combined Display in the Mac's Adaptive picture, passed, is checked in
+// standard-passthrough.spec.ts.
 //
 // Over a 1x screen beside a 2x one, a 1x browser is sent the screens composed at
 // its density, the 2x one scaled down, as one plain desktop with no mosaic; a 2x
@@ -278,6 +280,7 @@ test.describe("a Standard Mac's Combined Display, composed by the gateway", () =
     const seen = watchSession(page);
     await logInAndConnectTo(page, COMBINED_TARGET ?? "", "", {
       standardView: "combined",
+      passthrough: null,
     });
     await expect.poll(() => seen.resize?.scale, { timeout: 20_000 }).toBe(1);
     await assertTheSessionHolds(page, seen);
@@ -307,6 +310,7 @@ test.describe("a Standard Mac's Combined Display, composed by the gateway", () =
       const seen = watchSession(page);
       await logInAndConnectTo(page, COMBINED_TARGET ?? "", "", {
         standardView: "combined",
+        passthrough: null,
       });
       await expect
         .poll(() => seen.mosaics.at(-1)?.length ?? 0, { timeout: 20_000 })

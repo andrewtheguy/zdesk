@@ -25,12 +25,12 @@
 // - A Standard Mac's screens are shown one at a time or all at once, as Combined
 //   Display: see `VIEWS`. Screen Sharing Standard's alone; no other target has a
 //   combined view. One at a time until Combined is chosen.
-// - A Standard Mac's picture shown one screen at a time is one of two: the Mac's
-//   own Adaptive picture passed through, which this page decodes, or the
-//   gateway's tiles of the Mac's Full quality, which settle to lossless, named by
-//   no passthrough: see `pictureOptions`. The Adaptive one until the other is
-//   chosen, and neither greyed. Combined Display is the tiles of every screen, so
-//   the Adaptive picture is greyed under it.
+// - A Standard Mac's picture is one of two, on one screen at a time and on
+//   Combined Display alike, as in Apple's viewer: the Mac's own Adaptive picture
+//   passed through, which this page decodes, or the gateway's tiles of the Mac's
+//   Full quality, which settle to lossless, named by no passthrough: see
+//   `pictureOptions`. The Adaptive one until the other is chosen, and neither
+//   greyed.
 // - A `wlshare` target's picture is one of four, all wlshare's own and passed
 //   through, which their labels leave unsaid, chosen in two kinds: adaptive, its
 //   H.264 of the whole desktop or that video at 4:4:4, both paced to the link;
@@ -692,9 +692,8 @@ function deviceRow(
   return { row: { label: t(label), note: t(note), checked: offered }, offered };
 }
 
-// A Standard Mac's screens: one at a time, the Mac's own picture passed, or every
-// screen at once as Combined Display, which the gateway codes from the Mac's Full
-// quality, a screen denser than this display scaled down to it there.
+// A Standard Mac's screens: one at a time, or every screen at once as Combined
+// Display, each screen drawn at its size in points, in the picture chosen below.
 function views(): ViewOption[] {
   return [
     {
@@ -709,9 +708,6 @@ function views(): ViewOption[] {
     },
   ];
 }
-
-// Why a Standard Mac's own picture is no choice under Combined Display is
-// `choice.view.combinedPicture`.
 
 // The second display against the first: the edge of the first a window dragged
 // over arrives on the second from. The right is where it has always been.
@@ -782,8 +778,7 @@ function pipelineOptions(
 /**
  * `target`'s screens and picture as the picker shows them: one at a time or
  * Combined Display on a Standard Mac, the remembered one where it is offered, and
- * the Mac's pictures, the passed one greyed under Combined Display, which is the
- * gateway's tiles.
+ * the Mac's pictures, either of them under either view.
  */
 function viewRows(
   target: TargetInfo,
@@ -797,23 +792,11 @@ function viewRows(
   const shown = target.standardView ? views() : null;
   const standardView =
     shown?.find((option) => option.value === remembered)?.value ?? "one";
-  const offered = target.passthroughs.some(
+  const pictures = target.passthroughs.some(
     (passthrough) => passthrough !== "rdp-graphics",
   )
     ? pictureOptions(target, abilities)
     : null;
-  const pictures =
-    standardView === "combined" && offered
-      ? offered.map((option) =>
-          option.value === null
-            ? option
-            : {
-                ...option,
-                note: t("choice.view.combinedPicture"),
-                disabled: true,
-              },
-        )
-      : offered;
   return { views: shown, standardView, pictures };
 }
 

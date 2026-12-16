@@ -196,7 +196,7 @@ pub const ADAPTIVE_ENCODINGS: &[i32] = &[
 pub const ENCODING_ZLIB: i32 = 6;
 
 /// What a session of the Mac's Full quality advertises, which is every Standard
-/// session not started with Adaptive, Combined Display included: [`ENCODINGS`]
+/// session not started with Adaptive, on one screen or Combined Display: [`ENCODINGS`]
 /// with zlib ahead of ZRLE, as Apple's viewer's Full list has them, so the Mac
 /// sends zlib alone, which the gateway inflates for its tiles. ZRLE is the one it keeps
 /// as the lossless codec, and arriving all the same ends the session, as in
@@ -1003,16 +1003,17 @@ impl Layout {
 
     /// The server scale that makes `selection` match the browser display's
     /// density, without asking Apple to enlarge pixels — the factor Apple's
-    /// viewer derives from its own screen's density.
+    /// viewer derives from its own screen's density with its window at 100%, as
+    /// this session's is always presented. Apple's viewer scales a window shrunk
+    /// to fit by its scale as well.
     ///
     /// A selected screen uses its own density, and Combined Display over screens of
     /// one density uses theirs: a 2880x1800 backing for a 1440x900 Retina display
     /// arrives at 1440x900 on a 1x browser.
     pub fn server_scale_for(&self, selection: Option<u32>, host_density: f32) -> f32 {
-        // A mosaic of mixed densities is composed in the browser from the Mac's
-        // own pixels, as Apple's viewer composes it: the daemon logs no
-        // `SetServerScaling` from Screen Sharing.app in that view, only the
-        // native combined framebuffer at 1.0.
+        // A mosaic of mixed densities is composed from the Mac's own pixels, as
+        // Apple's viewer composes it, which at 100% asks for 1.0 there at any
+        // density of its own and in either quality.
         if selection.is_none() && self.mixed_density() {
             return 1.0;
         }

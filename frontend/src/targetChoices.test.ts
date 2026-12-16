@@ -293,24 +293,23 @@ test("a Standard Mac's screens are one at a time or Combined Display", () => {
   assert.match(one.views?.[0].label ?? "", /^One at a time \(beta\)/);
   assert.match(one.views?.[1].label ?? "", /^Combined \(alpha\)/);
   assert.equal(one.choices.standardView, "one", "until Combined is chosen");
-  // Combined Display is the gateway's tiles: the Mac's Adaptive picture is
-  // greyed under it, and comes back when one screen at a time is chosen again.
-  const combined = targetOptions(
-    STANDARD,
-    { standardView: "combined", passthrough: "apple-adaptive" },
-    ABLE,
-  );
+  // Combined Display takes either picture, as Apple's viewer does: the Mac's
+  // Adaptive picture until the tiles are chosen, neither greyed.
+  const combined = targetOptions(STANDARD, { standardView: "combined" }, ABLE);
   assert.equal(combined.choices.standardView, "combined");
-  assert.equal(combined.choices.passthrough, null);
+  assert.equal(combined.choices.passthrough, "apple-adaptive");
   assert.deepEqual(pictures(combined), [
-    ["apple-adaptive", true],
+    ["apple-adaptive", false],
     [null, false],
   ]);
   assert.equal(combined.blocked, null);
   assert.equal(
-    targetOptions(STANDARD, { passthrough: "apple-adaptive" }, ABLE).choices
-      .passthrough,
-    "apple-adaptive",
+    targetOptions(
+      STANDARD,
+      { standardView: "combined", passthrough: null },
+      ABLE,
+    ).choices.passthrough,
+    null,
   );
   // Screen Sharing Standard's alone: no other target has the row, and a
   // Combined remembered for it is not sent.

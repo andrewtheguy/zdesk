@@ -308,9 +308,7 @@ export const zhCN: Messages = {
     "先显示主屏幕，其他屏幕在显示器菜单中，使用下方选择的画面。",
   "choice.view.combined": "合并显示（alpha）",
   "choice.view.combined.note":
-    "同时显示所有屏幕，相当于 Apple 查看器的 Combined Display：Mac 的 Full 质量，由网关以图块发送并适应链路。最适合能放进一个窗口的两块屏幕。",
-  "choice.view.combinedPicture":
-    "不可与合并显示同时使用，合并显示是网关对所有屏幕的图块。",
+    "同时显示所有屏幕，相当于 Apple 查看器的 Combined Display，使用下方选择的画面。最适合能放进一个窗口的两块屏幕。",
   "choice.placement.right": "右侧",
   "choice.placement.left": "左侧",
   "choice.placement.top": "上方",

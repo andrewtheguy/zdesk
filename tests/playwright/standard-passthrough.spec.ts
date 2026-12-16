@@ -549,6 +549,109 @@ test.describe("a Standard Mac of two screens shown one at a time", () => {
   });
 });
 
+// Combined Display in the Adaptive picture, as Apple's viewer shows it in either
+// quality: the Mac's own pixels of every screen in one framebuffer, which the page
+// decodes and draws each screen of at its points through the mosaic, at a 1x
+// browser's density as at a 2x one's. Nothing here decodes the picture, so the
+// gateway composes none of it, at any density.
+async function combinedAdaptiveHolds(page: Page): Promise<void> {
+  test.setTimeout(120_000);
+  const seen = watchSession(page);
+  await logInAndConnectTo(page, COMBINED_TARGET ?? "", "", {
+    ...ADAPTIVE,
+    standardView: "combined",
+  });
+  await expect
+    .poll(() => seen.mosaics.at(-1)?.length ?? 0, {
+      message: "a mosaic of the two screens",
+      timeout: 20_000,
+    })
+    .toBe(2);
+  const regions = seen.mosaics.at(-1) ?? [];
+  expect(
+    regions.map((r) => r.pixels.w / r.points.w).sort(),
+    "a 1x screen beside a 2x one",
+  ).toEqual([1, 2]);
+  // The framebuffer is the Mac's own pixels, composed by the page alone.
+  const right = Math.max(...regions.map((r) => r.pixels.x + r.pixels.w));
+  const bottom = Math.max(...regions.map((r) => r.pixels.y + r.pixels.h));
+  await expect.poll(() => seen.size, { timeout: 20_000 }).toEqual({
+    w: right,
+    h: bottom,
+  });
+  // A picture of each screen decoded: the first batch drawing on each region,
+  // and the page's acknowledgment of the later of them, so neither screen's
+  // decode is left unchecked by the faults below.
+  const firstDrawnOn = (region: (typeof regions)[number]) =>
+    seen.batches.find((batch) =>
+      batch.rects.some(
+        (r) =>
+          r.kind !== "tables" &&
+          r.x < region.pixels.x + region.pixels.w &&
+          r.x + r.w > region.pixels.x &&
+          r.y < region.pixels.y + region.pixels.h &&
+          r.y + r.h > region.pixels.y,
+      ),
+    )?.sequence;
+  await expect
+    .poll(() => regions.every((region) => firstDrawnOn(region) !== undefined), {
+      message: "a rectangle drawn on every screen",
+      timeout: 30_000,
+    })
+    .toBe(true);
+  const drawn = Math.max(...regions.map((region) => firstDrawnOn(region) ?? 0));
+  await expect
+    .poll(() => Math.max(0, ...seen.acknowledged), {
+      message: "both screens' pictures painted",
+      timeout: 20_000,
+    })
+    .toBeGreaterThanOrEqual(drawn);
+
+  expect(seen.connected).toEqual({
+    render: "Combined Display, the Mac's Adaptive picture, passed through",
+    passthrough: "apple-adaptive",
+  });
+  expect(seen.controlTypes, "no screen to choose").not.toContain("displays");
+  expect(seen.controlTypes, "no tiles coded here").not.toContain("tilesStart");
+  expect(seen.unannounced).toBe(0);
+  expect(seen.oversize, "a Mac's own picture has no ceiling").toBeUndefined();
+  expect(seen.outside, "rectangles off the framebuffer").toEqual([]);
+  for (const batch of seen.batches) {
+    expect(batch.badOp).toBe(undefined);
+    expect(batch.exact).toBe(true);
+  }
+  await expect(faults(page)).toHaveCount(0);
+
+  await returnToPicker(page);
+}
+
+test.describe("a Standard Mac's Combined Display whose Adaptive picture is passed", () => {
+  test.skip(
+    !COMBINED_TARGET,
+    "set ZDESK_PLAYWRIGHT_STANDARD_COMBINED_TARGET=<target> against a gateway with a live Mac of a 1x and a 2x screen",
+  );
+
+  test.afterEach(async ({ page }) => {
+    await leaveSession(page);
+  });
+
+  test("is the Mac's pixels a 1x page composes through the mosaic", async ({
+    page,
+  }) => {
+    await combinedAdaptiveHolds(page);
+  });
+
+  test.describe("at a 2x browser", () => {
+    test.use({ deviceScaleFactor: 2 });
+
+    test("is the Mac's pixels a 2x page composes through the mosaic", async ({
+      page,
+    }) => {
+      await combinedAdaptiveHolds(page);
+    });
+  });
+});
+
 test.describe("a Mac's virtual display whose Adaptive picture is passed", () => {
   test.skip(
     !RESIZE_TARGET,
