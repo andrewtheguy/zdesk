@@ -508,10 +508,10 @@ const MAC_DESKTOP: u16 = 32;
 const MAC_COMMANDS: [u8; 16] = [
     0xbf, 0xf6, 0xe7, 0x2f, 0xec, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
-/// The fake client's screen, named in its `connect`. With no pinned config
+/// The fake client's window, named in its `connect`. With no pinned config
 /// size, this is what the virtual display opens at — the unified opening rule.
-/// At least the 800x600 points a Mac's virtual display is asked for: a screen
-/// under it is refused at connect.
+/// At least the 800x600 points a Mac's virtual display is asked for: a window
+/// under it is raised to it.
 const MAC_SCREEN_WIDTH: u16 = 1024;
 const MAC_SCREEN_HEIGHT: u16 = 768;
 /// The window a resize reports: the least a Mac's virtual display is asked for.
@@ -2755,7 +2755,7 @@ async fn standard_on_a_virtual_display_resizes_it_and_offers_no_stream() {
         MacRequest::AutoFramebuffer((MAC_DESKTOP, MAC_DESKTOP))
     );
     // The canonical layout re-arms, and with no media stream to wait for, the
-    // session-ready configuration follows it: dynamic, at the client's screen,
+    // session-ready configuration follows it: dynamic, at the client's window,
     // with polling held until its layout.
     assert_eq!(
         next_mac_request(&mut requests).await,
@@ -2956,7 +2956,7 @@ async fn standard_speaks_apples_revision_on_the_physical_screen() {
 /// High Performance's opening after its canonical configuration, in Apple's
 /// viewer's order: the canonical layout re-arms, the media stream is offered for
 /// it behind encodings listing the stream first, and only its answer lets the
-/// session-ready configuration out, dynamic, at the client's screen of `points`
+/// session-ready configuration out, dynamic, at the client's window of `points`
 /// at `density`. Its layout re-arms on the region held to one pixel, since the
 /// stream is the picture, and once it has settled the stream is offered again.
 async fn expect_native_opening(
@@ -3043,8 +3043,8 @@ async fn high_performance_configures_a_virtual_display_and_round_trips_clipboard
     let cookie = common::login(addr).await;
     let token = common::claim_session(addr, &cookie).await;
     let mut ws = connect_mac_ws(addr, &token, &cookie).await;
-    // The connect names the client's screen, the way the SPA does. With no
-    // pinned config size, that screen's full resolution is the opening mode.
+    // The connect names the client's window, the way the SPA does: the session
+    // follows it, so it is the opening mode.
     ws.send(Message::text(format!(
         r#"{{"type":"connect","target":"test-target","display":{{"w":{MAC_SCREEN_WIDTH},"h":{MAC_SCREEN_HEIGHT},"scale":100}},"choices":{MAC_CHOICES}}}"#
     )))
@@ -3067,7 +3067,7 @@ async fn high_performance_configures_a_virtual_display_and_round_trips_clipboard
 
     // ServerInit precedes the encrypted display request, then the canonical
     // layout replaces that provisional geometry, and the session-ready one
-    // replaces it with the client's screen.
+    // replaces it with the client's window.
     expect_resize(&mut ws, MAC_DESKTOP, MAC_DESKTOP).await;
     let resize = expect_resize_msg(&mut ws).await;
     assert_eq!(resize["w"], MAC_NATIVE_OPENING.0 * 2, "{resize}");
@@ -3196,7 +3196,7 @@ async fn high_performance_configures_a_virtual_display_and_round_trips_clipboard
     );
 }
 
-/// The other opening density: a Retina client's screen is points at 2x, and the
+/// The other opening density: a Retina client's window is points at 2x, and the
 /// virtual display it earns is `points × 2` backing pixels announced at `scale:
 /// 2.0` — remote pixel density on the wire, never a fit factor. A regression
 /// that treated the scale as one would open this desktop at half its size.

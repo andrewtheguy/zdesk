@@ -546,8 +546,8 @@ resolution. Once that layout has arrived and the Mac has answered the media
 stream's offer for those displays, it sends a second configuration, with
 dynamic resolution, whose dynamic mode is the size the session keeps, the target's `size` or the default, or in a session
 started with resize the window's size, as Apple's viewer sizes its displays from
-its window (the full size of the browser's screen until the window has
-reported), at that screen's density either way. This stable creation phase lets macOS restore the displays'
+its window (a tablet's screen in landscape), at the client's screen's density
+either way. This stable creation phase lets macOS restore the displays'
 saved arrangement and window placement before their live sizes are applied: on
 the virtual Mac, a window left on the second display under Apple's viewer came
 back there under zDesk. In a session started with resize, each later viewport report asks for a new size,
@@ -627,7 +627,7 @@ request differs from Apple's viewer's in three ways:
   and 960×600 for 640×400, and after the first of those its screen capture
   lost the display and no picture came at all, with no encoder error. zDesk's
   gateway asks a Mac for no display under 800×600 points, so neither is asked
-  for: a window or a client's screen under it is raised to it side by side,
+  for: a window under it is raised to it side by side,
   and a smaller window scrolls the display. A configured `size` under it fails
   `check-config`. What the Mac says
   of a display it sends no picture of is still read

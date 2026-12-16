@@ -50,19 +50,18 @@ def dimensions(value: str) -> tuple[int, int]:
     return width, height
 
 
-def host_display(value: str) -> dict[str, int | bool]:
-    """Parse a WIDTHxHEIGHT@SCALE[fit] client screen: scale in hundredths (200 =
-    Retina), a trailing ``fit`` for the pinch-zoom client."""
+def host_display(value: str) -> dict[str, int]:
+    """Parse a client's WIDTHxHEIGHT@SCALE: the size it asks for, and its screen's
+    scale in hundredths (200 = Retina)."""
     try:
         size, scale = value.lower().split("@", maxsplit=1)
-        fit = scale.endswith("fit")
         width, height = dimensions(size)
-        hundredths = int(scale.removesuffix("fit"))
+        hundredths = int(scale)
     except ValueError as error:
-        raise argparse.ArgumentTypeError("expected WIDTHxHEIGHT@SCALE[fit]") from error
+        raise argparse.ArgumentTypeError("expected WIDTHxHEIGHT@SCALE") from error
     if hundredths <= 0:
         raise argparse.ArgumentTypeError("scale must be positive")
-    return {"w": width, "h": height, "scale": hundredths, "fit": fit}
+    return {"w": width, "h": height, "scale": hundredths}
 
 
 def duration(value: str) -> float:
@@ -270,7 +269,8 @@ async def main() -> int:
         "--display",
         type=host_display,
         default=None,
-        help="client screen WIDTHxHEIGHT@SCALE[fit] carried on the connect (the opening size)",
+        help="client size and density WIDTHxHEIGHT@SCALE carried on the connect: what a "
+        "session started with --resize opens at",
     )
     parser.add_argument(
         "--move-display",

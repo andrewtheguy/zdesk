@@ -364,9 +364,9 @@ password_ref = "example"
 # tiles are coded here at any size the host opens: up to 8192 a side.
 #
 # A session that follows the client's window does not use it: that one opens at
-# the full resolution of the connecting client's own screen and then takes the
-# window's size. Where the window can be followed, the picker offers this size
-# beside it, and the size is what is chosen until somebody picks the window.
+# the window's size, or a tablet's screen in landscape. Where the window can be
+# followed, the picker offers this size beside it, and the size is what is chosen
+# until somebody picks the window.
 #
 # These are points, not backing pixels. An RDP session and a High Performance Mac
 # open at the connecting client's density whatever the size, as Apple's Screen
@@ -534,8 +534,8 @@ password_ref = "example"
 
 # UNOFFICIAL: `virtual_display = true` opens that same Standard session on one
 # virtual display instead of the Mac's physical ones. The display is High
-# Performance's — created at the size the session keeps or at the client's screen,
-# at its density, the physical displays disabled meanwhile, and in a session
+# Performance's — sized to what the session keeps or to the client's window,
+# at its screen's density, the physical displays disabled meanwhile, and in a session
 # started with resize replaced from every viewport report — and everything else
 # is `ard`'s:
 # the picture, Apple's Adaptive passed or the gateway's tiles of the Full quality,
@@ -559,8 +559,9 @@ password_ref = "example"
 # too.
 #
 # It requests one virtual display instead of the Mac's physical displays. It opens
-# at the size the session keeps, or at the full resolution of the client's screen
-# where the window drives it, at that screen's density either way. Once connected, the
+# as Apple's does, at 1920x1080 points and 2x, and is then sized to what the session
+# keeps, or to the client's window (a tablet's screen in landscape) where that
+# drives it, at the client's screen's density either way. Once connected, the
 # Mac's physical displays are disabled and all of its windows are placed on this
 # virtual display. Apple's official macOS Screen Sharing client can choose up to
 # two virtual displays; zdesk requests one, or two with `virtual_displays = 2`

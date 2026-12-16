@@ -7,7 +7,7 @@
 //! `/ws?session=<token>&apple_media=true|false&page_hevc=true|false&webkit=true|false&rdp_graphics=true|false&rdp_h264=true|false&rdp_video=true|false&tight_memory=true|false`
 //! is the session: it attaches to the single slot
 //! ([`crate::session::SessionManager`]). The URL also names what only this browser
-//! knows about itself — its screen (`w`/`h`/`scale`/`fit`, the same values `connect`
+//! knows about itself — its size and density (`w`/`h`/`scale`, the same values `connect`
 //! carries) and, required, what it can take: whether it decodes a High
 //! Performance Mac's picture, its HEVC, in its own decoder or the page's,
 //! whether it runs on WebKit, whether it composes an RDP host's graphics pipeline, and whether it decodes
@@ -877,14 +877,12 @@ pub struct WsParams {
 #[derive(Deserialize)]
 pub struct SessionParams {
     session: Option<String>,
-    /// The client's screen, as [`crate::protocol::HostDisplay`] fields. Only a
+    /// The client's size and density, as [`crate::protocol::HostDisplay`] fields. Only a
     /// claim-change reconnect acts on them ([`SessionManager::attach`]); absent
     /// params read as no report, like a degenerate one.
     w: Option<u16>,
     h: Option<u16>,
     scale: Option<u16>,
-    /// [`crate::protocol::HostDisplay::fit`]; absent is a pointer client.
-    fit: Option<bool>,
     /// Whether this browser's own decoder takes a High Performance Mac's picture,
     /// its HEVC — asked of it once at page load and stated here, because the socket
     /// is the one thing that is open both when it picks a target and when its
@@ -933,12 +931,7 @@ pub async fn handler(
         .filter(|_| state.config.auth.holds_logins())
         .map(|token| HeldLogin::new(Arc::clone(&state.auth), token));
     let display = match (params.w, params.h, params.scale) {
-        (Some(w), Some(h), Some(scale)) => Some(protocol::HostDisplay {
-            w,
-            h,
-            scale,
-            fit: params.fit.unwrap_or(false),
-        }),
+        (Some(w), Some(h), Some(scale)) => Some(protocol::HostDisplay { w, h, scale }),
         _ => None,
     };
     ws.on_upgrade(move |socket| {
@@ -2053,8 +2046,8 @@ mod tests {
         assert!(!full.tight_memory);
         assert_eq!(full.session.as_deref(), Some("t"));
         let declines =
-            parse("session=t&w=430&h=932&scale=300&fit=true&apple_media=false&page_hevc=true&webkit=true&rdp_graphics=true&rdp_h264=true&rdp_video=false&tight_memory=true")
-                .expect("a browser that does not, naming its screen too");
+            parse("session=t&w=430&h=932&scale=300&apple_media=false&page_hevc=true&webkit=true&rdp_graphics=true&rdp_h264=true&rdp_video=false&tight_memory=true")
+                .expect("a browser that does not, naming its size too");
         assert!(!declines.apple_media);
         assert!(declines.page_hevc);
         assert!(declines.webkit);
@@ -2063,8 +2056,8 @@ mod tests {
         assert!(!declines.rdp_video);
         assert!(declines.tight_memory);
         assert_eq!(
-            (declines.w, declines.h, declines.scale, declines.fit),
-            (Some(430), Some(932), Some(300), Some(true))
+            (declines.w, declines.h, declines.scale),
+            (Some(430), Some(932), Some(300))
         );
         assert!(
             parse("session=t").is_err(),

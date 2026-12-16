@@ -74,30 +74,21 @@ fn density_steps(ratio: f32) -> u16 {
     if ratio >= 1.5 { 2 } else { 1 }
 }
 
-/// The client's screen, as [`ClientMsg::HostDisplay`] and
-/// [`ClientMsg::Connect`] name it: full resolution in points and density in
-/// hundredths (see [`SCALE_ONE`]). Pixels are `points × scale / 100`.
+/// What the client shows a desktop on, as [`ClientMsg::HostDisplay`] and
+/// [`ClientMsg::Connect`] name it: the size it asks for in points, the same its
+/// [`ClientMsg::Viewport`] states — a pointer client's window, a tablet's screen
+/// in landscape — and its screen's density in hundredths (see [`SCALE_ONE`]).
+/// Pixels are `points × scale / 100`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostDisplay {
     pub w: u16,
     pub h: u16,
     pub scale: u16,
-    /// Whether this client presents the desktop scaled to fit its viewport,
-    /// with pinch zoom on top — the one client that does (`CAN_PINCH_ZOOM` in
-    /// `frontend/src/useRemoteDesktop.ts`). Its screen's resolution is then
-    /// not an opening size: the desktop is not shown at 100% and a phone's
-    /// 430×932 points is no desktop to lay windows out on, so a session of
-    /// such a client that follows the window opens at
-    /// [`crate::config::DEFAULT_SIZE`]
-    /// ([`crate::config::TargetConfig::opening_size`]). Its density still
-    /// counts. Absent on the wire reads as a pointer client.
-    #[serde(default)]
-    pub fit: bool,
 }
 
 impl HostDisplay {
     /// The report, unless it is degenerate: a zero dimension comes from a
-    /// client that could not read its own screen, and reads as no report at
+    /// client that could not read its own window, and reads as no report at
     /// all — the same answer [`scale_ratio`] gives a scale no panel has —
     /// rather than as a request to open a desktop that cannot exist.
     pub fn checked(self) -> Option<Self> {
@@ -291,10 +282,10 @@ pub enum ClientMsg {
     /// Mac says of a display it sends no picture of is read
     /// ([`ServerMsg::PictureWithheld`]).
     Viewport { w: u16, h: u16 },
-    /// The screen this client's window is on: its full resolution in points
-    /// (`w`/`h`, CSS pixels) and its density in hundredths — 100 for a 1x
+    /// The size this client asks for in points (`w`/`h`, CSS pixels) and the
+    /// density of the screen its window is on in hundredths — 100 for a 1x
     /// screen, 200 for a Retina one. Sent on connect and again whenever the
-    /// window lands on a different screen; clients send it unconditionally
+    /// density changes; clients send it unconditionally
     /// rather than asking what the engine is, so being ignored is not a client
     /// error. Its density is a ratio the client *has*; what a remote is asked
     /// to render at is [`render_density`] of it.
@@ -351,13 +342,12 @@ pub enum ClientMsg {
     /// Handled by the session layer (spawns the engine for `target`), never
     /// forwarded to an engine. `target` is a `[[targets]]` profile name.
     ///
-    /// `display` is the client's screen as [`ClientMsg::HostDisplay`] would
-    /// report it, carried here so it exists *before* the engine's handshake:
-    /// a session that follows the window opens at this screen's full
-    /// resolution, and by the time a `hostDisplay` message could arrive
-    /// the opening size has already been asked of the remote (for a High
-    /// Performance Mac it has already shaped the window layout). Optional so
-    /// a probe with no screen can still connect.
+    /// `display` is the client's size and density as [`ClientMsg::HostDisplay`]
+    /// would report them, carried here so they exist *before* the engine's
+    /// handshake: a session that follows the window opens at this size, and by
+    /// the time a `viewport` message could arrive the opening size has already
+    /// been asked of the remote, whose windows a resize straight after would
+    /// move and shrink. Optional so a probe with no window can still connect.
     ///
     /// `choices` is what was chosen under the target before Start: how the
     /// desktop is sized, whether the remote's sound is taken, and whether the
@@ -2527,7 +2517,7 @@ mod tests {
             serde_json::from_str::<ClientMsg>(r#"{"type":"refresh"}"#).unwrap(),
             ClientMsg::Refresh
         ));
-        // The client's screen: the tag rides beside the struct's own fields.
+        // The client's size and density: the tag rides beside the struct's own fields.
         assert!(matches!(
             serde_json::from_str::<ClientMsg>(
                 r#"{"type":"hostDisplay","w":1728,"h":1117,"scale":200}"#
@@ -2536,8 +2526,7 @@ mod tests {
             ClientMsg::HostDisplay(HostDisplay {
                 w: 1728,
                 h: 1117,
-                scale: 200,
-                fit: false
+                scale: 200
             })
         ));
         // A zero dimension still parses — u16 has no floor — and stops at the
@@ -2546,8 +2535,7 @@ mod tests {
             HostDisplay {
                 w: 0,
                 h: 1117,
-                scale: 200,
-                fit: false
+                scale: 200
             }
             .checked(),
             None
@@ -2556,8 +2544,7 @@ mod tests {
             HostDisplay {
                 w: 1728,
                 h: 0,
-                scale: 200,
-                fit: false
+                scale: 200
             }
             .checked(),
             None
@@ -2566,11 +2553,10 @@ mod tests {
             w: 1728,
             h: 1117,
             scale: 200,
-            fit: false,
         };
         assert_eq!(screen.checked(), Some(screen));
-        // A connect names the screen it is made from, and a probe without one
-        // still connects.
+        // A connect names the size it asks for, and a probe without one still
+        // connects.
         match serde_json::from_str::<ClientMsg>(
             r#"{"type":"connect","target":"mac","display":{"w":2560,"h":1440,"scale":100},"choices":{"size":"target"}}"#,
         )
@@ -2578,7 +2564,7 @@ mod tests {
         {
             ClientMsg::Connect { target, display, choices } => {
                 assert_eq!(target, "mac");
-                assert_eq!(display, Some(HostDisplay { w: 2560, h: 1440, scale: 100, fit: false }));
+                assert_eq!(display, Some(HostDisplay { w: 2560, h: 1440, scale: 100 }));
                 assert_eq!(choices, crate::config::Choices::default(), "sound and passthrough only where named");
             }
             other => panic!("unexpected: {other:?}"),
@@ -2627,18 +2613,6 @@ mod tests {
                 serde_json::from_str::<ClientMsg>(unsized_connect).is_err(),
                 "{unsized_connect}"
             );
-        }
-        // A pinch-zoom client says so beside its screen; a client that says
-        // nothing is a pointer client.
-        match serde_json::from_str::<ClientMsg>(
-            r#"{"type":"connect","target":"mac","display":{"w":430,"h":932,"scale":300,"fit":true},"choices":{"size":"target"}}"#,
-        )
-        .unwrap()
-        {
-            ClientMsg::Connect { display, .. } => {
-                assert_eq!(display, Some(HostDisplay { w: 430, h: 932, scale: 300, fit: true }));
-            }
-            other => panic!("unexpected: {other:?}"),
         }
         assert!(matches!(
             serde_json::from_str::<ClientMsg>(

@@ -295,11 +295,7 @@ const STARTS_MUTED = CAN_PINCH_ZOOM || AUDIO_NEEDS_GESTURE;
 // offered no session that would ask. See tabletGuestSize. Read when sent rather than at load: the band is measured
 // off the page as it is at that moment.
 function mobileGuestSize(): { w: number; h: number } | null {
-  const el = document.documentElement;
-  return tabletGuestSize(
-    { w: screen.width, h: screen.height },
-    { w: el.clientWidth, h: el.clientHeight },
-  );
+  return tabletGuestSize({ w: screen.width, h: screen.height }, windowSize());
 }
 
 // What of this client a desktop can follow, for the picker (targetChoices.ts): a
@@ -591,20 +587,23 @@ export function densityLabel(hundredths: number): string {
   return `${Number((hundredths / 100).toFixed(2))}x`;
 }
 
-// The screen this window is on, as the wire carries it: full resolution in CSS
-// pixels and density in hundredths, and whether this is the pinch-zoom client,
-// whose screen is not a size to open a desktop at. `window.screen` follows the
-// window between displays, so reading it fresh is what keeps a re-send honest.
-// Clamped to the wire's u16 like a viewport; a screen that big does not exist.
+// This window's size in CSS pixels. The picker and the desktop both scroll inside
+// the page rather than scrolling it, so this reads the same on either.
+function windowSize(): { w: number; h: number } {
+  const el = document.documentElement;
+  return { w: el.clientWidth, h: el.clientHeight };
+}
+
+// The size this client asks for and its screen's density in hundredths, as the
+// wire carries them. The size is the one the `viewport` after `connected` states,
+// a pointer client's window or a tablet's screen, so a session that follows it
+// opens at that size and the report changes nothing: a desktop opened at another
+// size and then resized has its windows moved and shrunk to fit both. A phone is
+// offered no session that follows it, and its window is read by none.
 function hostDisplayMsg(): Extract<ClientMsg, { type: "hostDisplay" }> {
-  const dim = (px: number) => Math.min(65535, Math.max(1, Math.round(px) || 1));
-  return {
-    type: "hostDisplay",
-    w: dim(screen.width),
-    h: dim(screen.height),
-    scale: hostScaleHundredths(),
-    fit: CAN_PINCH_ZOOM,
-  };
+  const size = (CAN_PINCH_ZOOM && mobileGuestSize()) || windowSize();
+  const { w, h } = viewportMsg(size);
+  return { type: "hostDisplay", w, h, scale: hostScaleHundredths() };
 }
 
 // Requested viewport in points (CSS pixels), clamped to wire `u16`. No density
@@ -1549,8 +1548,7 @@ export function useRemoteDesktop(
       if (!followWindowRef.current) {
         return;
       }
-      const el = document.documentElement;
-      const msg = viewportMsg({ w: el.clientWidth, h: el.clientHeight });
+      const msg = viewportMsg(windowSize());
       if (
         lastViewport &&
         lastViewport.w === msg.w &&
@@ -1562,8 +1560,9 @@ export function useRemoteDesktop(
       sendRef.current(msg);
     };
     // A tablet's one size request, sent once on `connected`; rotations do not
-    // revise it. A phone sends nothing: the picker offers it only sizes the
-    // desktop keeps (see `fit` in hostDisplayMsg).
+    // revise it. The session opened at it where the engine states an opening
+    // size, and is asked for it here where it does not. A phone sends nothing: the
+    // picker offers it only sizes the desktop keeps.
     const sendMobileSize = () => {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         return;
@@ -1573,12 +1572,13 @@ export function useRemoteDesktop(
         sendRef.current(viewportMsg(guest));
       }
     };
-    // The screen this window is on, deduped the same way. Mid-session only its
-    // density is acted on — an RDP target that allows resize matches it, and
-    // re-sending an unchanged value would be a full RDP reactivation for
-    // nothing. The full resolution rides along so the message stays the shape
-    // `connect` carries, where the size is what the session opens at.
-    let lastHostDisplay: string | null = null;
+    // The density of the screen this window is on, deduped the same way. It is all
+    // that is acted on mid-session — an RDP target that allows resize matches it,
+    // and re-sending an unchanged value would be a full RDP reactivation for
+    // nothing — and the window's size is `viewport`'s to report. The size rides
+    // along so the message stays the shape `connect` carries, where it is what the
+    // session opens at.
+    let lastHostDisplay: number | null = null;
     // Which display the remote is sharing, as its last `displays` reported it.
     // Only so a switch can be told from the first list of a session.
     let sharedDisplay: number | null = null;
@@ -1595,11 +1595,10 @@ export function useRemoteDesktop(
       if (!socket || socket.readyState !== WebSocket.OPEN) {
         return;
       }
-      const key = `${msg.w}x${msg.h}@${msg.scale}`;
-      if (lastHostDisplay === key) {
+      if (lastHostDisplay === msg.scale) {
         return;
       }
-      lastHostDisplay = key;
+      lastHostDisplay = msg.scale;
       sendRef.current(msg);
     };
 
@@ -1716,8 +1715,7 @@ export function useRemoteDesktop(
       ) {
         return;
       }
-      const el = document.documentElement;
-      const msg = viewportMsg({ w: el.clientWidth, h: el.clientHeight });
+      const msg = viewportMsg(windowSize());
       if (lastTabViewport?.w === msg.w && lastTabViewport.h === msg.h) {
         return;
       }
@@ -2299,9 +2297,9 @@ export function useRemoteDesktop(
         // The session's one switch, chosen before it started: `resize` means
         // this window drives the remote's size, and there is nothing to toggle
         // beside it. Report at once rather than waiting for the next window
-        // resize — the remote opened at this screen's full resolution, and
-        // "follows this window" that starts by not matching it would read as
-        // broken. The dedupe makes it free when it already matches.
+        // resize: the window may have changed since the connect named it, and a
+        // reattach or an engine that states no opening size has not been told it.
+        // The engine drops a size the desktop already has.
         followWindowRef.current = msg.resize;
         sendViewport();
       }
@@ -2670,8 +2668,8 @@ export function useRemoteDesktop(
         syncCursor();
         sendViewport();
         sendTabViewport();
-        // A window that just resized may have been dragged to another display;
-        // `window.screen` follows it and the dedupe makes an unchanged one free.
+        // A window that just resized may have been dragged to another display,
+        // and the dedupe makes an unchanged density free.
         sendHostDisplay();
       }, 250);
     };
@@ -2785,15 +2783,14 @@ export function useRemoteDesktop(
       if (sound && !STARTS_MUTED) {
         audioContextRef.current = createAudioContext();
       }
-      // The connect names this window's screen, so a session that follows the
-      // window opens at its full resolution — before any message this client
-      // could send after the fact — or, from the pinch-zoom client, at the
-      // gateway's default.
-      const { w, h, scale, fit } = hostDisplayMsg();
+      // The connect names the size this client asks for, so a session that
+      // follows the window opens at it, before any message this client could
+      // send after the fact.
+      const { w, h, scale } = hostDisplayMsg();
       sendRef.current({
         type: "connect",
         target,
-        display: { w, h, scale, fit },
+        display: { w, h, scale },
         choices,
       });
     },

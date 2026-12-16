@@ -12,7 +12,7 @@
 //! the Mac's own picture, its Adaptive tiles or its Full-quality zlib, passed for
 //! the page to decode. `subtype = "ard-high-performance"` is High Performance mode:
 //! one virtual display at the session's opening size — the target's kept size, or
-//! the connecting client's screen where the window drives it — or two of them
+//! the connecting client's window where that drives it — or two of them
 //! with `virtual_displays = 2`, each a video leg of its own, with the picture
 //! and sound from the Mac's media stream ([`crate::vnc_apple_media`]) alone, the
 //! browser told the screen is not available until the stream is up. The unofficial
@@ -9238,8 +9238,8 @@ fn translate_input(
         // sent a list, so no id ever names anything.
         ClientMsg::SelectDisplay { .. } => Vec::new(),
         // Intercepted by the input loop where it means something — a High
-        // Performance virtual display follows the client's screen, by density
-        // or by full resolution depending on `resize`. Everywhere else there is
+        // Performance virtual display follows the client's screen by density, and
+        // its window by `Viewport`. Everywhere else there is
         // nothing to act on: RFB has no backing scale, and a VNC server's
         // framebuffer is already the pixels it has. Clients send this
         // unconditionally rather than asking what the engine is, so it is
