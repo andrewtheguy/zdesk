@@ -3949,9 +3949,9 @@ Screen Sharing does: every requested display starts at 1920×1080 points rendere
 at 2x, with native's five-mode descriptor and without dynamic resolution. After
 the first layout, and once the Mac has answered the media stream's offer for
 those displays, it sends the same descriptor again, dynamic, with mode 0 built
-from the size the session keeps, or from
-the connecting client's screen resolution in a session started with resize, at
-that screen's density either way; the other four modes remain native's fixed
+from the size the session keeps, or, in a session started with resize, from the
+size the connecting client asks for, its window or a tablet's screen in landscape,
+at its screen's density either way; the other four modes remain native's fixed
 presets. The dynamic mode sits under the Mac's fixed 3840×2160 backing ceiling.
 Its 30 Hz refresh, instead of native's ordinary 60 Hz, is the intentional
 exception because the browser is sent 30 frames a second. Once connected, the remote

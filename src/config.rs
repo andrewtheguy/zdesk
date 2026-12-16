@@ -5400,7 +5400,7 @@ vnc_password_ref = \"x\"",
     }
 
     /// A Mac's virtual display is not configured under the smallest window
-    /// Apple's own client allows, and a client's screen under it opens the
+    /// Apple's own client allows, and a client's window under it opens the
     /// display at it; any other target takes either as it is.
     #[cfg(feature = "wlshare")]
     #[test]

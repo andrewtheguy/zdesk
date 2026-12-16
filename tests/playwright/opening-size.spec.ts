@@ -15,7 +15,13 @@
 //     bunx playwright test '/opening-size\.spec\.ts$'
 import { type Browser, expect, test } from "@playwright/test";
 
-import { gatewayUrl, leaveSession, logIn, startTarget } from "./support";
+import {
+  gatewayUrl,
+  leaveSession,
+  logIn,
+  returnToPicker,
+  startTarget,
+} from "./support";
 
 const EGFX_TARGET = process.env.ZDESK_PLAYWRIGHT_EGFX_TARGET;
 
@@ -36,12 +42,13 @@ interface Said {
 
 const CLIENTS = [
   {
+    // An odd width, which no RDP layout has: the desktop is the even one inside it.
     name: "a window on a 1x screen",
-    viewport: { width: 1280, height: 860 },
+    viewport: { width: 1281, height: 860 },
     screen: { width: 1600, height: 1000 },
     density: 1,
     tablet: false,
-    asks: { w: 1280, h: 860 },
+    asks: { w: 1281, h: 860 },
   },
   {
     name: "a window on a Retina screen",
@@ -123,6 +130,13 @@ test.describe("the size a session opens at", () => {
         });
 
         await logIn(page);
+        if (
+          !(await page
+            .getByRole("heading", { name: "Pick a target" })
+            .isVisible())
+        ) {
+          await returnToPicker(page);
+        }
         said.connect.length = 0;
         said.viewports.length = 0;
         said.resizes.length = 0;
@@ -141,7 +155,7 @@ test.describe("the size a session opens at", () => {
         expect(said.connect).toEqual([{ ...asks, scale: density * 100 }]);
         expect(said.viewports).toEqual([asks]);
         const pixels = {
-          w: asks.w * density,
+          w: (asks.w * density) & ~1,
           h: asks.h * density,
           scale: density,
         };
