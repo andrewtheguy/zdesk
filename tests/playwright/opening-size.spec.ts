@@ -99,8 +99,8 @@ test.describe("the size a session opens at", () => {
       browser,
     }) => {
       const context = await open(browser, client);
+      const page = await context.newPage();
       try {
-        const page = await context.newPage();
         const said: Said = { connect: [], viewports: [], resizes: [] };
         page.on("websocket", (socket) => {
           const path = gatewayUrl(socket.url()).pathname;
@@ -162,9 +162,13 @@ test.describe("the size a session opens at", () => {
         for (const resize of said.resizes) {
           expect(resize).toEqual(pixels);
         }
-        await leaveSession(page);
       } finally {
-        await context.close();
+        // Left whatever failed, so the next spec starts from the picker.
+        try {
+          await leaveSession(page);
+        } finally {
+          await context.close();
+        }
       }
     });
   }

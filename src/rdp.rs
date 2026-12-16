@@ -254,9 +254,14 @@ async fn session(
     // else is taken to be at 1x, and the attachment's `HostDisplay` asks again
     // through Display Control.
     let asked = u32::from(config.virtual_displays);
-    let mut view = View::opened(asked, opening, (width, height), choices.placement);
+    let mut view = View::opened(
+        asked,
+        opening.adjusted(),
+        (width, height),
+        choices.placement,
+    );
     let applied = if (u32::from(width), u32::from(height))
-        == span(opening, view.columns, choices.placement)
+        == span(opening.adjusted(), view.columns, choices.placement)
     {
         Densities::even(opening.density)
     } else {
@@ -408,9 +413,10 @@ async fn await_desktop(
 /// The layout a session opens at: the size it keeps, or following the window the
 /// size the client asks for — the same rule every engine resolves — in points,
 /// carried up to the client's density and, with the graphics pipeline, held under
-/// the video stream's ceiling as every later layout is (see `Layout::held`), and at
-/// a size a layout may ask for ([`Layout::adjusted`]), so a window of an odd width
-/// is not asked for again as the even one.
+/// the video stream's ceiling as every later layout is (see `Layout::held`). A
+/// window's is also the size a layout may ask for ([`Layout::adjusted`]), so one of
+/// an odd width is not asked for again as the even one; a kept size is stated as
+/// it was configured.
 ///
 /// At the client's density from the handshake rather than 1x and a Display
 /// Control layout after `ServerMsg::Connected`, because a Windows host applies a
@@ -430,10 +436,14 @@ async fn await_desktop(
 fn opening_layout(config: &TargetConfig, sizing: Sizing, display: Option<HostDisplay>) -> Layout {
     let (width, height) = config.opening_size(sizing, display);
     let density = display.map_or(Density::One, |screen| Density::from_host(screen.scale));
-    Layout::points(u32::from(width), u32::from(height))
+    let opening = Layout::points(u32::from(width), u32::from(height))
         .at_density(density)
-        .held(config.egfx())
-        .adjusted()
+        .held(config.egfx());
+    if sizing == Sizing::Window {
+        opening.adjusted()
+    } else {
+        opening
+    }
 }
 
 /// Everything the RDP client needs to open this target's session.
@@ -4597,6 +4607,12 @@ mod tests {
         assert_eq!(
             opening_layout(&target, Sizing::Window, Some(odd)).size(),
             (1280, 861)
+        );
+        // A configured one is stated as it is written.
+        let odd_size = rdp_target("size = \"1281x861\"");
+        assert_eq!(
+            opening_layout(&odd_size, Sizing::Target, Some(odd)),
+            Layout::points(1281, 861)
         );
         assert_eq!(
             opening_layout(&target, Sizing::Window, None),
