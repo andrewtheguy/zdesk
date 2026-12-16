@@ -87,6 +87,7 @@ pub fn press(
         return out;
     }
     if key == "Dead" {
+        out.extend(replaced(&code, WITHHELD, held));
         held.insert(code, WITHHELD);
         return out;
     }
@@ -122,18 +123,20 @@ pub fn press(
         }
     };
     if let Some(sym) = sym {
-        // A repeat that types something else -- AltGr let go of while Q repeats
-        // -- lets go of what it typed before, or that stays down on the remote.
-        if let Some(&before) = held.get(&code)
-            && before != WITHHELD
-            && before != sym
-        {
-            out.push((false, before));
-        }
+        out.extend(replaced(&code, sym, held));
         held.insert(code, sym);
         out.push((true, sym));
     }
     out
+}
+
+/// The release of what a held key sent, when a repeat of it sends something
+/// else -- AltGr let go of while Q repeats, or Shift while a dead key's `°`
+/// does -- or that stays down on the remote.
+fn replaced(code: &str, sym: u32, held: &HashMap<String, u32>) -> Option<(bool, u32)> {
+    held.get(code)
+        .filter(|&&before| before != WITHHELD && before != sym)
+        .map(|&before| (false, before))
 }
 
 /// The key event a key release sends, if any.
@@ -303,6 +306,17 @@ mod tests {
             [(false, u32::from('@')), (true, u32::from('q'))]
         );
         assert_eq!(up("KeyQ", &mut held), Some(u32::from('q')));
+    }
+
+    #[test]
+    fn a_repeat_that_turns_dead_lets_go_of_what_it_typed() {
+        let mut held = HashMap::new();
+        down("ShiftLeft", "Shift", &mut held);
+        // German Shift+^ is °; Shift let go of while it repeats, it is dead.
+        assert_eq!(down("Backquote", "°", &mut held), [(true, 0x00B0)]);
+        up("ShiftLeft", &mut held);
+        assert_eq!(down("Backquote", "Dead", &mut held), [(false, 0x00B0)]);
+        assert_eq!(up("Backquote", &mut held), None);
     }
 
     #[test]
