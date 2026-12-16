@@ -2245,7 +2245,8 @@ painting lets go carries the newest pixels of every tile that changed meanwhile,
 each once. A slower link gets fewer updates of the current picture, each
 lossless. The window admits the next round rather than bounding the one taken: a
 round past it, a whole screen of PNG on a slow link's 32 KiB floor among them, is
-queued whole, and nothing more is taken until it is painted. The painting that brings the window back
+queued whole, and nothing more is taken until the bytes not yet painted fall
+below the window's bound. The painting that brings the window back
 under its bound wakes the engine (`VideoSink::round_returned`), so a round is never
 left waiting for the next frame boundary.
 
