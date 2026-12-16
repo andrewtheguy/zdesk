@@ -196,10 +196,9 @@ physical screens, all at once as Combined Display, as the session was started at
 the picker. Its picture is the Mac's Full quality, lossless zlib, which the
 gateway inflates and sends as [the tiles](#the-tiles), as it
 sends any VNC server's desktop: JPEG while a region changes and lossless once it has
-settled, on one screen, on the virtual display, and on Combined Display (alpha),
-where the gateway composes every screen first; see
-[A Standard Mac's Combined Display](#a-standard-macs-combined-display). No other
-target has a combined view. One screen at a time (beta) can instead be started
+settled, on one screen, on the virtual display, and on Combined Display (alpha);
+see [A Standard Mac's Combined Display](#a-standard-macs-combined-display). No other
+target has a combined view. Either view can instead be started
 with the Mac's own Adaptive picture, passed: the Mac is asked for Adaptive
 quality as Apple's viewer asks for it, and its rectangles, in Apple's own codec
 that nothing here decodes, are passed for the page to decode. The Adaptive
@@ -420,7 +419,9 @@ whose bitmap updates are sent as tiles by the gateway.
     less dense screen is never enlarged there: the page's mosaic still draws it
     up. The trade-off is a resample in the gateway, the page's at the same
     arithmetic, for a quarter of the bytes on the link. Screen Sharing
-    Standard's Combined Display session alone. See
+    Standard's Combined Display session in the Mac's Full quality alone, which
+    the gateway decodes; its Adaptive picture, passed, is the page's mosaic at
+    every density. See
     [A Standard Mac's Combined Display](#a-standard-macs-combined-display).
   - Exception: a High Performance session passing the Mac's H.264 asks for a
     virtual display with even sides, a pixel less than the window on an odd
@@ -741,14 +742,15 @@ passed through](#wlshares-tiles-with-motion-passed-through).
 
 #### A Standard Mac's picture
 
-An `ard` target's screens shown one at a time have a picture chosen at the
-picker of two, in this order: the Mac's own Adaptive picture passed, and
-the gateway's tiles of the Mac's Full quality, which settle to lossless. The
-Adaptive one is taken until the other is chosen, and neither is greyed: the page
-decodes the Adaptive picture in WebAssembly, which every page that starts has,
-and the tiles are images every page decodes. The tiles name no passthrough: a
-`connect` that names none is the tiles. It is one picture on one screen and on
-the virtual display alike. Such a session starts on the main screen, asked for
+An `ard` target's screens, one at a time or as Combined Display, have a picture
+chosen at the picker of two, in this order: the Mac's own Adaptive picture
+passed, and the gateway's tiles of the Mac's Full quality, which settle to
+lossless. The Adaptive one is taken until the other is chosen, and neither is
+greyed: the page decodes the Adaptive picture in WebAssembly, which every page
+that starts has, and the tiles are images every page decodes. The tiles name no
+passthrough: a `connect` that names none is the tiles. It is one picture on one
+screen, on the virtual display and on Combined Display alike, as Apple's viewer
+offers either quality in either view. A session of one screen at a time starts on the main screen, asked for
 over the combined view the Mac opens on, which is never shown: until the main
 screen's layout, the session's first repaint and its armed region are of one
 pixel, and the screen is asked for whole once it is the Mac's. Its display menu
@@ -816,17 +818,24 @@ An `ard` target on the Mac's physical screens offers, beside one screen at a
 time, Combined Display (alpha): every screen at once, as Apple's viewer's
 Combined Display has them, chosen at the picker's Displays row and held for the
 session. It is Screen Sharing Standard's alone; no other target has a combined
-view, and nothing here is reached by any other engine. Under it the picker greys
-the Mac's Adaptive picture, as it passes nothing.
+view, and nothing here is reached by any other engine. Its picture is either of
+[A Standard Mac's picture](#a-standard-macs-picture), as Apple's viewer shows
+Combined Display in either quality: one framebuffer of every screen, drawn a
+screen at a time at its points, whichever codec filled it.
 
-- **The Mac's Full quality, decoded here.** The session lists zlib ahead of ZRLE,
-  as every Standard session not passing Adaptive does, and the gateway inflates
-  it on the connection's one stream (`vnc_encodings`, `Payload::Zlib`): lossless
-  from the Mac to the gateway, which is the leg on a LAN.
+- **The Mac's Full quality, decoded here.** A session of the tiles lists zlib
+  ahead of ZRLE, as every Standard session not passing Adaptive does, and the
+  gateway inflates it on the connection's one stream (`vnc_encodings`,
+  `Payload::Zlib`): lossless from the Mac to the gateway, which is the leg on a
+  LAN.
+- **Or its Adaptive picture, passed.** A session of the Adaptive picture passes
+  the Mac's rectangles of the combined framebuffer as on one screen
+  ([A Standard Mac's picture](#a-standard-macs-picture)), decoded by the page into
+  one framebuffer of the Mac's own pixels, never composed here.
 - **Composed here, or by the page.** Over screens of one density the Mac scales
   the framebuffer to the browser's density, as for one screen, and it is the
-  desktop. Over screens of different densities, where the browser's density is
-  no finer than any screen's, a 1x browser, the gateway composes every screen at
+  desktop. Over screens of different densities, in the Full quality, where the
+  browser's density is no finer than any screen's, a 1x browser, the gateway composes every screen at
   its points at that density (`src/combined.rs`): a denser screen is resampled
   down, each composed pixel the mean of the Mac's pixels it covers, as the page's
   medium interpolation draws it, recomposed per changed rectangle from a copy of
@@ -835,12 +844,16 @@ the Mac's Adaptive picture, as it passes nothing.
   mosaic, and a position on it reaches the Mac in its screen's pixels, nothing
   between screens but a release, as the page's mosaic has it. A browser denser
   than a screen, a 2x one, is sent the Mac's own pixels with the `mosaic` it
-  composes them by, since a screen is never enlarged in the gateway. A browser
-  that changes density is composed for again, and the Mac asked to repaint.
+  composes them by, since a screen is never enlarged in the gateway, and so is
+  the Adaptive picture at any density, as Apple's viewer composes it. In the
+  Full quality a browser that changes density is composed for again, and the Mac
+  asked to repaint; under the page's mosaic the page draws its screens at the new
+  density itself.
 - **The tiles, as any picture coded here.** What is composed goes to
   [the tiles](#the-tiles), unchanged: paced by the page's
   painting, coarse first on a slow link, made lossless once still. The session
   resumes for a browser that comes back, the `mosaic` resent ahead of its resize.
+  A session of the Adaptive picture starts over instead, as on one screen.
 - **Kept on every screen.** A layout of one screen, which a login or a lock at
   the Mac makes, is answered with the combined view again and not shown: the
   browser keeps every screen meanwhile. The display menu offers no screen.
@@ -2585,7 +2598,7 @@ and `GET /api/targets` carries it:
 | `rdp` with `egfx = false` | no | shown | hidden | hidden | shown |
 | `vnc` | no | hidden | hidden | hidden | hidden |
 | `vnc`, `wlshare` | yes | shown | shown, as Picture: wlshare's H.264 video, that video at 4:4:4 (alpha), its tiles with motion or its lossless tiles (experimental), all passed | hidden | shown |
-| `vnc`, `ard` | no | hidden | shown, as Picture: the Mac's Adaptive picture, passed, greyed under Combined Display, or the gateway's tiles of its Full quality; and as Displays: one at a time (beta) or Combined (alpha) | hidden | hidden |
+| `vnc`, `ard` | no | hidden | shown, as Picture: the Mac's Adaptive picture, passed, or the gateway's tiles of its Full quality, in either view; and as Displays: one at a time (beta) or Combined (alpha) | hidden | hidden |
 | `vnc`, `ard` with `virtual_display` | yes | hidden | shown, as Picture only, as for `ard`: a virtual display is one screen, so there is no Displays row | hidden | hidden |
 | `vnc`, `ard-high-performance` | yes | hidden: always carried | shown, as Picture: the Mac's HEVC or its H.264 (beta), always passed | hidden | hidden |
 
@@ -2653,8 +2666,7 @@ and `GET /api/targets` carries it:
   which is taken to decode it unasked, and a High Performance Mac neither of whose pictures it takes cannot
   start, with the reason. A Standard Mac's pictures are never greyed for the
   browser's sake: its Adaptive picture is decoded by every page in WebAssembly,
-  and the gateway's tiles are images every page decodes; Adaptive is greyed only
-  under Combined Display, which is the gateway's tiles. A `wlshare` target's
+  and the gateway's tiles are images every page decodes, in either view. A `wlshare` target's
   video and its tiles with motion, whose moving regions are H.264, are
   greyed in a browser with no `VideoDecoder`, as the Mac's H.264 is; its
   lossless tiles in a page that cannot compose an RDP host's

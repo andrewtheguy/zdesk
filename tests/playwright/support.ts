@@ -178,7 +178,7 @@ export function readRemoteClipboard(): string {
 // on (egfx not false) passes it in every session, which is said and not offered.
 // `pipeline` is how the host draws that pipeline, high quality unless asked.
 // `standardView` is how a Standard Mac's screens are shown, one at a time unless
-// Combined Display is asked for, which passes no picture of the Mac's.
+// Combined Display is asked for, in either picture.
 export interface StartChoices {
   resize?: boolean;
   sound?: boolean;

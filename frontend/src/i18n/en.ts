@@ -328,9 +328,7 @@ export const en = {
     "The main screen first, the others in the display menu, in the picture chosen below.",
   "choice.view.combined": "Combined (alpha)",
   "choice.view.combined.note":
-    "Every screen at once, as Apple's viewer's Combined Display: the Mac's Full quality, sent as tiles by the gateway, which fit it to the link. Best for two screens that fit one window.",
-  "choice.view.combinedPicture":
-    "Not with Combined Display, which is the gateway's tiles of every screen.",
+    "Every screen at once, as Apple's viewer's Combined Display, in the picture chosen below. Best for two screens that fit one window.",
   "choice.placement.right": "Right",
   "choice.placement.left": "Left",
   "choice.placement.top": "Top",

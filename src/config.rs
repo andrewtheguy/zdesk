@@ -309,15 +309,18 @@ pub struct RenderPlan {
     /// passed as it came for the browser to decode ([`Passthrough::AppleAdaptive`],
     /// chosen at the picker), which none of the fields above reach; or Full, the
     /// Mac's lossless zlib inflated here and coded as the tiles at
-    /// [`crate::tiles::QUALITY`], as any picture coded here is, on one screen at a time or
-    /// on Combined Display.
+    /// [`crate::tiles::QUALITY`], as any picture coded here is. Either one, on one
+    /// screen at a time or on Combined Display.
     pub apple_standard: Option<StandardQuality>,
-    /// A Standard Mac's Combined Display, every screen at once, asked of the Mac in
-    /// its Full quality and composed and coded here as the tiles
-    /// ([`StandardView::Combined`]): a screen denser than the browser is resampled to
-    /// the browser's density, and one less dense is left for the page's mosaic to
-    /// draw at it. Set only with [`Self::apple_standard`] at
-    /// [`StandardQuality::Full`].
+    /// A Standard Mac's Combined Display, every screen at once
+    /// ([`StandardView::Combined`]), in either of the Mac's qualities
+    /// ([`Self::apple_standard`]), as Apple's viewer shows it in either. Over
+    /// screens of different densities the Mac sends each screen's own pixels,
+    /// drawn at the screen's points by the page's mosaic; the Full quality,
+    /// decoded here, is composed here instead for a browser no denser than any
+    /// screen, so a denser screen costs the link only what the browser shows
+    /// ([`crate::combined`]). The Adaptive picture, which nothing here decodes,
+    /// is always the page's to compose.
     pub apple_combined: bool,
     /// An RDP host's graphics pipeline passes as it came, for the browser to
     /// compose: [`Passthrough::RdpGraphics`], in every session of a target with the
@@ -452,7 +455,7 @@ pub enum StandardQuality {
     /// across the session, inflated here ([`crate::vnc_encodings::Payload::Zlib`])
     /// and coded as the tiles, which settle to the same lossless pixels once a
     /// region is still: the quality of every session that does not choose
-    /// Adaptive, Combined Display included.
+    /// Adaptive, on one screen at a time and on Combined Display alike.
     Full,
 }
 
@@ -593,9 +596,10 @@ pub struct Choices {
     /// going on without it ([`crate::rdp_client`]).
     #[serde(default)]
     pub pipeline: Pipeline,
-    /// How a Standard Mac's screens are shown: one at a time, its own picture
-    /// passed, or all at once as Combined Display, composed here. Screen Sharing
-    /// Standard's alone: no other target has a combined view.
+    /// How a Standard Mac's screens are shown: one at a time, or all at once as
+    /// Combined Display, either in the Mac's Adaptive picture passed or its Full
+    /// quality's tiles. Screen Sharing Standard's alone: no other target has a
+    /// combined view.
     #[serde(default, rename = "standardView")]
     pub standard_view: StandardView,
     /// Offer the remote a redirected camera whose frames are this browser's:
@@ -702,10 +706,10 @@ pub enum StandardView {
     /// ([`StandardQuality`]).
     #[default]
     One,
-    /// Every screen at once, as Apple's viewer's Combined Display has them: the
-    /// Mac's Full quality, lossless, decoded here, its screens composed at their
-    /// points and sent as the tiles ([`RenderPlan::apple_combined`]). The display
-    /// menu offers no single screen, and the Adaptive picture is not offered.
+    /// Every screen at once, as Apple's viewer's Combined Display has them, its
+    /// screens drawn at their points ([`RenderPlan::apple_combined`]), in the
+    /// picture chosen beside it, as one screen at a time is ([`StandardQuality`]).
+    /// The display menu offers no single screen.
     Combined,
 }
 
@@ -992,8 +996,13 @@ impl RenderPlan {
             return "the host's H.264 of the whole desktop, passed through".to_owned();
         }
         if let Some(passthrough) = self.passthrough() {
+            let combined = if self.apple_combined {
+                "Combined Display, "
+            } else {
+                ""
+            };
             let h264 = if self.rdp_h264 { " with H.264" } else { "" };
-            return format!("{}{h264}, passed through", passthrough.stream());
+            return format!("{combined}{}{h264}, passed through", passthrough.stream());
         }
         if self.apple_combined {
             return "Combined Display, tiles".to_owned();
@@ -1394,11 +1403,10 @@ impl TargetConfig {
             },
             // Standard mode shares the Mac's physical displays, whose resolution
             // this gateway does not change, and never touches its sound. Its
-            // picture is the tiles coded here from the Mac's Full quality, one
-            // screen at a time or every screen at once as Combined Display,
-            // composed here; or, chosen on one screen at a time, the Mac's own
-            // Adaptive picture passed. A virtual display is one screen, and has no
-            // Combined Display to choose.
+            // picture is the Mac's own Adaptive picture passed, where it was
+            // chosen, or the tiles coded here from the Mac's Full quality, one
+            // screen at a time or every screen at once as Combined Display. A
+            // virtual display is one screen, and has no Combined Display to choose.
             (Protocol::Vnc, Some(Subtype::Ard)) => Offers {
                 resize: self.virtual_display,
                 audio: false,
@@ -1447,11 +1455,6 @@ impl TargetConfig {
                 "Combined Display",
                 choices.standard_view == StandardView::Combined && !offers.standard_view,
             ),
-            // Combined Display is composed here, so it passes nothing.
-            (
-                "a passthrough on Combined Display",
-                choices.standard_view == StandardView::Combined && choices.passthrough.is_some(),
-            ),
             // A High Performance Mac's picture is its media stream, in one codec
             // or the other, so a session that names neither is refused: nothing of
             // it is coded here. A Standard Mac that names none is sent the tiles.
@@ -1492,9 +1495,6 @@ impl TargetConfig {
     /// passes in every session not started with another ([`Passthrough::chosen`]),
     /// where it has one.
     pub fn passthrough(&self, choices: Choices) -> Option<Passthrough> {
-        if choices.standard_view == StandardView::Combined {
-            return None;
-        }
         let offered = self.offers().passthrough;
         choices
             .passthrough
@@ -4889,8 +4889,8 @@ mod tests {
             "the Mac's Adaptive picture, passed through, or the Mac's Full quality, tiles"
         );
 
-        // Combined Display is a view of its own, composed here from the Mac's Full
-        // quality: it names no passthrough, and its picture is the tiles.
+        // Combined Display takes either picture, as Apple's viewer does: one that
+        // names no passthrough is the tiles of the Mac's Full quality.
         let combined = Choices {
             standard_view: StandardView::Combined,
             ..Choices::default()
@@ -4907,15 +4907,26 @@ mod tests {
             "the tiles start over for a browser that comes back"
         );
         assert_eq!(plan.describe(), "Combined Display, tiles");
+
+        // And one that names the Adaptive picture passes it, as on one screen.
+        let combined_adaptive = Choices {
+            passthrough: Some(Passthrough::AppleAdaptive),
+            ..combined
+        };
+        assert_eq!(standard.accepts(combined_adaptive), Ok(()));
+        let plan = standard.render_plan(combined_adaptive, none);
+        assert!(plan.apple_combined);
         assert_eq!(
-            standard.accepts(Choices {
-                passthrough: Some(Passthrough::AppleAdaptive),
-                ..combined
-            }),
-            Err(NotOffered {
-                target: standard.name.clone(),
-                choice: "a passthrough on Combined Display"
-            })
+            (plan.apple_standard, plan.passthrough()),
+            (
+                Some(StandardQuality::Adaptive),
+                Some(Passthrough::AppleAdaptive)
+            )
+        );
+        assert!(!plan.resumes(), "drawn against what the page holds");
+        assert_eq!(
+            plan.describe(),
+            "Combined Display, the Mac's Adaptive picture, passed through"
         );
 
         // No other target has a Standard quality.

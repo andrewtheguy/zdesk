@@ -313,9 +313,7 @@ export const zhTW: Messages = {
     "先顯示主螢幕，其他螢幕在顯示器選單中，使用下方選擇的畫面。",
   "choice.view.combined": "合併顯示（alpha）",
   "choice.view.combined.note":
-    "同時顯示所有螢幕，就像 Apple 檢視器的 Combined Display：Mac 的 Full 品質，由閘道以圖塊傳送並配合連線。最適合能放進一個視窗的兩個螢幕。",
-  "choice.view.combinedPicture":
-    "無法與合併顯示同時使用，合併顯示是閘道對所有螢幕的圖塊。",
+    "同時顯示所有螢幕，就像 Apple 檢視器的 Combined Display，使用下方選擇的畫面。最適合能放進一個視窗的兩個螢幕。",
   "choice.placement.right": "右側",
   "choice.placement.left": "左側",
   "choice.placement.top": "上方",

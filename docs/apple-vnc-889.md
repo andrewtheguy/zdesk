@@ -461,10 +461,18 @@ never sends a viewport size. It does honour a scale.
 before encoding it, and the answering layout reports the factor in each record's
 second `f64`.
 
-**What zDesk asks for.** It asks for `min(1, browser density / screen density)`,
-as Apple's viewer does. A 1440×900 Retina screen (2880×1800 native) then reaches a
-1x browser as 1440×900 at effective density 1, and a 2x browser at native
-resolution. The Mac cannot enlarge, so a 1x screen reaches a 2x browser at 1x.
+**What Apple's viewer asks for.** A factor from two densities, its own window's
+screen's and the shown screen's, times its window's own scale, which is 1 at 100%
+and less when the window is shrunk with scaling to fit on. At 100% that is
+`min(1, its density / the screen's)`: 0.5 for a 2x screen on a 1x display, 1.0
+otherwise. A window shrunk to fit asks the Mac for that much less again, so the
+Mac renders at the window's size. The quality, Adaptive or Full, plays no part.
+
+**What zDesk asks for.** `min(1, browser density / screen density)`, as Apple's
+viewer does at 100%, at which zDesk always presents. A 1440×900 Retina screen
+(2880×1800 native) then reaches a 1x browser as 1440×900 at effective density 1,
+and a 2x browser at native resolution. The Mac cannot enlarge, so a 1x screen
+reaches a 2x browser at 1x.
 
 **Pointer positions.** The Mac still reads pointer events in the *unscaled*
 framebuffer's pixels. So zDesk divides each browser position by the factor in
@@ -479,16 +487,22 @@ take seconds to arrive behind a display switch.
 ### Combined Display over mixed densities
 
 No single factor renders a 1x screen beside a 2x one. Apple's viewer does not try.
-In Combined Display over mixed densities it never sends `SetServerScaling`; it takes
-the native combined framebuffer and draws each screen's region at that screen's
-size in points:
+In Combined Display over mixed densities it asks for its window's own scale alone,
+whatever its own density, so at 100% it keeps factor 1.0 and sends no
+`SetServerScaling`. It takes the native combined framebuffer and draws each
+screen's region at that screen's size in points:
 - at medium interpolation;
 - over a dark grey background where the screens leave gaps;
 - with pointer input over a gap dropped.
 
+It does this the same way in Adaptive and in Full quality: the quality chooses
+only the encodings the Mac is asked for, and the scale, the composition and the
+pointer's mapping never read it. Adaptive's tiles are decoded into the one
+combined framebuffer as Full's zlib is.
+
 Its menu names the view by the points the screens span ("Both Displays:
 2720 × 900"). Its Separate Windows option is the same single connection, with
-each window drawing one screen out of the same framebuffer.
+each window drawing one screen out of the same framebuffer, in either quality.
 
 "Mixed" is what Apple's viewer treats as mixed: at least one screen at 1x and at
 least one that is not. Screens that are all HiDPI, whatever their densities, are not
@@ -497,16 +511,17 @@ mixed.
 zDesk matches it, in the Combined Display session it is chosen for at the
 picker; a session of one screen at a time asks for the main screen over the
 combined view the Mac opens on, and never shows it. For a mixed combined layout
-the gateway asks for factor 1.0, which it takes in the Mac's Full quality and
-decodes. For a browser no denser than any screen, a 1x one, it composes the
+the gateway asks for factor 1.0, in either picture. In the Full quality, which it
+decodes, and for a browser no denser than any screen, a 1x one, it composes the
 regions itself at that density, each composed pixel the mean of the Mac's pixels
 it covers, over the same grey, maps pointer positions back through them as below,
 and sends the composition as its tiles, a plain desktop with no mosaic: a 2x
-screen costs the link a quarter of its pixels. For a denser browser it sends a
-`ServerMsg::Mosaic`, each screen's rectangle in framebuffer pixels and in points,
-ahead of the `Resize` (flagged so the browser adopts it with that framebuffer,
-not over the one on screen), and the tiles of the Mac's own pixels. The browser
-then:
+screen costs the link a quarter of its pixels. Otherwise, for a denser browser or
+in the Adaptive picture at any density, it sends a `ServerMsg::Mosaic`, each
+screen's rectangle in framebuffer pixels and in points, ahead of the `Resize`
+(flagged so the browser adopts it with that framebuffer, not over the one on
+screen), and the Mac's own pixels: the tiles of them, or the Adaptive rectangles
+passed, which the page decodes into that framebuffer. The browser then:
 - composes the regions at its own density, at medium smoothing, over the same
   grey;
 - maps pointer positions back through the regions, re-mapping the position

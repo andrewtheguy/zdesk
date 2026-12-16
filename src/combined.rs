@@ -10,7 +10,10 @@
 //! on a 1x browser is carried at the pixels the browser shows rather than at four
 //! times them, and the page is sent one plain desktop at that density. A screen
 //! less dense than the browser is never enlarged here: such a view is sent as the
-//! Mac's pixels with its mosaic, which the page draws its screens up from.
+//! Mac's pixels with its mosaic, which the page draws its screens up from. Only the
+//! Mac's Full quality, decoded here, is composed here: its Adaptive picture, passed
+//! for the page to decode, is always the Mac's pixels with its mosaic, as Apple's
+//! viewer draws either quality from one framebuffer of every screen's own pixels.
 //!
 //! The resampling is per region, as the page's is per screen, and per changed
 //! rectangle, as the tiles are coded: a changed rectangle of the Mac's framebuffer is
