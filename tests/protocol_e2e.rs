@@ -3043,8 +3043,8 @@ async fn high_performance_configures_a_virtual_display_and_round_trips_clipboard
     let cookie = common::login(addr).await;
     let token = common::claim_session(addr, &cookie).await;
     let mut ws = connect_mac_ws(addr, &token, &cookie).await;
-    // The connect names the client's screen, the way the SPA does. With no
-    // pinned config size, that screen's full resolution is the opening mode.
+    // The connect names the client's window, the way the SPA does: the session
+    // follows it, so it is the opening mode.
     ws.send(Message::text(format!(
         r#"{{"type":"connect","target":"test-target","display":{{"w":{MAC_SCREEN_WIDTH},"h":{MAC_SCREEN_HEIGHT},"scale":100}},"choices":{MAC_CHOICES}}}"#
     )))

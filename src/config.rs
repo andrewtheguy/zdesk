@@ -1241,22 +1241,20 @@ impl TargetConfig {
     /// for every engine that can ask for an opening size, so none of them
     /// branches on its own. A kept size is also the size the session stays at.
     ///
-    /// A session that follows the window opens at the full resolution of the
-    /// client's own screen (named in [`crate::protocol::ClientMsg::Connect`]),
-    /// which the window then replaces. A client that fits the desktop to its
-    /// viewport and pinch-zooms ([`HostDisplay::fit`]) has a screen but not one
-    /// to open at: it is the one client not showing the desktop at 100%, and
-    /// its screen is a tablet's, to be asked for in landscape once the session
-    /// is up. It opens at the default, as does a client that named no screen.
+    /// A session that follows the window opens at the size the client asks for
+    /// (named in [`crate::protocol::ClientMsg::Connect`]): its window, or a
+    /// tablet's screen in landscape. The client reports the same size again once
+    /// the session is up, which then changes nothing. Opened at any other size,
+    /// the desktop would be resized straight after, and the remote moves and
+    /// shrinks its windows to fit the size it passes through. A client that named
+    /// no size opens at the default.
     /// A Mac's virtual display opens at no less than a Mac is asked for
     /// ([`crate::vnc_apple::raised_to_minimum`]).
     pub fn opening_size(&self, sizing: Sizing, display: Option<HostDisplay>) -> (u16, u16) {
         let size = match sizing {
             Sizing::Target => self.kept_size(),
             Sizing::BuiltIn => DEFAULT_SIZE,
-            Sizing::Window => display
-                .filter(|d| !d.fit)
-                .map_or(DEFAULT_SIZE, |d| (d.w, d.h)),
+            Sizing::Window => display.map_or(DEFAULT_SIZE, |d| (d.w, d.h)),
         };
         if self.has_virtual_display() {
             crate::vnc_apple::raised_to_minimum(size)
@@ -5113,21 +5111,14 @@ mod tests {
 
     /// The opening size resolves the same way for every engine: a kept size is
     /// the configured one or the default, and only a session that follows the
-    /// window opens at the client's screen.
+    /// window opens at the size the client asks for.
     #[cfg(feature = "wlshare")]
     #[test]
-    fn the_opening_size_is_the_kept_size_or_the_clients_screen() {
-        let screen = HostDisplay {
+    fn the_opening_size_is_the_kept_size_or_the_clients_window() {
+        let window = HostDisplay {
             w: 1728,
-            h: 1117,
+            h: 1004,
             scale: 200,
-            fit: false,
-        };
-        let phone = HostDisplay {
-            w: 430,
-            h: 932,
-            scale: 300,
-            fit: true,
         };
 
         let sized =
@@ -5140,8 +5131,8 @@ mod tests {
             .targets[0];
         assert_eq!(unsized_.kept_size(), DEFAULT_SIZE);
 
-        for display in [Some(screen), Some(phone), None] {
-            // The target's size, whatever screen the client has.
+        for display in [Some(window), None] {
+            // The target's size, whatever window the client has.
             assert_eq!(sized.opening_size(Sizing::Target, display), (1600, 1000));
             assert_eq!(unsized_.opening_size(Sizing::Target, display), DEFAULT_SIZE);
             // The default, though the target configures another.
@@ -5149,16 +5140,11 @@ mod tests {
         }
 
         // Following the window, the configured size is not used: the session opens
-        // at the client's screen. A pinch-zoom client's screen is not an opening
-        // size, and neither is no screen at all.
+        // at the client's window, and at the default for a client that named none.
         for target in [sized, unsized_] {
             assert_eq!(
-                target.opening_size(Sizing::Window, Some(screen)),
-                (1728, 1117)
-            );
-            assert_eq!(
-                target.opening_size(Sizing::Window, Some(phone)),
-                DEFAULT_SIZE
+                target.opening_size(Sizing::Window, Some(window)),
+                (1728, 1004)
             );
             assert_eq!(target.opening_size(Sizing::Window, None), DEFAULT_SIZE);
         }
@@ -5446,7 +5432,6 @@ vnc_password_ref = \"x\"",
                 w: small.0,
                 h: small.1,
                 scale: 100,
-                fit: false,
             };
             assert_eq!(
                 mac.opening_size(Sizing::Window, Some(small)),
@@ -5462,7 +5447,6 @@ vnc_password_ref = \"x\"",
             w: 800,
             h: 600,
             scale: 200,
-            fit: false,
         };
         assert_eq!(mac.opening_size(Sizing::Window, Some(least)), (800, 600));
     }

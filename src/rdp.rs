@@ -411,8 +411,7 @@ async fn await_desktop(
 }
 
 /// The layout a session opens at: the size it keeps, or following the window the
-/// full resolution of the client's own screen — the same rule every engine
-/// resolves — in points, carried up to the client's density and, with the graphics
+/// size the client asks for — the same rule every engine resolves — in points, carried up to the client's density and, with the graphics
 /// pipeline, held under the video stream's ceiling as every later layout is (see
 /// `Layout::held`).
 ///
@@ -421,7 +420,10 @@ async fn await_desktop(
 /// later layout's size and scale factor as two separate steps: in between, the
 /// desktop is drawn at 2x pixels and 100% scaling, every window half its final
 /// size. Opened at the final layout, the logon — or the reconnection of a session
-/// left at another size — is drawn at it from the start.
+/// left at another size — is drawn at it from the start. At the window's size for
+/// the same reason: a second layout straight after the first has the host shrink a
+/// window to a desktop it is only passing through, or while it is still at the
+/// density the session was left at, and the window stays that small.
 ///
 /// The density is the client screen's whatever names the points, as a High
 /// Performance Mac's virtual display is sized (`hp_modes` in src/vnc.rs): a
@@ -2530,11 +2532,11 @@ async fn active_loop(
                         // density is: a size that arrives before the Display Control
                         // channel is up cannot go out, and a client
                         // states its viewport once and dedupes it, so nothing would
-                        // re-send it. This is the start of every desktop session
-                        // whose target has resize enabled — the viewport and density
-                        // reports both follow `connected`, before the channel is up —
-                        // so without the retry the desktop stayed at its opening size
-                        // until another window change. The points go out at the
+                        // re-send it. The report that follows `connected` arrives
+                        // then: it names the size the desktop opened at, and asks for
+                        // nothing, unless the window changed while the session was
+                        // connecting — which without the retry would leave the desktop
+                        // at its opening size until another change. The points go out at the
                         // density already pending when one is, else the applied one,
                         // so a size and a density never race to set `applied`.
                         let density = pending_layout.as_ref().map_or(applied.first, |p| p.layout.density);
@@ -4559,42 +4561,31 @@ mod tests {
             .remove(0)
     }
 
-    /// A session opens at the layout it will stay at: a phone's 3x screen is the
-    /// default size at 2x from the handshake, not a 1x desktop waiting for a
-    /// Display Control layout that a Windows host applies in two visible steps.
-    /// At a kept size too, whoever the client is, as on a High Performance Mac.
+    /// A session opens at the layout it will stay at: a Retina window's size at 2x
+    /// from the handshake, not a 1x desktop waiting for a Display Control layout
+    /// that a Windows host applies in two visible steps. At a kept size too,
+    /// whoever the client is, as on a High Performance Mac.
     #[test]
     fn a_session_opens_at_the_clients_density() {
         let phone = HostDisplay {
             w: 430,
             h: 932,
             scale: 300,
-            fit: true,
         };
         let (w, h) = crate::config::DEFAULT_SIZE;
         let (w, h) = (u32::from(w), u32::from(h));
 
         let target = rdp_target("");
-        assert_eq!(
-            opening_layout(&target, Sizing::Window, Some(phone)),
-            Layout {
-                w: w * 2,
-                h: h * 2,
-                density: Density::Two,
-                second: None
-            }
-        );
         let retina = HostDisplay {
             w: 1728,
-            h: 1117,
+            h: 1004,
             scale: 200,
-            fit: false,
         };
         assert_eq!(
             opening_layout(&target, Sizing::Window, Some(retina)),
             Layout {
                 w: 3456,
-                h: 2234,
+                h: 2008,
                 density: Density::Two,
                 second: None
             }
@@ -4631,7 +4622,6 @@ mod tests {
             w: 1280,
             h: 800,
             scale: 100,
-            fit: true,
         };
         assert_eq!(
             opening_layout(&target, Sizing::Target, Some(tablet_1x)),
@@ -4666,7 +4656,7 @@ mod tests {
             opening_layout(&sized, Sizing::Window, Some(retina)),
             Layout {
                 w: 3456,
-                h: 2234,
+                h: 2008,
                 density: Density::Two,
                 second: None
             }
@@ -4930,7 +4920,6 @@ mod tests {
             w: 2560,
             h: 1440,
             scale: 200,
-            fit: false,
         };
         assert_eq!(
             opening_layout(&rdp_target(""), Sizing::Window, Some(five_k)),

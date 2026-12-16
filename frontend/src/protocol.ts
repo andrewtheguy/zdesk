@@ -64,29 +64,26 @@ export type ClientMsg =
   // The gateway raises a Mac's to no less than its own client's smallest.
   | { type: "viewport"; w: number; h: number }
   // Restore the target-defined default size; distinct from sending no request.
-  // The screen this browser window is on: its full resolution in CSS pixels
-  // (`screen.width`/`screen.height`) and its density in hundredths
+  // What this client shows a desktop on: the size it asks for in CSS pixels, the
+  // same its `viewport` states (a pointer client's window, a tablet's screen in
+  // landscape), and its screen's density in hundredths
   // (`devicePixelRatio * 100`, so 100 for a 1x screen and 200 for a Retina
-  // one). Sent on connect and again whenever the window lands on a different
-  // screen. Mid-session only the density is acted on (RDP density matching,
-  // a High Performance Mac re-rendering at the new density); the size fields
-  // matter at session-open, where `connect` carries the same shape.
-  // `fit` marks the pinch-zoom client (CAN_PINCH_ZOOM), which presents the
-  // desktop scaled to fit rather than at 100%: its screen is then no opening
-  // size, and a session of its that follows the window opens at the gateway's
-  // default. It does not affect canvas layout.
-  | { type: "hostDisplay"; w: number; h: number; scale: number; fit: boolean }
+  // one). Sent on connect and again whenever the density changes. Mid-session
+  // only the density is acted on (RDP density matching, a High Performance Mac
+  // re-rendering at the new density); the size fields matter at session-open,
+  // where `connect` carries the same shape.
+  | { type: "hostDisplay"; w: number; h: number; scale: number }
   // Session control (handled by the server's session slot, not an engine):
   // start a target from the post-login picker, or tear the session down and
-  // switch back to it. The connect names this window's screen so a session
-  // that follows the window opens at its full resolution — by the time a
-  // hostDisplay message could arrive, the opening size has already been
-  // asked of the remote. `choices` is what was chosen under the target before
+  // switch back to it. The connect names the size this client asks for, so a
+  // session that follows the window opens at it and is not resized straight
+  // after — by the time a viewport message could arrive, the opening size has
+  // already been asked of the remote. `choices` is what was chosen under the target before
   // Start, held for the life of the session (targetChoices.ts).
   | {
       type: "connect";
       target: string;
-      display: { w: number; h: number; scale: number; fit: boolean };
+      display: { w: number; h: number; scale: number };
       choices: Choices;
     }
   | { type: "disconnect" }

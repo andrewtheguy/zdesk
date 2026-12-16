@@ -1982,9 +1982,9 @@ impl SessionManager {
     /// picker starts none of them, so each is a client that did not ask it. Each tells the
     /// browser with a [`ServerMsg::Error`] and leaves the slot as it was.
     ///
-    /// `display` is the client's screen from [`ClientMsg::Connect`], handed to
-    /// the engine at spawn so a High Performance session can open its virtual
-    /// display at that screen's full resolution.
+    /// `display` is the client's size and density from [`ClientMsg::Connect`],
+    /// handed to the engine at spawn so a session that follows the window opens at
+    /// that size.
     pub async fn connect(
         self: &Arc<Self>,
         attach_id: u64,
@@ -1992,7 +1992,7 @@ impl SessionManager {
         display: Option<HostDisplay>,
         choices: Choices,
     ) -> Result<(), ConnectError> {
-        // This is where a screen report becomes an opening size, so it is where
+        // This is where a client's report becomes an opening size, so it is where
         // a degenerate one stops counting as a report.
         let display = display.and_then(HostDisplay::checked);
         let selected = {
@@ -2969,12 +2969,12 @@ mod tests {
         );
     }
 
-    /// The client screen named on connect reaches the engine spawn intact:
+    /// The client's size named on connect reaches the engine spawn intact:
     /// [`TargetConfig::opening_size`] reads it before any handshake, so a
-    /// screen dropped on this path would open every session that follows its
+    /// size dropped on this path would open every session that follows its
     /// window at the built-in default with nothing anywhere saying why.
     #[tokio::test]
-    async fn connect_hands_the_spawner_the_clients_screen() {
+    async fn connect_hands_the_spawner_the_clients_window() {
         let (hook_tx, hook_rx) = std_mpsc::channel();
         let spawner: EngineSpawner = Box::new(
             move |_target,
@@ -2997,27 +2997,26 @@ mod tests {
         let mut att = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
         expect_picker(&mut att.events).await;
 
-        let screen = HostDisplay {
+        let window = HostDisplay {
             w: 1512,
-            h: 982,
+            h: 863,
             scale: 200,
-            fit: false,
         };
-        mgr.connect(att.id, "fake", Some(screen), Choices::default())
+        mgr.connect(att.id, "fake", Some(window), Choices::default())
             .await
             .unwrap();
         expect_connected(&mut att.events, "fake").await;
         assert_eq!(
             hook_rx.try_recv().expect("connect spawns the engine"),
-            Some(screen),
-            "the engine must be handed the screen the connect named"
+            Some(window),
+            "the engine must be handed the size the connect named"
         );
     }
 
-    /// And a screen that could not be one reaches the engine as no screen at
+    /// And a size that could not be one reaches the engine as no size at
     /// all, so the opening size falls back instead of opening a 0×N desktop.
     #[tokio::test]
-    async fn a_degenerate_screen_report_reads_as_no_report() {
+    async fn a_degenerate_size_reads_as_no_report() {
         let (hook_tx, hook_rx) = std_mpsc::channel();
         let spawner: EngineSpawner = Box::new(
             move |_target,
@@ -3047,7 +3046,6 @@ mod tests {
                 w: 0,
                 h: 982,
                 scale: 100,
-                fit: false,
             }),
             Choices::default(),
         )
@@ -3057,7 +3055,7 @@ mod tests {
         assert_eq!(
             hook_rx.try_recv().expect("connect spawns the engine"),
             None,
-            "a zero-width screen must not become an opening size"
+            "a zero-width window must not become an opening size"
         );
     }
 

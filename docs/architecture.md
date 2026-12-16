@@ -3301,7 +3301,7 @@ flushes the latest held position first.
 
 Pointer clients present every remote pixel at 100%, scrolling when the desktop
 is larger than the window. The sole presentation-scale exception is a mobile
-client marked `HostDisplay::fit`, gated by `CAN_PINCH_ZOOM`, which starts
+client, gated by `CAN_PINCH_ZOOM`, which starts
 fit-to-width and layers pinch zoom over it. Lack of remote resize support never
 permits a pointer client to scale the canvas to fit.
 
@@ -3324,7 +3324,7 @@ window Apple's own client allows (`vnc_apple::MIN_DISPLAY_POINTS`). The gateway
 alone holds that bound; the page reports every window as it is. A size under it
 is raised to it side by side where it becomes a size for the Mac: a report of
 the session's window, a second display's tab or a tablet's one request where it
-arrives, and a client screen a session opens at in `TargetConfig::opening_size`.
+arrives, and a client size a session opens at in `TargetConfig::opening_size`.
 A window smaller than the display it is given scrolls. A configured `size` that
 small fails `check-config`. Behind that, a Mac that sends no picture of a display says so
 in its stream, which the gateway reads and tells the page
@@ -3333,16 +3333,22 @@ in its stream, which the gateway reads and tells the page
 The opening size is one rule for every engine that can ask for one
 (`TargetConfig::opening_size`). A session that keeps its size opens at it: the
 target's `size`, else `DEFAULT_SIZE`, 1440×900 points, or that default on a
-target whose configured size a phone declined. A session started with resize
-opens at the full resolution of the client's own screen — carried in the
-`connect` message so it exists before the engine's handshake — and the configured
-size is not used. The default is sized for what an unasked-for session costs at
-2x: a HiDPI client renders it at twice the points, so 1920×1080 would mean
-capturing, scaling and encoding 4K every frame, where 1440×900 comes to
-2880×1800. An operator who wants the larger desk configures a `size`. A mobile
-`HostDisplay::fit` client has no screen suitable for laying out a desktop: a
-tablet that starts a session with resize opens it at the default and then asks
-once for its screen in landscape, and a phone is never offered resize.
+target whose configured size a phone declined. The default is sized for what an
+unasked-for session costs at 2x: a HiDPI client renders it at twice the points, so
+1920×1080 would mean capturing, scaling and encoding 4K every frame, where
+1440×900 comes to 2880×1800. An operator who wants the larger desk configures a
+`size`. A phone has no screen suitable for laying out a desktop and is never
+offered resize.
+
+A session started with resize opens at the size the client asks for, its window or
+a tablet's screen in landscape, and the configured size is not used. `connect`
+carries it, so it exists before the engine's handshake, and it is the size the
+`viewport` after `connected` states too, so RDP is not resized straight after it
+opens. A Windows host shrinks a window that does not fit the desktop, also one it
+is only passing through, and can leave it that small: opened at 1440×900 and then
+grown, `windows-ent-sandbox` left a tall Explorer window shorter than when it
+opened at the final size. A window larger than the browser's is still shrunk to
+fit it.
 
 A kept size is stated the way each engine states one. RDP connects at it; a Mac
 first creates its virtual display at native Screen Sharing's canonical
@@ -3415,10 +3421,10 @@ browser that reattaches mid-resize is told again. No other engine sends
 display (`screenUnavailable`), and holds input back the same way. The measurements are in
 [Resizing a High Performance display](apple-vnc-889.md#resizing-a-high-performance-display-as-measured).
 
-`hostDisplay` reports the screen the client's window is on — its full resolution
-and its density. Mid-session only the density is acted on, in every session whatever its
+`hostDisplay` reports the density of the screen the client's window is on, beside
+the size the client asks for, in the shape `connect` carries. Mid-session only the density is acted on, in every session whatever its
 size, except RDP without the graphics pipeline: RDP quantizes it to 1x or 2x at a midpoint (and opens at it, from the
-screen `connect` names), a High Performance virtual
+density `connect` names), a High Performance virtual
 display re-renders the same points at it, and a `wlshare` target declares it to
 the server over wlshare's density extension, which sets its output's scale; the
 resulting density travels back as the `scale` on `resize`, and clients present
