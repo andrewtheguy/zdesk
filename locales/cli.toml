@@ -108,15 +108,21 @@ zh-TW = "檢查設定檔並指出其中的問題，不啟動任何東西。未�
 en = """
 Check a config file and say what is wrong with it, without starting anything. Reads stdin unless --config names a file.
 
-An instance manager can use this before saving so its editor accepts exactly what the gateway accepts."""
+An instance manager can use this before saving so its editor refuses the same mistakes the gateway does.
+
+The master password is not read: a missing or wrong one passes here, and `zdesk serve` then exits with the reason before it listens. After deploying a config, wait for the gateway's port to open."""
 zh-CN = """
 检查配置文件并指出其中的问题，不启动任何东西。未用 --config 指定文件时读取标准输入。
 
-实例管理工具可在保存前调用它，使其编辑器接受的内容与网关完全一致。"""
+实例管理工具可在保存前调用它，使其编辑器拒绝的错误与网关相同。
+
+此命令不读取主密码：主密码缺失或错误时，检查仍会通过，而 `zdesk serve` 会在开始监听之前退出并说明原因。部署配置后，请等待网关的端口打开。"""
 zh-TW = """
 檢查設定檔並指出其中的問題，不啟動任何東西。未用 --config 指定檔案時讀取標準輸入。
 
-執行個體管理工具可在儲存前呼叫它，使其編輯器接受的內容與閘道完全一致。"""
+執行個體管理工具可在儲存前呼叫它，使其編輯器拒絕的錯誤與閘道相同。
+
+此命令不讀取主密碼：主密碼遺失或錯誤時，檢查仍會通過，而 `zdesk serve` 會在開始接聽之前結束並說明原因。部署設定後，請等候閘道的連接埠開啟。"""
 
 ["cli.check-config.config.help"]
 en = "The file to check (default: read the config from stdin)"

@@ -4651,7 +4651,11 @@ start.
 
 Reading a file checks only shape: every name a target gives is in
 `[passwords]`, every value but a placeholder has the prefix and length of one,
-and `[master]` is there to open them. `check-config` therefore needs no master password. The
+and `[master]` is there to open them. `check-config` therefore needs no master
+password, and passes a config whose master password file is missing or holds the
+wrong one. `zdesk serve` finds that out before it listens and exits with the
+reason, so a deployment that checks a config first still has to wait for the
+port to open after the start. The
 values are decrypted into the targets once, at start-up, and a target's
 `password` and `vnc_password` hold the plaintext from then on, exactly as
 before.
