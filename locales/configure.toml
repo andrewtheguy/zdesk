@@ -338,6 +338,11 @@ en = "password %{name}"
 zh-CN = "密码 %{name}"
 zh-TW = "密碼 %{name}"
 
+["configure.review.new_password"]
+en = "new password %{name}"
+zh-CN = "新密码 %{name}"
+zh-TW = "新密碼 %{name}"
+
 ["configure.review.rename"]
 en = "rename %{name}"
 zh-CN = "重命名 %{name}"
@@ -804,9 +809,9 @@ zh-CN = "没有目标"
 zh-TW = "沒有目標"
 
 ["configure.passwords.none_yet"]
-en = "none yet; a target's password ref row adds one"
-zh-CN = "还没有；在目标的“密码引用”行添加"
-zh-TW = "還沒有；在目標的「密碼參照」列新增"
+en = "none yet; a adds one, and so does a target's password ref row"
+zh-CN = "还没有；按 a 添加，或在目标的“密码引用”行添加"
+zh-TW = "還沒有；按 a 新增，或在目標的「密碼參照」列新增"
 
 ["configure.passwords.keychain"]
 en = "each kept encrypted under the master password in this machine's keychain"

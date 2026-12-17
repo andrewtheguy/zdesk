@@ -595,6 +595,63 @@ fn a_password_in_use_is_not_deleted_and_a_rename_follows_it() {
     assert_eq!(rig.file().matches("password_ref = \"account\"").count(), 2);
 }
 
+/// The password list adds one no target names yet: to a file with none, where it
+/// writes the `[master]` too, and beside others, whose names it does not take.
+#[test]
+fn a_password_is_added_from_the_password_list() {
+    let _store = crate::keychain::empty_test_store();
+    let mut rig = Rig::new("");
+    rig.select(PASSWORDS_ROW);
+    rig.keys(&[KeyCode::Enter]);
+    assert!(rig.screen().contains("none yet; a adds one"));
+
+    rig.keys(&[KeyCode::Char('a')]);
+    let screen = rig.screen();
+    assert!(screen.contains("a new password"), "{screen}");
+    assert!(!screen.contains("none yet"), "{screen}");
+    let add = |rig: &mut Rig, name: &str, secret: &str| {
+        for text in [name, secret, secret] {
+            rig.type_text(text);
+            rig.press(KeyCode::Enter);
+        }
+    };
+    add(&mut rig, "common", "hunter2");
+    let screen = rig.screen();
+    assert!(screen.contains("new password common"), "{screen}");
+    assert!(!rig.file().contains("common"), "written before the review");
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(screen.contains("saved common"), "{screen}");
+
+    let file = rig.file();
+    assert!(!file.contains("hunter2"), "{file}");
+    let parse = |text: &str| ConfigFile::parse_with(text, crate::config::Audience::Worker).unwrap();
+    let parsed = parse(&file);
+    let key = parsed.key(rig.master.get().unwrap()).unwrap();
+    assert_eq!(
+        key.decrypt("common", &parsed.passwords["common"]).unwrap(),
+        "hunter2"
+    );
+
+    // Its name again is refused, and the one there is left as it was.
+    rig.select(PASSWORDS_ROW);
+    rig.keys(&[KeyCode::Enter, KeyCode::Char('a')]);
+    add(&mut rig, "common", "other");
+    let screen = rig.screen();
+    assert!(
+        screen.contains("[passwords] already has common"),
+        "{screen}"
+    );
+    assert_eq!(rig.file(), file);
+    rig.keys(&[KeyCode::Esc]);
+    assert!(rig.screen().contains("no target"), "{}", rig.screen());
+
+    rig.keys(&[KeyCode::Char('a')]);
+    add(&mut rig, "lab", "other");
+    rig.press(KeyCode::Enter);
+    assert_eq!(parse(&rig.file()).passwords.len(), 2);
+}
+
 #[test]
 fn the_instance_sections_save_through_their_forms() {
     let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
