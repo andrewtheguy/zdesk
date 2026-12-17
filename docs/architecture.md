@@ -4234,7 +4234,7 @@ as it is kept with the parse's own reader, and below them, read-only, what the
 browser's picker will offer. Its password ref row names a `[passwords]` entry,
 either one another target already names or a new one typed twice; a new or
 changed value is encrypted under the keychain's master password in the same
-save. `relay` is shown and kept but set only in the file, and `[master]` is
+save. The `[passwords]` screen adds one too, before any target names it. `relay` is shown and kept but set only in the file, and `[master]` is
 written once, by the vault, with the first password.
 
 A save is a `toml_edit` change to the document as read, so only the keys it
@@ -4651,7 +4651,11 @@ start.
 
 Reading a file checks only shape: every name a target gives is in
 `[passwords]`, every value but a placeholder has the prefix and length of one,
-and `[master]` is there to open them. `check-config` therefore needs no master password. The
+and `[master]` is there to open them. `check-config` therefore needs no master
+password, and passes a config whose master password file is missing or holds the
+wrong one. `zdesk serve` finds that out before it listens and exits with the
+reason, so a deployment that checks a config first still has to wait for the
+port to open after the start. The
 values are decrypted into the targets once, at start-up, and a target's
 `password` and `vnc_password` hold the plaintext from then on, exactly as
 before.

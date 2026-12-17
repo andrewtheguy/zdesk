@@ -57,7 +57,8 @@ pub const INSTANCE_TEMPLATE: &str = r#"# A zdesk local instance.
 # logo = "/path/to/logo.png"
 
 # A target names its password; [passwords] keeps it encrypted under the
-# master password in your keychain. Set one from a target's password ref row.
+# master password in your keychain. Set one from a target's password ref row,
+# or on the passwords screen.
 
 # [[targets]]
 # name = "work"

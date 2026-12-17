@@ -108,15 +108,21 @@ zh-TW = "檢查設定檔並指出其中的問題，不啟動任何東西。未�
 en = """
 Check a config file and say what is wrong with it, without starting anything. Reads stdin unless --config names a file.
 
-An instance manager can use this before saving so its editor accepts exactly what the gateway accepts."""
+An instance manager can use this before saving so its editor refuses the same mistakes the gateway does.
+
+The master password is not read: a missing or wrong one passes here, and `zdesk serve` then exits with the reason before it listens. After deploying a config, wait for the gateway's port to open."""
 zh-CN = """
 检查配置文件并指出其中的问题，不启动任何东西。未用 --config 指定文件时读取标准输入。
 
-实例管理工具可在保存前调用它，使其编辑器接受的内容与网关完全一致。"""
+实例管理工具可在保存前调用它，使其编辑器拒绝的错误与网关相同。
+
+此命令不读取主密码：主密码缺失或错误时，检查仍会通过，而 `zdesk serve` 会在开始监听之前退出并说明原因。部署配置后，请等待网关的端口打开。"""
 zh-TW = """
 檢查設定檔並指出其中的問題，不啟動任何東西。未用 --config 指定檔案時讀取標準輸入。
 
-執行個體管理工具可在儲存前呼叫它，使其編輯器接受的內容與閘道完全一致。"""
+執行個體管理工具可在儲存前呼叫它，使其編輯器拒絕的錯誤與閘道相同。
+
+此命令不讀取主密碼：主密碼遺失或錯誤時，檢查仍會通過，而 `zdesk serve` 會在開始接聽之前結束並說明原因。部署設定後，請等候閘道的連接埠開啟。"""
 
 ["cli.check-config.config.help"]
 en = "The file to check (default: read the config from stdin)"
@@ -139,15 +145,15 @@ zh-TW = "為網頁登入密碼產生雜湊、為目標的密碼加密，並輸�
 en = """
 Hash the web login's password and encrypt the targets', printing what to paste: the login's as [server].site_passwd_hash, and each target's under [passwords], by the name its password_ref or vnc_password_ref gives. Or make the secret a proxy in front sends when the login is that proxy's, kept as [server].auth_secret_hash.
 
-The master password is the config's [server].master_password_file when it names one, else asked for here; `password master create` writes that file. The TUI writes its instances' configs itself, from a target's password ref row on its configure screen (e), under the keychain's master password."""
+The master password is the config's [server].master_password_file when it names one, else asked for here; `password master create` writes that file. The TUI writes its instances' configs itself, from a target's password ref row or the passwords screen when configuring one (e), under the keychain's master password."""
 zh-CN = """
 为网页登录密码生成哈希、为目标的密码加密，并输出要粘贴的内容：登录密码作为 [server].site_passwd_hash，每个目标的密码放在 [passwords] 下，名称取自其 password_ref 或 vnc_password_ref。也可以在登录交给前面的代理时，生成该代理发送的密钥，保存为 [server].auth_secret_hash。
 
-主密码取自配置中 [server].master_password_file 指定的文件；未指定时在此询问。`password master create` 会写入该文件。TUI 自行写入其实例的配置：在配置界面（e）中目标的密码引用一行设置，使用钥匙串中的主密码。"""
+主密码取自配置中 [server].master_password_file 指定的文件；未指定时在此询问。`password master create` 会写入该文件。TUI 自行写入其实例的配置：在配置界面（e）中目标的密码引用一行或密码界面设置，使用钥匙串中的主密码。"""
 zh-TW = """
 為網頁登入密碼產生雜湊、為目標的密碼加密，並輸出要貼上的內容：登入密碼作為 [server].site_passwd_hash，每個目標的密碼放在 [passwords] 下，名稱取自其 password_ref 或 vnc_password_ref。也可以在登入交給前面的代理伺服器時，產生該代理伺服器傳送的密鑰，儲存為 [server].auth_secret_hash。
 
-主密碼取自設定中 [server].master_password_file 指定的檔案；未指定時在此詢問。`password master create` 會寫入該檔案。TUI 自行寫入其執行個體的設定：在設定畫面（e）中目標的密碼參照一列設定，使用鑰匙圈中的主密碼。"""
+主密碼取自設定中 [server].master_password_file 指定的檔案；未指定時在此詢問。`password master create` 會寫入該檔案。TUI 自行寫入其執行個體的設定：在設定畫面（e）中目標的密碼參照一列或密碼畫面設定，使用鑰匙圈中的主密碼。"""
 
 ["cli.password.master.about"]
 en = "Make the master password, or print a [master] block under it, to paste into a config before its [passwords]. A served gateway reads the master password from the file its [server].master_password_file names"

@@ -861,9 +861,17 @@ impl Configure {
         match panel {
             Some(Panel::Type(mut typing)) => match typing.key(key) {
                 Some(true) => {
-                    if let Err(error) =
-                        crate::vault::valid_name(&typing.name).and_then(|()| typed_twice(&typing))
-                    {
+                    let refused = crate::vault::valid_name(&typing.name)
+                        .and_then(|()| {
+                            anyhow::ensure!(
+                                typing.fixed || !names.contains(&typing.name),
+                                "{}",
+                                t!("configure.document.passwords_has", name = typing.name)
+                            );
+                            Ok(())
+                        })
+                        .and_then(|()| typed_twice(&typing));
+                    if let Err(error) = refused {
                         typing.error = Some(format!("{error:#}"));
                         return stay(Some(Panel::Type(typing)));
                     }
@@ -876,13 +884,24 @@ impl Configure {
                     };
                     let secrets = [(typing.name.clone(), typing.password.clone())].into();
                     let document = self.document();
+                    let (title, done) = if typing.fixed {
+                        (
+                            t!("configure.review.password", name = typing.name),
+                            t!("configure.done.changed", name = typing.name),
+                        )
+                    } else {
+                        (
+                            t!("configure.review.new_password", name = typing.name),
+                            t!("configure.done.saved", name = typing.name),
+                        )
+                    };
                     match document
                         .candidate(|doc| document::put_secrets(doc, document, &secrets, &master))
                     {
                         Ok(candidate) => self.review(
                             Ok(candidate),
-                            t!("configure.review.password", name = typing.name).into_owned(),
-                            t!("configure.done.changed", name = typing.name).into_owned(),
+                            title.into_owned(),
+                            done.into_owned(),
                             PASSWORDS_ROW,
                             back,
                         ),
@@ -930,6 +949,9 @@ impl Configure {
                 _ => stay(Some(Panel::Rename { from, to, error })),
             },
             _ => {
+                if key.code == KeyCode::Char('a') {
+                    return stay(Some(Panel::Type(Typing::new(None, String::new(), false))));
+                }
                 let Some(name) = names.get(selected).cloned() else {
                     return match key.code {
                         KeyCode::Esc | KeyCode::Char('q') => Screen::Overview {
@@ -1743,6 +1765,11 @@ impl Configure {
         ))]];
         let mut focus = 0;
         let mut status = (String::new(), None);
+        // A new one is typed under the list, as no row is its own yet.
+        let adding = match panel {
+            Some(Panel::Type(typing)) if !typing.fixed => Some(typing),
+            _ => None,
+        };
         for (index, name) in document.file.passwords.keys().enumerate() {
             let users = document.users(name);
             let named: Vec<_> = users
@@ -1763,7 +1790,7 @@ impl Configure {
             } else {
                 listed(&named)
             };
-            let chosen = index == selected;
+            let chosen = index == selected && adding.is_none();
             let mut runs = vec![if chosen {
                 (format!("› {} ", pad(name, 16)), Some(Color::Yellow), true)
             } else {
@@ -1801,7 +1828,10 @@ impl Configure {
                 }
             }
         }
-        if document.file.passwords.is_empty() {
+        if let Some(typing) = adding {
+            body.extend(typing_lines(typing, width));
+            focus = body.len() - 1;
+        } else if document.file.passwords.is_empty() {
             body.push(vec![dim(format!(
                 "  {}",
                 t!("configure.passwords.none_yet")
@@ -1818,9 +1848,12 @@ impl Configure {
                 ("Enter", "configure.key.rename"),
                 ("Esc", "configure.key.cancel"),
             ],
-            None if document.file.passwords.is_empty() => vec![("Esc", "configure.key.back")],
+            None if document.file.passwords.is_empty() => {
+                vec![("a", "configure.key.add"), ("Esc", "configure.key.back")]
+            }
             None => vec![
                 ("Enter", "configure.key.change"),
+                ("a", "configure.key.add"),
                 ("n", "configure.key.rename"),
                 ("D", "configure.key.delete"),
                 ("Esc", "configure.key.back"),
@@ -2130,7 +2163,11 @@ fn typing_lines(typing: &Typing, width: usize) -> Vec<Vec<Run>> {
     }
     rows.push(vec![dim(t!(
         "configure.password.kept_encrypted",
-        name = typing.name
+        name = if typing.name.is_empty() {
+            "…"
+        } else {
+            typing.name.as_str()
+        }
     ))]);
     rows.push(vec![dim(if typing.field.is_some() {
         t!("configure.password.written_with_target")
