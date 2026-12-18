@@ -21,12 +21,27 @@
 //   the remote holds now. That matters once the remote's clipboard has changed
 //   since, as after the browser refused to write a remote copy (`browser` then
 //   keeps the old value) or after a Send from the panel.
+//
+// A read can take a while, as long as a Paste prompt stays up, and either
+// clipboard can change before it resolves. So every change but a read moves
+// `revision`, taken before the read and handed back with its text: a read that
+// began before a change is dropped unrecorded, since it may be the clipboard as
+// it was, and would send old text over the new.
 export class ClipboardSync {
   private remote: string | null = null;
   private browser: string | null = null;
+  private changes = 0;
+
+  // Taken before reading this browser's clipboard, for `read`.
+  get revision(): number {
+    return this.changes;
+  }
 
   // A push of the remote's clipboard: whether to write it to this browser's.
   received(text: string): boolean {
+    if (text !== this.remote) {
+      this.changes++;
+    }
     if (text === "") {
       // A non-text or refused copy: nothing to write, and writing "" would
       // clear this browser's clipboard. Recorded all the same: the remote's
@@ -42,6 +57,7 @@ export class ClipboardSync {
   // This page put `text` on this browser's clipboard: a remote copy written by the
   // sync, or the Clipboard panel's Copy.
   written(text: string): void {
+    this.changes++;
     this.browser = text;
   }
 
@@ -51,7 +67,12 @@ export class ClipboardSync {
   // included, though neither is sent: seeing it shows the clipboard has changed,
   // so the value before it, read again, has been copied again. One over the
   // limit is recorded as unknown rather than kept, since it can be megabytes.
-  read(text: string, fits = true): boolean {
+  // `revision` is the one taken before the read; when anything has changed since,
+  // the read is dropped and nothing is recorded.
+  read(text: string, fits = true, revision = this.changes): boolean {
+    if (revision !== this.changes) {
+      return false;
+    }
     if (!fits) {
       this.browser = null;
       return false;
@@ -70,11 +91,13 @@ export class ClipboardSync {
   // The Clipboard panel's Send: the remote now holds `text`; this browser's
   // clipboard is as it was.
   sent(text: string): void {
+    this.changes++;
     this.remote = text;
   }
 
   // The connection went away: the next one starts with nothing remembered.
   reset(): void {
+    this.changes++; // not back to 0, so a read from before still differs
     this.remote = null;
     this.browser = null;
   }

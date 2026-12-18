@@ -2945,6 +2945,8 @@ export function useRemoteDesktop(
         return;
       }
       void (async () => {
+        // Before the read, so a change while it waits drops it (clipboardSync.ts).
+        const revision = clipboardSync.revision;
         let text: string;
         try {
           text = await navigator.clipboard.readText();
@@ -2962,9 +2964,9 @@ export function useRemoteDesktop(
           viewOnlyRef.current ||
           // Last: nothing copied here since the last look, the remote has it
           // already, or it cannot go (empty, or over the limit, which the panel
-          // reports). Recorded either way; a `true` records it as sent. See
-          // clipboardSync.ts.
-          !clipboardSync.read(text, !overClipboardLimit(text))
+          // reports). Recorded either way, unless either clipboard changed while
+          // the read waited; a `true` records it as sent. See clipboardSync.ts.
+          !clipboardSync.read(text, !overClipboardLimit(text), revision)
         ) {
           return;
         }

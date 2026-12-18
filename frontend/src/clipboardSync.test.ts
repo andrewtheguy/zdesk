@@ -136,3 +136,34 @@ test("reset forgets both clipboards", () => {
   sync.reset();
   assert.equal(sync.received("X"), true);
 });
+
+test("a read that began before a remote copy was written is dropped, and a later copy here goes out", () => {
+  const sync = new ClipboardSync();
+  const revision = sync.revision; // read starts; this browser still holds A
+  pushWritten(sync, "B");
+  assert.equal(sync.read("A", true, revision), false);
+  assert.equal(sync.read("A"), true); // A copied here afterwards
+});
+
+test("a read that began before a panel Send is dropped", () => {
+  const sync = new ClipboardSync();
+  const revision = sync.revision;
+  sync.sent("B");
+  assert.equal(sync.read("A", true, revision), false);
+  assert.equal(sync.read("A"), true);
+});
+
+test("a read that began before a reset is dropped", () => {
+  const sync = new ClipboardSync();
+  const revision = sync.revision;
+  sync.reset();
+  assert.equal(sync.read("A", true, revision), false);
+});
+
+test("a read is kept when nothing changed while it waited, or the remote only echoed", () => {
+  const sync = new ClipboardSync();
+  pushWritten(sync, "X");
+  const revision = sync.revision;
+  assert.equal(sync.received("X"), false); // echo: no change
+  assert.equal(sync.read("A", true, revision), true);
+});
