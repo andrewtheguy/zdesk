@@ -167,3 +167,12 @@ test("a read is kept when nothing changed while it waited, or the remote only ec
   assert.equal(sync.received("X"), false); // echo: no change
   assert.equal(sync.read("A", true, revision), true);
 });
+
+test("of two overlapping reads finishing in reverse order, the older one is dropped", () => {
+  const sync = new ClipboardSync();
+  const first = sync.revision; // this browser holds A
+  const second = sync.revision; // B copied here, read again
+  assert.equal(sync.read("B", true, second), true);
+  assert.equal(sync.read("A", true, first), false);
+  assert.equal(sync.read("B"), false); // B stays the last known
+});

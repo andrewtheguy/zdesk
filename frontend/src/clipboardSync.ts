@@ -23,10 +23,11 @@
 //   keeps the old value) or after a Send from the panel.
 //
 // A read can take a while, as long as a Paste prompt stays up, and either
-// clipboard can change before it resolves. So every change but a read moves
-// `revision`, taken before the read and handed back with its text: a read that
-// began before a change is dropped unrecorded, since it may be the clipboard as
-// it was, and would send old text over the new.
+// clipboard can change before it resolves. So every change moves `revision`,
+// taken before the read and handed back with its text: a read that began before
+// a change is dropped unrecorded, since it may be the clipboard as it was, and
+// would send old text over the new. A read that is taken moves it too, so of two
+// that overlap, the older one, finishing last, is dropped as well.
 export class ClipboardSync {
   private remote: string | null = null;
   private browser: string | null = null;
@@ -68,11 +69,12 @@ export class ClipboardSync {
   // so the value before it, read again, has been copied again. One over the
   // limit is recorded as unknown rather than kept, since it can be megabytes.
   // `revision` is the one taken before the read; when anything has changed since,
-  // the read is dropped and nothing is recorded.
+  // a later read included, the read is dropped and nothing is recorded.
   read(text: string, fits = true, revision = this.changes): boolean {
     if (revision !== this.changes) {
       return false;
     }
+    this.changes++;
     if (!fits) {
       this.browser = null;
       return false;
