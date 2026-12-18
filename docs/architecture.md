@@ -3623,6 +3623,20 @@ from unsolicited changes. Only unsolicited changes are eligible for automatic
 remote-to-local synchronization; an explicit fetch fills the UI until the user
 chooses Copy.
 
+Neither clipboard says when it changed, so the automatic sync decides by text
+(`frontend/src/clipboardSync.ts`), from what each clipboard holds as far as the
+page knows: the remote's last push or the last value sent to it, and the last
+value read from this browser's clipboard or written to it. A push equal to what
+the remote holds is an echo or a repeat and is not written here. A value read on
+focus goes out only when it differs from the browser's last known value, which
+is when something was copied here, and the remote does not hold it already. The
+Clipboard panel's Send changes only what the remote holds, since it puts nothing
+on this browser's clipboard. So the browser's last known value, copied here again,
+is held back: the sync cannot tell a fresh copy from the same text still there,
+and stale text would overwrite what the remote holds now. That matters once the
+remote's clipboard has changed since, as after the browser refused to write a
+remote copy, or after a Send from the panel; the panel sends it.
+
 Base RFB acknowledges nothing and announces no clipboard, so a plain VNC server
 without one looks like one where nothing has been copied. The reply to a fetch
 carries `unconfirmed` while such a server has announced no Extended Clipboard

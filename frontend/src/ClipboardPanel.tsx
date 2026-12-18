@@ -37,6 +37,8 @@ function computeCrc32Hex(bytes: Uint8Array): string {
 
 interface ClipboardPanelProps {
   onSend: (text: string) => void;
+  // Told the text of a Copy this browser accepted.
+  onCopied: (text: string) => void;
   remoteClipboard: RemoteClipboard | null;
   onClose: () => void;
   onDockedHeightChange?: (px: number) => void;
@@ -44,6 +46,7 @@ interface ClipboardPanelProps {
 
 export function ClipboardPanel({
   onSend,
+  onCopied,
   remoteClipboard,
   onClose,
   onDockedHeightChange,
@@ -178,11 +181,18 @@ export function ClipboardPanel({
     // be a second implementation of Copy, kept alive for a case that no longer exists.
     try {
       await navigator.clipboard.writeText(text);
+      onCopied(text);
       setNotice(t("clipboard.copied"));
     } catch {
       setNotice(t("clipboard.copyRefused"));
     }
-  }, [clipboardInput, emptyCopyNotice, isRemoteMetadataMode, remoteClipboard]);
+  }, [
+    clipboardInput,
+    emptyCopyNotice,
+    isRemoteMetadataMode,
+    onCopied,
+    remoteClipboard,
+  ]);
 
   const inputBytes = encoder.encode(clipboardInput).byteLength;
   const overCap = inputBytes > MAX_CLIPBOARD_BYTES;

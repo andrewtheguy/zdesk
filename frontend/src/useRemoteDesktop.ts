@@ -8,6 +8,7 @@ import {
   decodeAudioHead,
 } from "./audioPlayer.ts";
 import { type CameraSender, startCameraSender } from "./cameraSender.ts";
+import { ClipboardSync } from "./clipboardSync.ts";
 import { connectionLabel } from "./connectionLabel.ts";
 import {
   applyCursorCss,
@@ -827,12 +828,10 @@ export function useRemoteDesktop(
   // still register as an answer, and a null-vs-string flag cannot express that.
   const [remoteClipboard, setRemoteClipboard] =
     useState<RemoteClipboard | null>(null);
-  // The two halves of the automatic sync's echo guard: text last received from
-  // the remote (so it is never sent straight back), and text last sent to the
-  // remote (so a server that echoes a cut back at us does not bounce forever).
-  // Refs, not state — they gate effects and must not re-run them.
-  const lastFromRemoteRef = useRef<string | null>(null);
-  const lastToRemoteRef = useRef<string | null>(null);
+  // What the automatic sync remembers of the last value each way (see
+  // clipboardSync.ts). One object for the hook's life, read by handlers that
+  // must not re-run when it changes.
+  const [clipboardSync] = useState(() => new ClipboardSync());
   // Callers of `requestClipboard` waiting on the server's requested reply.
   // Unsolicited pushes update the snapshot and automatic sync but deliberately
   // leave these pending, so a push racing a panel open cannot masquerade as the
@@ -2356,27 +2355,23 @@ export function useRemoteDesktop(
       }
       sharedDisplay = null;
       setRemoteClipboard(null);
-      lastFromRemoteRef.current = null;
-      lastToRemoteRef.current = null;
+      clipboardSync.reset();
       // No engine left to answer a fetch that is still in flight.
       settleClipboardWaiters(null);
       clearDesktop();
     };
 
     const mirrorRemoteClipboard = (text: string) => {
-      if (text === "") {
-        return;
-      }
-      const alreadyMirrored = text === lastFromRemoteRef.current;
-      const echoedFromHost = text === lastToRemoteRef.current;
-      lastFromRemoteRef.current = text;
       // Not while the menu is up. The browser's clipboard then holds whatever was
       // copied off a panel, and a remote copy arriving behind the card would take
       // it straight back off again.
-      if (alreadyMirrored || echoedFromHost || viewOnlyRef.current) {
+      if (!clipboardSync.received(text) || viewOnlyRef.current) {
         return;
       }
-      void navigator.clipboard.writeText(text).catch(() => {});
+      void navigator.clipboard.writeText(text).then(
+        () => clipboardSync.written(text),
+        () => {},
+      );
     };
 
     // The part of a passed pipeline's picture this display is. Queued in the
@@ -2739,6 +2734,7 @@ export function useRemoteDesktop(
     onUnauthorized,
     syncCursor,
     settleClipboardWaiters,
+    clipboardSync,
     releaseAudio,
     startCamera,
     stopCamera,
@@ -2908,21 +2904,32 @@ export function useRemoteDesktop(
   // Put `text` on the remote's clipboard. Fire and forget: neither VNC's
   // ClientCutText nor Apple's pasteboard write is acknowledged, so there is
   // nothing to await.
-  const sendClipboard = useCallback((text: string) => {
-    // Recorded even for a manual Send from the panel: some VNC servers echo a
-    // cut straight back as ServerCutText, and without this the round trip
-    // would overwrite the local clipboard with what we just sent.
-    lastToRemoteRef.current = text;
-    sendRef.current({ type: "clipboard", text });
-  }, []);
+  const sendClipboard = useCallback(
+    (text: string) => {
+      // The Clipboard panel's Send. Recorded because some VNC servers echo a cut
+      // straight back as ServerCutText, and without this the round trip would
+      // overwrite the local clipboard with what we just sent.
+      clipboardSync.sent(text);
+      sendRef.current({ type: "clipboard", text });
+    },
+    [clipboardSync],
+  );
+
+  // The Clipboard panel's Copy put `text` on this browser's clipboard: recorded so
+  // the next focus does not take it for something copied here and send it over
+  // what the remote holds (see clipboardSync.ts).
+  const clipboardCopied = useCallback(
+    (text: string) => clipboardSync.written(text),
+    [clipboardSync],
+  );
 
   // Best-effort clipboard push on focus, when reads are permitted. Oversized
   // values are skipped locally; the explicit panel reports the limit. A display
   // in a tab of its own pushes too, on its display socket: the browser lets only
   // the focused page read the clipboard, and with two windows that is often the
   // tab's. Only while connected: a desktop stays up through a reconnect, and a
-  // value sent then would be dropped yet still stamp `lastToRemoteRef`, which
-  // keeps it from going out once the socket is back.
+  // value sent then would be dropped yet still be recorded as sent
+  // (clipboardSync.ts), which keeps it from going out once the socket is back.
   useEffect(() => {
     if (mode !== "desktop" || status !== "connected") {
       return;
@@ -2948,20 +2955,19 @@ export function useRemoteDesktop(
           // Asked again on the far side of the await, which is where the menu can
           // have opened: the read sits on a permission prompt for as long as the
           // user takes to answer it, and what it then resolves with may be what was
-          // copied off a panel. Sending it would also stamp `lastToRemoteRef` with
-          // it, which is the mirror's echo guard. The connection is asked again
-          // for the same reason.
+          // copied off a panel. Sending it would also record it as sent, which is
+          // the mirror's echo guard. The connection is asked again for the same
+          // reason.
           !live ||
           viewOnlyRef.current ||
-          text === "" ||
-          overClipboardLimit(text) ||
-          // Came from the remote a moment ago; sending it back is a loop.
-          text === lastFromRemoteRef.current ||
-          text === lastToRemoteRef.current
+          // Last: nothing copied here since the last look, the remote has it
+          // already, or it cannot go (empty, or over the limit, which the panel
+          // reports). Recorded either way; a `true` records it as sent. See
+          // clipboardSync.ts.
+          !clipboardSync.read(text, !overClipboardLimit(text))
         ) {
           return;
         }
-        lastToRemoteRef.current = text;
         sendRef.current({ type: "clipboard", text });
       })();
     };
@@ -2977,7 +2983,7 @@ export function useRemoteDesktop(
         pushBrowserClipboardOnFocus,
       );
     };
-  }, [mode, status]);
+  }, [mode, status, clipboardSync]);
 
   // Tell the gateway whether this page is hidden, so a Standard Mac's picture
   // pauses while nobody can see it, as Apple's viewer does. Once at every connect
@@ -3532,6 +3538,7 @@ export function useRemoteDesktop(
     sendKeyCombo,
     requestClipboard,
     sendClipboard,
+    clipboardCopied,
     setBottomInset,
     canvasGeneration,
   };
