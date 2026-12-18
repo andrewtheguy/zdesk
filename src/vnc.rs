@@ -15179,6 +15179,7 @@ mod tests {
 
     /// A key the browser's layout typed `typed` with, against a wlshare server or
     /// a plain one.
+    #[cfg(feature = "wlshare")]
     fn typed_on(
         wlshare: bool,
         keys: &mut HashMap<String, u32>,
