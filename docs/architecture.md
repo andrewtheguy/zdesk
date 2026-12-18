@@ -3492,7 +3492,12 @@ on, except towards the display shown beside it: a browser keeps delivering a hel
 drag's positions to the page it began on, past that page's window and onto the
 next screen, so the page lets a position past that edge through as it is
 (`frontend/src/remotePoint.ts`), and the engine offsets it onto the other display
-as it offsets any position. A window dragged over the edge between the two pages
+as it offsets any position. A `wlshare` target's two displays are two
+connections and no one framebuffer, so its engine offsets nothing: while the
+second display's connection is open, each of the two sends every pointer event
+as wlshare's pointer message (`0xE8`), the position as the page made it,
+signed, and wlshare, which has the outputs' arrangement, holds it on one of
+them ([wlshare's outputs](wlshare-outputs.md#two-outputs-at-once)). A window dragged over the edge between the two pages
 arrives on the other display, however their windows are arranged: nothing here
 asks for full screen. The position is the distance past this page's canvas, so
 two full-screen windows, one display each, whose edges meet, place it where it

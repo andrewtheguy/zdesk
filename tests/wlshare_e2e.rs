@@ -544,12 +544,10 @@ const ALL_DISPLAYS: u64 = 0xffff_ffff;
 /// wlshare shows the other output to. That socket's window sizes the second
 /// output, at the browser's density, and leaves the first alone; choosing one
 /// display again takes the tab away.
-#[tokio::test]
-#[ignore = "requires Docker or Podman"]
-async fn all_displays_shows_the_second_output_in_a_tab_of_its_own() {
-    common::init_logging();
-    let (container, vnc_port) = start_wlshare().await;
-
+/// A session on *All Displays* with the second display's tab open and painted:
+/// the session's socket and what it was told, and the tab's the same. The first
+/// output is 2048x1536 at 2x and the second 1280x960 at 2x.
+async fn all_displays_with_the_tab(vnc_port: u16) -> (common::Ws, View, common::Socket, View) {
     let addr = spawn_app(vnc_port).await;
     let cookie = common::login(addr).await;
     let token = common::claim_session(addr, &cookie).await;
@@ -567,7 +565,6 @@ async fn all_displays_shows_the_second_output_in_a_tab_of_its_own() {
         v.size == Some(doubled) && v.displays.is_some()
     })
     .await;
-    let first = view.output("HEADLESS-1");
     assert_eq!(
         view.output("All Displays"),
         ALL_DISPLAYS,
@@ -616,6 +613,16 @@ async fn all_displays_shows_the_second_output_in_a_tab_of_its_own() {
             shown.sizes
         )
     });
+    (ws, view, tab, shown)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn all_displays_shows_the_second_output_in_a_tab_of_its_own() {
+    common::init_logging();
+    let (container, vnc_port) = start_wlshare().await;
+    let (mut ws, mut view, mut tab, shown) = all_displays_with_the_tab(vnc_port).await;
+    let first = view.output("HEADLESS-1");
     assert_eq!(sway_output(&container, "HEADLESS-2"), (1280, 960, 2.0));
     assert_eq!(
         sway_output(&container, "HEADLESS-1"),
@@ -651,6 +658,193 @@ async fn all_displays_shows_the_second_output_in_a_tab_of_its_own() {
     })
     .await
     .expect("display 2's socket stayed open after a single display was chosen");
+}
+
+/// The one window sway has, as its tree has it, in the layout's units: its
+/// container's id, the output it is on, where its content is and how tall its
+/// title bar, which is above the content, is.
+#[derive(Debug, Clone, PartialEq)]
+struct SwayWindow {
+    id: u64,
+    output: String,
+    x: i64,
+    y: i64,
+    width: i64,
+    bar: i64,
+}
+
+async fn sway(container: &Arc<common::Container>, arguments: &str) -> String {
+    exec(
+        container,
+        format!("SWAYSOCK=$(ls /tmp/xdg/sway-ipc.*.sock) swaymsg {arguments}"),
+    )
+    .await
+}
+
+async fn sway_window(container: &Arc<common::Container>) -> Option<SwayWindow> {
+    let json = sway(container, "-r -t get_tree").await;
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("sway's tree is JSON");
+    let list =
+        |node: &serde_json::Value, key: &str| node[key].as_array().cloned().unwrap_or_default();
+    for output in list(&tree, "nodes") {
+        for workspace in list(&output, "nodes") {
+            let windows = [
+                list(&workspace, "nodes"),
+                list(&workspace, "floating_nodes"),
+            ]
+            .concat();
+            if let Some(window) = windows.iter().find(|node| node["pid"].is_u64()) {
+                return Some(SwayWindow {
+                    id: window["id"].as_u64().unwrap(),
+                    output: output["name"].as_str().unwrap().to_owned(),
+                    x: window["rect"]["x"].as_i64().unwrap(),
+                    y: window["rect"]["y"].as_i64().unwrap(),
+                    width: window["rect"]["width"].as_i64().unwrap(),
+                    bar: window["deco_rect"]["height"].as_i64().unwrap(),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Read both sockets for `span`, acknowledging what each paints, as two pages
+/// left open do.
+async fn both_read(ws: &mut common::Ws, tab: &mut common::Socket, span: Duration) {
+    let until = tokio::time::Instant::now() + span;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep_until(until) => return,
+            msg = ws.next() => {
+                if let Message::Binary(frame) = msg.expect("the session's socket closed").expect("websocket receive") {
+                    ws.send(Message::text(common::paint_ack(&frame))).await.expect("acknowledge a batch");
+                }
+            }
+            msg = tab.next() => {
+                if let Message::Binary(frame) = msg.expect("display 2's socket closed").expect("websocket receive") {
+                    tab.send(Message::text(common::paint_ack(&frame))).await.expect("acknowledge a batch");
+                }
+            }
+        }
+    }
+}
+
+/// A window dragged by its title bar past the edge of the page it is on arrives
+/// on the display in the other page, each way. A browser keeps delivering a
+/// held drag's positions to the page it began on, so what either socket sends
+/// is a position past its own framebuffer, which the gateway sends wlshare
+/// signed, in its pointer message, and wlshare places on the other output.
+/// Asserted on where sway says the window is.
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn a_window_dragged_past_a_displays_edge_arrives_on_the_other_display() {
+    common::init_logging();
+    let (container, vnc_port) = start_wlshare().await;
+    let (mut ws, _view, mut tab, _shown) = all_displays_with_the_tab(vnc_port).await;
+    // Both outputs are at 2x, the second right of the first: 1024x768 and
+    // 640x480 of the layout.
+    let outputs: serde_json::Value =
+        serde_json::from_str(&sway(&container, "-r -t get_outputs").await).unwrap();
+    let origin = |name: &str| {
+        let output = outputs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == name)
+            .unwrap_or_else(|| panic!("sway has no output {name}"));
+        (
+            output["rect"]["x"].as_i64().unwrap(),
+            output["rect"]["y"].as_i64().unwrap(),
+        )
+    };
+    assert_eq!(origin("HEADLESS-1"), (0, 0));
+    assert_eq!(origin("HEADLESS-2"), (1024, 0));
+
+    play_video(&container, "ball").await;
+    let window = sway_window(&container).await.expect("the video's window");
+    sway(
+        &container,
+        &format!(
+            "'[con_id={}] floating enable, border normal, resize set 300 200, move absolute position 600 200'",
+            window.id
+        ),
+    )
+    .await;
+    // It is there, under sway's own title bar and not the one the window draws
+    // itself when it floats, once sway has applied the change, which waits on
+    // the window.
+    let placed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match sway_window(&container).await {
+                Some(window) if window.bar > 0 && window.x == 600 => return window,
+                _ => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+    })
+    .await
+    .expect("a floating window under sway's title bar");
+    assert_eq!(placed.output, "HEADLESS-1");
+
+    // A drag of `by` framebuffer pixels from the title bar's middle, in the
+    // pixels of the output at `origin`, on `socket`.
+    async fn drag(
+        ws: &mut common::Ws,
+        tab: &mut common::Socket,
+        on_tab: bool,
+        window: &SwayWindow,
+        origin: (i64, i64),
+        by: i64,
+    ) {
+        let (x, y) = (
+            (window.x + window.width / 2 - origin.0) * 2,
+            (window.y - origin.1) * 2 - window.bar,
+        );
+        let mut messages = vec![
+            format!(r#"{{"type":"mouseMove","x":{x},"y":{y}}}"#),
+            r#"{"type":"mouseButton","button":"left","pressed":true,"clicks":1}"#.to_owned(),
+        ];
+        messages.extend((1..=14).map(|step| {
+            format!(
+                r#"{{"type":"mouseMove","x":{},"y":{y}}}"#,
+                x + by * step / 14
+            )
+        }));
+        messages.push(
+            r#"{"type":"mouseButton","button":"left","pressed":false,"clicks":1}"#.to_owned(),
+        );
+        for message in messages {
+            if on_tab {
+                tab.send(Message::text(message)).await.unwrap();
+            } else {
+                ws.send(Message::text(message)).await.unwrap();
+            }
+            both_read(ws, tab, Duration::from_millis(60)).await;
+        }
+        both_read(ws, tab, Duration::from_millis(500)).await;
+    }
+
+    // From the first display's page, 1400 pixels to the right: 700 of the
+    // layout, past the 2048 pixels the page's own framebuffer is wide.
+    drag(&mut ws, &mut tab, false, &placed, (0, 0), 1400).await;
+    let crossed = sway_window(&container).await.unwrap();
+    assert_eq!(
+        crossed,
+        SwayWindow {
+            output: "HEADLESS-2".to_owned(),
+            x: placed.x + 700,
+            ..placed.clone()
+        },
+        "dragged from the first display onto the second:\n{}",
+        container.logs()
+    );
+    // And back from the tab, whose own framebuffer starts 2048 pixels on.
+    drag(&mut ws, &mut tab, true, &crossed, (1024, 0), -1400).await;
+    assert_eq!(
+        sway_window(&container).await.unwrap(),
+        placed,
+        "dragged from the second display back onto the first:\n{}",
+        container.logs()
+    );
 }
 
 /// The same server behind a plain `vnc` target is read as any VNC server is: the

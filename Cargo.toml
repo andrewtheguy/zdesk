@@ -23,7 +23,7 @@ exclude = ["frontend/wasm/egfx", "frontend/wasm/apple-adaptive"]
 
 [package]
 name = "zdesk"
-version = "0.0.563"
+version = "0.0.564"
 license = "MIT"
 edition = "2024"
 default-run = "zdesk"
@@ -137,7 +137,7 @@ sound-flac = { git = "https://github.com/andrewtheguy/sound-flac", tag = "v0.0.9
 # under it, behind the `wlshare` feature. Pinned at its protocol version's tag,
 # which a wlshare release that changes nothing of it leaves where it is: the
 # version is checked on the wire, and a wlshare of another is refused.
-wlshare-proto = { git = "https://github.com/andrewtheguy/wlshare", tag = "proto-v20", optional = true }
+wlshare-proto = { git = "https://github.com/andrewtheguy/wlshare", tag = "proto-v21", optional = true }
 # The keysym of a character the browser's own layout typed, for a `wlshare`
 # target: X11's legacy keysym where there is one (`ecaron`, `EuroSign`), which is
 # what a keymap names, and the Unicode one otherwise.
