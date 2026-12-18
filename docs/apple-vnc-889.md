@@ -1062,8 +1062,12 @@ rectangle.
   the all-ones value and pushes nothing while it is. Apple's viewer arms it when
   it pauses its session: its window minimised or fully covered, its view hidden,
   the viewing Mac's lid closed or its Space left. It arms 0 again when the
-  window shows, with no request. A Standard session in zDesk does the same
-  while its page is hidden. A published description reads the word as a screen
+  window shows, with no request. Armed again, the Mac does not push what
+  changed while the word was all-ones until the screen next changes, and an
+  incremental request does not wake it either: on a still screen the change
+  waits indefinitely. A non-incremental request is answered at once. A Standard
+  session in zDesk arms the word while its page is hidden, and when the page
+  shows arms 0 and asks for the whole desktop. A published description reads the word as a screen
   id, with all-ones meaning all displays. It is not one: `SetDisplay` selects
   the screen.
 

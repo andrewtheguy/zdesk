@@ -798,7 +798,8 @@ switched to or from mid-session.
   zero. While the session's page is hidden the pushes are armed off, the
   all-ones interval, and at 0 again when it shows, as Apple's viewer arms them
   while its window is minimised, covered or hidden; a layout meanwhile re-arms
-  them off.
+  them off. The showing also asks for the whole desktop, once: armed again, the
+  Mac pushes nothing of what changed meanwhile until the screen next changes.
 - **No ceiling.** The Mac's rectangles are no stream of the whole desktop, so a
   physical screen of any size is shown as the Mac sends it, a 5K one at 2x
   included, in tiles or passed. Do not hold or shrink one for its size. The
