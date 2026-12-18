@@ -139,40 +139,57 @@ test("reset forgets both clipboards", () => {
 
 test("a read that began before a remote copy was written is dropped, and a later copy here goes out", () => {
   const sync = new ClipboardSync();
-  const revision = sync.revision; // read starts; this browser still holds A
+  const ticket = sync.startRead(); // read starts; this browser still holds A
   pushWritten(sync, "B");
-  assert.equal(sync.read("A", true, revision), false);
+  assert.equal(sync.read("A", true, ticket), false);
   assert.equal(sync.read("A"), true); // A copied here afterwards
 });
 
 test("a read that began before a panel Send is dropped", () => {
   const sync = new ClipboardSync();
-  const revision = sync.revision;
+  const ticket = sync.startRead();
   sync.sent("B");
-  assert.equal(sync.read("A", true, revision), false);
+  assert.equal(sync.read("A", true, ticket), false);
   assert.equal(sync.read("A"), true);
 });
 
 test("a read that began before a reset is dropped", () => {
   const sync = new ClipboardSync();
-  const revision = sync.revision;
+  const ticket = sync.startRead();
   sync.reset();
-  assert.equal(sync.read("A", true, revision), false);
+  assert.equal(sync.read("A", true, ticket), false);
 });
 
 test("a read is kept when nothing changed while it waited, or the remote only echoed", () => {
   const sync = new ClipboardSync();
   pushWritten(sync, "X");
-  const revision = sync.revision;
+  const ticket = sync.startRead();
   assert.equal(sync.received("X"), false); // echo: no change
-  assert.equal(sync.read("A", true, revision), true);
+  assert.equal(sync.read("A", true, ticket), true);
 });
 
 test("of two overlapping reads finishing in reverse order, the older one is dropped", () => {
   const sync = new ClipboardSync();
-  const first = sync.revision; // this browser holds A
-  const second = sync.revision; // B copied here, read again
+  const first = sync.startRead(); // this browser holds A
+  const second = sync.startRead(); // B copied here, read again
   assert.equal(sync.read("B", true, second), true);
   assert.equal(sync.read("A", true, first), false);
   assert.equal(sync.read("B"), false); // B stays the last known
+});
+
+test("of two overlapping reads finishing in order, the newer one is still taken", () => {
+  const sync = new ClipboardSync();
+  pushWritten(sync, "A");
+  const first = sync.startRead(); // both clipboards hold A
+  const second = sync.startRead(); // B copied here, read again
+  assert.equal(sync.read("A", true, first), false); // unchanged
+  assert.equal(sync.read("B", true, second), true);
+});
+
+test("of two overlapping reads finishing in order, both copies here go out", () => {
+  const sync = new ClipboardSync();
+  const first = sync.startRead(); // A copied here
+  const second = sync.startRead(); // B copied here, read again
+  assert.equal(sync.read("A", true, first), true);
+  assert.equal(sync.read("B", true, second), true);
 });

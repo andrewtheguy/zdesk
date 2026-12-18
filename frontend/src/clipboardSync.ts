@@ -23,19 +23,25 @@
 //   keeps the old value) or after a Send from the panel.
 //
 // A read can take a while, as long as a Paste prompt stays up, and either
-// clipboard can change before it resolves. So every change moves `revision`,
-// taken before the read and handed back with its text: a read that began before
-// a change is dropped unrecorded, since it may be the clipboard as it was, and
-// would send old text over the new. A read that is taken moves it too, so of two
-// that overlap, the older one, finishing last, is dropped as well.
+// clipboard can change before it resolves. So each read starts with a ticket,
+// handed back with its text: the count of changes so far, and the read's own
+// number. A read that began before a change is dropped unrecorded, since it may
+// be the clipboard as it was, and would send old text over the new; so is one
+// older than a read already taken, which saw the clipboard later. Of two reads
+// that overlap, the newer is taken whichever finishes first.
+export type ReadTicket = { changes: number; read: number };
+
 export class ClipboardSync {
   private remote: string | null = null;
   private browser: string | null = null;
   private changes = 0;
+  private started = 0;
+  private taken = 0;
 
-  // Taken before reading this browser's clipboard, for `read`.
-  get revision(): number {
-    return this.changes;
+  // Taken as a read of this browser's clipboard begins, for `read`.
+  startRead(): ReadTicket {
+    this.started++;
+    return { changes: this.changes, read: this.started };
   }
 
   // A push of the remote's clipboard: whether to write it to this browser's.
@@ -68,13 +74,14 @@ export class ClipboardSync {
   // included, though neither is sent: seeing it shows the clipboard has changed,
   // so the value before it, read again, has been copied again. One over the
   // limit is recorded as unknown rather than kept, since it can be megabytes.
-  // `revision` is the one taken before the read; when anything has changed since,
-  // a later read included, the read is dropped and nothing is recorded.
-  read(text: string, fits = true, revision = this.changes): boolean {
-    if (revision !== this.changes) {
+  // `ticket` is the one `startRead` gave as the read began; when anything has
+  // changed since, or a newer read has been taken, the read is dropped and
+  // nothing is recorded.
+  read(text: string, fits = true, ticket = this.startRead()): boolean {
+    if (ticket.changes !== this.changes || ticket.read < this.taken) {
       return false;
     }
-    this.changes++;
+    this.taken = ticket.read;
     if (!fits) {
       this.browser = null;
       return false;

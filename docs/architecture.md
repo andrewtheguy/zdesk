@@ -3637,8 +3637,8 @@ and stale text would overwrite what the remote holds now. That matters once the
 remote's clipboard has changed since, as after the browser refused to write a
 remote copy, or after a Send from the panel; the panel sends it. A read can wait
 on a Paste prompt, so one that began before either clipboard changed, or before
-another read finished, is dropped unrecorded: it may be the clipboard as it was,
-and would send old text over new.
+another read that has already been taken, is dropped unrecorded: it may be the
+clipboard as it was, and would send old text over new.
 
 Base RFB acknowledges nothing and announces no clipboard, so a plain VNC server
 without one looks like one where nothing has been copied. The reply to a fetch
