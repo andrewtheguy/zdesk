@@ -193,3 +193,20 @@ test("of two overlapping reads finishing in order, both copies here go out", () 
   assert.equal(sync.read("A", true, first), true);
   assert.equal(sync.read("B", true, second), true);
 });
+
+test("a write that succeeds within its connection is recorded", () => {
+  const sync = new ClipboardSync();
+  assert.equal(sync.received("A"), true);
+  const written = sync.startWrite();
+  written("A");
+  assert.equal(sync.read("A"), false); // the page's own write, not a copy here
+});
+
+test("a write that succeeds after a reset is not recorded against the next connection", () => {
+  const sync = new ClipboardSync();
+  assert.equal(sync.received("A"), true);
+  const written = sync.startWrite();
+  sync.reset();
+  written("A");
+  assert.equal(sync.read("A"), true); // the next connection is given it
+});

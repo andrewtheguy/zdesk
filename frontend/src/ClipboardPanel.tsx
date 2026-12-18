@@ -37,8 +37,9 @@ function computeCrc32Hex(bytes: Uint8Array): string {
 
 interface ClipboardPanelProps {
   onSend: (text: string) => void;
-  // Told the text of a Copy this browser accepted.
-  onCopied: (text: string) => void;
+  // Called as a Copy begins; what it returns is told the text once this browser
+  // accepts it.
+  onCopying: () => (text: string) => void;
   remoteClipboard: RemoteClipboard | null;
   onClose: () => void;
   onDockedHeightChange?: (px: number) => void;
@@ -46,7 +47,7 @@ interface ClipboardPanelProps {
 
 export function ClipboardPanel({
   onSend,
-  onCopied,
+  onCopying,
   remoteClipboard,
   onClose,
   onDockedHeightChange,
@@ -179,9 +180,10 @@ export function ClipboardPanel({
     // the gesture `writeText` asks for. A refusal is the browser or the user saying
     // no, and the honest answer to that is to say so: an `execCommand` fallback would
     // be a second implementation of Copy, kept alive for a case that no longer exists.
+    const copied = onCopying();
     try {
       await navigator.clipboard.writeText(text);
-      onCopied(text);
+      copied(text);
       setNotice(t("clipboard.copied"));
     } catch {
       setNotice(t("clipboard.copyRefused"));
@@ -190,7 +192,7 @@ export function ClipboardPanel({
     clipboardInput,
     emptyCopyNotice,
     isRemoteMetadataMode,
-    onCopied,
+    onCopying,
     remoteClipboard,
   ]);
 

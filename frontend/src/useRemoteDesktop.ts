@@ -2368,8 +2368,9 @@ export function useRemoteDesktop(
       if (!clipboardSync.received(text) || viewOnlyRef.current) {
         return;
       }
+      const written = clipboardSync.startWrite();
       void navigator.clipboard.writeText(text).then(
-        () => clipboardSync.written(text),
+        () => written(text),
         () => {},
       );
     };
@@ -2915,11 +2916,13 @@ export function useRemoteDesktop(
     [clipboardSync],
   );
 
-  // The Clipboard panel's Copy put `text` on this browser's clipboard: recorded so
-  // the next focus does not take it for something copied here and send it over
-  // what the remote holds (see clipboardSync.ts).
-  const clipboardCopied = useCallback(
-    (text: string) => clipboardSync.written(text),
+  // The Clipboard panel's Copy is putting text on this browser's clipboard: what
+  // this returns records it once accepted, so the next focus does not take it for
+  // something copied here and send it over what the remote holds. Taken before
+  // the write, so one finishing after a disconnect is not recorded against the
+  // next connection (see clipboardSync.ts).
+  const clipboardCopying = useCallback(
+    () => clipboardSync.startWrite(),
     [clipboardSync],
   );
 
@@ -3541,7 +3544,7 @@ export function useRemoteDesktop(
     sendKeyCombo,
     requestClipboard,
     sendClipboard,
-    clipboardCopied,
+    clipboardCopying,
     setBottomInset,
     canvasGeneration,
   };

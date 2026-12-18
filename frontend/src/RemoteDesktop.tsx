@@ -372,7 +372,7 @@ export default function RemoteDesktop({
     sendKeyCombo,
     requestClipboard,
     sendClipboard,
-    clipboardCopied,
+    clipboardCopying,
     setBottomInset,
     canvasGeneration,
   } = useRemoteDesktop(
@@ -488,7 +488,7 @@ export default function RemoteDesktop({
             remoteClipboard={remoteClipboard}
             onFetchClipboard={requestClipboard}
             onSendClipboard={sendClipboard}
-            onClipboardCopied={clipboardCopied}
+            onClipboardCopying={clipboardCopying}
             displays={displays}
             activeDisplayId={activeDisplayId}
             onSelectDisplay={selectDisplay}

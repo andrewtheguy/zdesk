@@ -37,6 +37,7 @@ export class ClipboardSync {
   private changes = 0;
   private started = 0;
   private taken = 0;
+  private sessions = 0;
 
   // Taken as a read of this browser's clipboard begins, for `read`.
   startRead(): ReadTicket {
@@ -61,8 +62,20 @@ export class ClipboardSync {
     return fresh;
   }
 
-  // This page put `text` on this browser's clipboard: a remote copy written by the
-  // sync, or the Clipboard panel's Copy.
+  // Taken as a write to this browser's clipboard begins: a remote copy written by
+  // the sync, or the Clipboard panel's Copy. What it returns is called once the
+  // write succeeds, and records it unless the connection has been reset since:
+  // the next one starts with nothing remembered.
+  startWrite(): (text: string) => void {
+    const session = this.sessions;
+    return (text) => {
+      if (session === this.sessions) {
+        this.written(text);
+      }
+    };
+  }
+
+  // This page put `text` on this browser's clipboard.
   written(text: string): void {
     this.changes++;
     this.browser = text;
@@ -106,6 +119,7 @@ export class ClipboardSync {
 
   // The connection went away: the next one starts with nothing remembered.
   reset(): void {
+    this.sessions++;
     this.changes++; // not back to 0, so a read from before still differs
     this.remote = null;
     this.browser = null;

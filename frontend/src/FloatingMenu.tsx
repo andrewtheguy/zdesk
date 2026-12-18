@@ -389,7 +389,7 @@ function DockedPanel({
   onFocusDesktop,
   remoteClipboard,
   onSendClipboard,
-  onClipboardCopied,
+  onClipboardCopying,
   displays,
   activeDisplayId,
   onSelectDisplay,
@@ -401,7 +401,7 @@ function DockedPanel({
   onFocusDesktop: () => void;
   remoteClipboard: RemoteClipboard | null;
   onSendClipboard: (text: string) => void;
-  onClipboardCopied: (text: string) => void;
+  onClipboardCopying: () => (text: string) => void;
   displays: DisplayInfo[];
   activeDisplayId: number | null;
   onSelectDisplay: (id: number) => void;
@@ -420,7 +420,7 @@ function DockedPanel({
       return (
         <ClipboardPanel
           onSend={onSendClipboard}
-          onCopied={onClipboardCopied}
+          onCopying={onClipboardCopying}
           remoteClipboard={remoteClipboard}
           onClose={onClose}
           onDockedHeightChange={onDockedHeightChange}
@@ -937,7 +937,7 @@ export default function FloatingMenu({
   remoteClipboard,
   onFetchClipboard,
   onSendClipboard,
-  onClipboardCopied,
+  onClipboardCopying,
   displays,
   activeDisplayId,
   onSelectDisplay,
@@ -990,8 +990,8 @@ export default function FloatingMenu({
   remoteClipboard: RemoteClipboard | null;
   onFetchClipboard: () => Promise<ClipboardSnapshot | null>;
   onSendClipboard: (text: string) => void;
-  // A Copy from the Clipboard panel succeeded with this text.
-  onClipboardCopied: (text: string) => void;
+  // A Copy from the Clipboard panel is beginning (ClipboardPanel's onCopying).
+  onClipboardCopying: () => (text: string) => void;
   // The remote's displays and the one it is sharing. Empty for every engine
   // that cannot offer a choice, which is what hides the section — a list of one
   // hides it too, since there would be nothing to switch to. See DisplayPanel.
@@ -1426,7 +1426,7 @@ export default function FloatingMenu({
         onFocusDesktop={onFocusDesktop}
         remoteClipboard={remoteClipboard}
         onSendClipboard={onSendClipboard}
-        onClipboardCopied={onClipboardCopied}
+        onClipboardCopying={onClipboardCopying}
         displays={displays}
         activeDisplayId={activeDisplayId}
         onSelectDisplay={onSelectDisplay}
