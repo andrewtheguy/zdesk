@@ -9292,13 +9292,12 @@ fn set_encodings(encodings: &[i32]) -> Vec<u8> {
 /// Pause a Standard session's picture while its page is `hidden`, and resume it
 /// when the page shows: the Mac's unasked updates armed off
 /// ([`vnc_apple::PUSH_PAUSED`]), then at the session's own interval again. Apple's
-/// viewer does the same while its window is minimised, covered or hidden. Armed
-/// again, the Mac pushes what changed while it was off only once the screen next
-/// changes, and an incremental request does not wake it either, so the showing
-/// also asks for the whole desktop, which it answers at once. Apple's viewer
-/// sends no request. A High Performance session's picture is its media stream, which this would not touch, and its pushes are of one pixel, so it is
-/// left alone, and so is every session that is not a Mac's. Before the first
-/// arming the pause is only recorded, for that arming to carry.
+/// viewer does the same while its window is minimised, covered or hidden, and
+/// nothing more: no request goes with either, and the Mac pushes what changed
+/// on its own some seconds after it is armed again. A High Performance session's
+/// picture is its media stream, which this would not touch, and its pushes are of
+/// one pixel, so it is left alone, and so is every session that is not a Mac's.
+/// Before the first arming the pause is only recorded, for that arming to carry.
 async fn set_paused(
     uplink: &SharedUplink,
     desktop: &SharedDesktop,
@@ -9322,11 +9321,7 @@ async fn set_paused(
     );
     uplink
         .send(&vnc_apple::auto_framebuffer_update(interval, size))
-        .await?;
-    if !hidden {
-        uplink.send(&update_request(false, size)).await?;
-    }
-    Ok(())
+        .await
 }
 
 /// The interval a session arms the Mac's unasked updates with: High
@@ -16680,9 +16675,9 @@ mod tests {
     }
 
     /// A Standard session's page hidden turns the Mac's pushes off and its showing
-    /// arms them at the session's interval again and asks for the whole desktop,
-    /// each once; a layout meanwhile re-arms them off. Every other session is
-    /// told nothing.
+    /// arms them at the session's interval again, each once, as Apple's viewer
+    /// does; a layout meanwhile re-arms them off. Every other session is told
+    /// nothing.
     #[tokio::test]
     async fn a_hidden_page_pauses_a_standard_picture() {
         let size = (64, 32);
@@ -16713,14 +16708,11 @@ mod tests {
             size,
         ));
         assert_eq!(written(&sent), expected);
-        for hidden in [false, false] {
-            set_paused(&uplink, &desktop, hidden).await.unwrap();
-        }
+        set_paused(&uplink, &desktop, false).await.unwrap();
         expected.extend(vnc_apple::auto_framebuffer_update(
             vnc_apple::PUSH_INTERVAL_STANDARD_US,
             size,
         ));
-        expected.extend(update_request(false, size));
         assert_eq!(written(&sent), expected);
     }
 

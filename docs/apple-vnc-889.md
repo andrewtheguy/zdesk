@@ -1062,14 +1062,17 @@ rectangle.
   the all-ones value and pushes nothing while it is. Apple's viewer arms it when
   it pauses its session: its window minimised or fully covered, its view hidden,
   the viewing Mac's lid closed or its Space left. It arms 0 again when the
-  window shows, with no request. Armed again, the Mac does not push what
-  changed while the word was all-ones until the screen next changes, and an
-  incremental request does not wake it either: on a still screen the change
-  waits indefinitely. A non-incremental request is answered at once. A Standard
-  session in zDesk arms the word while its page is hidden, and when the page
-  shows arms 0 and asks for the whole desktop. A published description reads the word as a screen
-  id, with all-ones meaning all displays. It is not one: `SetDisplay` selects
-  the screen.
+  window shows, with no request. Armed again, the Mac pushes what changed while
+  the word was all-ones only some seconds later, with no request and no other
+  change of the screen: Apple's viewer on macvm, viewing a Mac mini whose four
+  small squares changed while it was hidden, showed the old squares for 2 to 7 s
+  after it showed again, and a zDesk page on macvm, in either Standard picture,
+  got them 0.6 to 7.9 s after it showed, most often at about 7.8 s. An
+  incremental request does not hurry the Mac, and a non-incremental one is
+  answered at once. A Standard session in zDesk arms the word while its page is
+  hidden and arms 0 when the page shows, with no request, as Apple's viewer
+  does. A published description reads the word as a screen id, with all-ones
+  meaning all displays. It is not one: `SetDisplay` selects the screen.
 
 Unpaced pushes cost a client its input. The Mac
 [reads nothing while it writes an update](#resizing-a-high-performance-display-as-measured),
