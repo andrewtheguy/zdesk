@@ -3818,7 +3818,8 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
     let (beside_ended, mut beside_over) = mpsc::unbounded_channel::<u64>();
     // Only a `wlshare` target has a listing, and it is the one sent a scroll as
     // a distance.
-    let mut wheel = if passthrough.is_some() {
+    let wlshare = passthrough.is_some();
+    let mut wheel = if wlshare {
         Wheel::wlshare()
     } else {
         Wheel::new(apple)
@@ -3996,6 +3997,12 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
     // `vnc_layout::WITHHELD`.
     let mut pressed_keys: HashMap<String, u32> = HashMap::new();
     let buttons = Buttons::new(events);
+    // A `wlshare` target's pointer can cross to the display shown beside its
+    // own, and its second output's connection is beside the session's for as
+    // long as it lives.
+    #[cfg(feature = "wlshare")]
+    let buttons = if wlshare { Buttons::wlshare() } else { buttons };
+    let second = wlshare && beside_plan.is_none();
     let mut held = HeldMotion::default();
     // The pointer is between Combined Display's screens, where it was last moved.
     let mut off_screen = false;
@@ -4256,8 +4263,16 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                         // The page lets a drag past its edge through while the
                         // list names a tab, opened or not: with none open there
                         // is no display beside the canvas's to drag onto, and
-                        // the position stays on it.
-                        let alone = on_leg.is_none() && beside.is_none() && tab.lock().unwrap().is_none();
+                        // the position stays on it. A wlshare target's second
+                        // output's connection is that tab's, and the session's
+                        // has it beside while it is open: either's position
+                        // goes to wlshare as it is, which has the outputs'
+                        // arrangement and places it ([`WlsharePointer`]).
+                        let alone = on_leg.is_none()
+                            && beside.is_none()
+                            && !second
+                            && tab.lock().unwrap().is_none();
+                        buttons.across(!alone);
                         let (x, y) = if alone {
                             let ((w, h), _) = desktop.lock().unwrap().shown();
                             (x.clamp(0, i32::from(w.max(1)) - 1), y.clamp(0, i32::from(h.max(1)) - 1))
@@ -8886,6 +8901,11 @@ enum Stage {
 enum Buttons {
     /// The RFB convention: bit 2 = middle, bit 3 = right.
     Rfb,
+    /// A `wlshare` target's: the RFB convention, and its pointer where the
+    /// pointer message puts it while another display is shown beside this
+    /// connection's ([`WlsharePointer`]).
+    #[cfg(feature = "wlshare")]
+    Wlshare(WlsharePointer),
     /// A Mac's positional reading on 003.889: bit 2 = right, bit 3 = middle.
     /// A press or release goes in Apple's encrypted input event, with its click
     /// count ([`ApplePointer`]). Boxed: an AES key schedule, many times the size
@@ -8898,6 +8918,34 @@ enum Buttons {
 /// pressed with, which its release repeats as AppKit's mouse-up does. A release
 /// the page or the session makes up for a button it lost track of says one
 /// click, whatever the press was.
+/// A `wlshare` target's pointer while its two outputs are each shown in a
+/// window of its own, on a connection of its own: a drag held past the edge of
+/// one window is on the display in the other, and RFB's `PointerEvent`, whose
+/// position is unsigned and held on the framebuffer, cannot say so. The pointer
+/// message does ([`wlshare_proto::pointer`]): the position as the page made it,
+/// signed, which wlshare puts on whichever of the two outputs holds it, the
+/// buttons this connection holds still held. Every pointer event goes as that
+/// message for as long as the other display is shown, a press, a release and a
+/// wheel's notch among them, which are made where the last motion was: a
+/// `PointerEvent` there would bring the pointer back to this output's edge.
+#[cfg(feature = "wlshare")]
+#[derive(Default)]
+struct WlsharePointer {
+    /// Whether another display is shown beside this connection's, as the last
+    /// motion found it.
+    across: std::cell::Cell<bool>,
+    /// Where the last motion was, if it went as the pointer message.
+    past: std::cell::Cell<Option<(i32, i32)>>,
+}
+
+#[cfg(feature = "wlshare")]
+impl WlsharePointer {
+    /// A motion to `at`, in the framebuffer's pixels and past them.
+    fn moved(&self, at: (i32, i32)) {
+        self.past.set(self.across.get().then_some(at));
+    }
+}
+
 struct ApplePointer {
     cipher: vnc_apple::EventCipher,
     /// By mask bit: left, then the two the Mac reads as right and middle.
@@ -8936,12 +8984,43 @@ impl Buttons {
     fn bit(&self, button: MouseButton) -> Option<u8> {
         match (self, button) {
             (_, MouseButton::Left) => Some(0x01),
-            (Self::Rfb, MouseButton::Middle) => Some(0x02),
-            (Self::Rfb, MouseButton::Right) => Some(0x04),
             (Self::Apple(_), MouseButton::Middle) => Some(0x04),
             (Self::Apple(_), MouseButton::Right) => Some(0x02),
+            (_, MouseButton::Middle) => Some(0x02),
+            (_, MouseButton::Right) => Some(0x04),
             (_, MouseButton::Back | MouseButton::Forward) => None,
         }
+    }
+
+    /// A `wlshare` target's, with no display beside it yet.
+    #[cfg(feature = "wlshare")]
+    fn wlshare() -> Self {
+        Self::Wlshare(WlsharePointer::default())
+    }
+
+    /// Whether another display is shown beside this connection's, which the
+    /// motions from here on may cross to. Only a `wlshare` target's pointer
+    /// has a message for it; a Mac's two displays are one framebuffer.
+    fn across(&self, beside: bool) {
+        #[cfg(feature = "wlshare")]
+        if let Self::Wlshare(pointer) = self {
+            pointer.across.set(beside);
+        }
+        #[cfg(not(feature = "wlshare"))]
+        let _ = beside;
+    }
+
+    /// The pointer event for `mask` where the pointer is: a `PointerEvent` at
+    /// `at`, or, for a `wlshare` target whose last motion went as the pointer
+    /// message, that message where the motion was ([`WlsharePointer`]).
+    fn pointer(&self, mask: u8, at: (u16, u16)) -> Vec<u8> {
+        #[cfg(feature = "wlshare")]
+        if let Self::Wlshare(WlsharePointer { past, .. }) = self
+            && let Some((x, y)) = past.get()
+        {
+            return wlshare_proto::pointer::pointer(mask, x, y).to_vec();
+        }
+        pointer_event(mask, at).to_vec()
     }
 }
 
@@ -8985,7 +9064,11 @@ fn translate_input(
     match input {
         ClientMsg::MouseMove { x, y } => {
             *last_pos = (clamp_u16(x), clamp_u16(y));
-            vec![pointer_event(*button_mask, *last_pos).to_vec()]
+            #[cfg(feature = "wlshare")]
+            if let Buttons::Wlshare(pointer) = buttons {
+                pointer.moved((x, y));
+            }
+            vec![buttons.pointer(*button_mask, *last_pos)]
         }
         // RFB carries a button mask alone, and the server counts the clicks
         // itself from the events it receives. A Mac on Apple's revision is given
@@ -9019,7 +9102,7 @@ fn translate_input(
             };
             let event = match buttons {
                 Buttons::Apple(apple) => apple.click(bit, pressed, clicks, *button_mask, *last_pos),
-                Buttons::Rfb => pointer_event(*button_mask, *last_pos).to_vec(),
+                _ => buttons.pointer(*button_mask, *last_pos),
             };
             ended.into_iter().chain([event]).collect()
         }
@@ -9083,8 +9166,8 @@ fn translate_input(
                     negative_bit
                 };
                 for _ in 0..pulses.abs() {
-                    out.push(pointer_event(*button_mask | bit, *last_pos).to_vec());
-                    out.push(pointer_event(*button_mask, *last_pos).to_vec());
+                    out.push(buttons.pointer(*button_mask | bit, *last_pos));
+                    out.push(buttons.pointer(*button_mask, *last_pos));
                 }
             }
             out
@@ -12365,8 +12448,8 @@ mod tests {
     fn apples_revision_swaps_the_middle_and_right_mask_bits() {
         // What a press of mask `bit` is on each dialect's wire.
         let event = |buttons: &Buttons, bit| match buttons {
-            Buttons::Rfb => pointer_event(bit, (10, 20)).to_vec(),
             Buttons::Apple(apple) => apple.cipher.click(bit, (10, 20), 1),
+            _ => pointer_event(bit, (10, 20)).to_vec(),
         };
         for (buttons, right_bit, middle_bit) in [
             (Buttons::Rfb, 0x04u8, 0x02u8),
@@ -12543,6 +12626,88 @@ mod tests {
         assert_eq!(
             send(0.0, 7.0, WheelUnit::Pixel),
             [vec![0xE5, 0, 0, 0, 0, 7]]
+        );
+    }
+
+    /// While another display is shown beside a `wlshare` target's, a drag held
+    /// past this one's edge goes as the pointer message, its position as the
+    /// page made it, and so does what is made where it is: the release, and a
+    /// wheel's notch. With no display beside, and on any other server, the
+    /// position is held to what a `PointerEvent` carries.
+    #[cfg(feature = "wlshare")]
+    #[test]
+    fn a_wlshare_pointer_crosses_to_the_display_beside_as_the_pointer_message() {
+        use wlshare_proto::pointer::pointer;
+        let buttons = Buttons::wlshare();
+        let (mut mask, mut pos, mut keys) = (0u8, (10u16, 20u16), HashMap::new());
+        let mut wheel = Wheel::wlshare();
+        let mut send = |input, buttons: &Buttons| {
+            translate_input(
+                input, buttons, &mut mask, &mut pos, &mut keys, &mut wheel, false,
+            )
+        };
+        let left = |pressed| ClientMsg::MouseButton {
+            button: MouseButton::Left,
+            pressed,
+            clicks: 1,
+        };
+        // Alone: RFB's own, held at what it carries.
+        assert_eq!(
+            send(ClientMsg::MouseMove { x: -40, y: 300 }, &buttons),
+            [pointer_event(0, (0, 300)).to_vec()]
+        );
+        assert_eq!(
+            send(left(true), &buttons),
+            [pointer_event(1, (0, 300)).to_vec()]
+        );
+        // A display beside it: the position as it is, on it or past it.
+        buttons.across(true);
+        assert_eq!(
+            send(ClientMsg::MouseMove { x: 700, y: 300 }, &buttons),
+            [pointer(1, 700, 300).to_vec()]
+        );
+        assert_eq!(
+            send(ClientMsg::MouseMove { x: -40, y: 70_000 }, &buttons),
+            [pointer(1, -40, 70_000).to_vec()]
+        );
+        // The release and a notch where the motion was, not back at the edge.
+        assert_eq!(
+            send(left(false), &buttons),
+            [pointer(0, -40, 70_000).to_vec()]
+        );
+        assert_eq!(
+            send(
+                ClientMsg::Wheel {
+                    dx: 0.0,
+                    dy: 1.0,
+                    unit: WheelUnit::Notch
+                },
+                &buttons
+            ),
+            [
+                pointer(0x10, -40, 70_000).to_vec(),
+                pointer(0, -40, 70_000).to_vec()
+            ]
+        );
+        // The display beside gone: the next motion is RFB's again.
+        buttons.across(false);
+        assert_eq!(
+            send(left(true), &buttons),
+            [pointer(1, -40, 70_000).to_vec()]
+        );
+        assert_eq!(
+            send(ClientMsg::MouseMove { x: 5000, y: -3 }, &buttons),
+            [pointer_event(1, (5000, 0)).to_vec()]
+        );
+        assert_eq!(
+            send(left(false), &buttons),
+            [pointer_event(0, (5000, 0)).to_vec()]
+        );
+        // Any other server has no such message, a display beside it or not.
+        Buttons::Rfb.across(true);
+        assert_eq!(
+            send(ClientMsg::MouseMove { x: -40, y: 300 }, &Buttons::Rfb),
+            [pointer_event(0, (0, 300)).to_vec()]
         );
     }
 

@@ -145,6 +145,19 @@ What the gateway does:
   its mode.
 - **It lists nothing of the session's.** No output list, no clipboard, no sound,
   camera or microphone: those are the first connection's.
+- **A drag crosses from one to the other.** A browser keeps delivering a held
+  drag's positions to the window it began in, so a window dragged past the edge
+  of one display's page is at a position past that connection's framebuffer,
+  which RFB's `PointerEvent`, unsigned, cannot carry. While the second
+  connection is open, each of the two sends every pointer event as wlshare's
+  pointer message instead (`0xE8`, `wlshare_proto::pointer`): the button mask
+  and the position as the page made it, signed. wlshare has the outputs'
+  arrangement and puts the position on whichever of the two outputs is nearest
+  it, on that connection's own pointer, the button still held, so the window
+  arrives on the other display and is let go there. A press, a release and a
+  wheel's notch are made where the last motion was, as that message too
+  (`WlsharePointer` in `src/vnc.rs`). With the second connection closed the
+  first's are `PointerEvent`s again, held on its framebuffer.
 - **Choosing one output ends it** before wlshare is asked for that output, and
   so does a list that is no longer two outputs, or the tab closing. wlshare ends
   it on its own side when the first connection selects its output or leaves.
