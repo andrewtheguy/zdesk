@@ -287,8 +287,10 @@ site_passwd_hash = ""
 # browser that cannot take it, or its H.264 (beta), greyed for a browser without
 # `VideoDecoder`; a "wlshare" target's H.264 video, its tiles
 # with motion, both greyed for a browser without `VideoDecoder`, that video at
-# 4:4:4 (alpha), H.264 in three planes, greyed for a browser without
-# `VideoDecoder` or WebGL 2, or its
+# 4:4:4 (alpha), H.264 in three planes (one HEVC stream instead where
+# wlshare's encoding agent runs on a Mac and the browser decodes HEVC at 4:4:4,
+# as wlshare's docs/enc-agent.md, "On a Mac", says), greyed for a browser
+# without `VideoDecoder` or WebGL 2, or its
 # lossless tiles; an "ard" Mac's Adaptive picture; or an "rdp" host's graphics
 # pipeline, which is no choice: with `egfx` on every session passes it, composed
 # by the page or, under H.264 full screen, played as video, and a browser that
