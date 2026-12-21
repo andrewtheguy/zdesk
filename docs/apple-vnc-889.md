@@ -642,6 +642,37 @@ request differs from Apple's viewer's in three ways:
 - **The display outlives its session briefly.** A reconnect within a few seconds
   finds it still there with the same id; after about 45 seconds the Mac is back on
   its physical display. The new session's own layout arrives either way.
+- **Another viewer's stream holds the display.** While one viewer's media
+  stream runs, the Mac ignores the display configurations of every other viewer,
+  the opening one included, and lays out the first viewer's display for them
+  ([Negotiation](#negotiation)). A High Performance session is refused its stream
+  there and ends. An `ard` session with `virtual_display = true` has no stream
+  to be refused, so its first layout is what tells it. When that layout is not
+  the canonical display it asked for, the session shows the other viewer's
+  display at that viewer's size and follows its changes. A request left
+  unanswered for 30 s does the same, for a stream started after the session
+  opened. While riding, the session still asks for its window's size at each
+  window report and each change of the display, uncovered, waiting 5 s for the
+  answer with the picture held to one pixel, as for any change it sends. The
+  Mac answered in about 2 s whenever it answered at all. While the other
+  viewer's stream runs, nothing answers, and the picture is held for those 5 s.
+  A layout at the size asked for ends the ride.
+
+  The owner leaving is not always announced. On a Mac with a physical display,
+  the Mac moves the session to that display within a second, and the session
+  asks for a display of its own at its window's size, as it does after a login
+  ([A login or logout at the Mac](#a-login-or-logout-at-the-mac)). On a headless
+  Mac mini, no `MiscStatus` 17 came and the virtual-display bit stayed set.
+  Once, 2 s after the owner left, the Mac sent a layout of the same display,
+  same id, reset to 1920×1080 at 1x. The four other times it sent `MiscStatus`
+  5 (the displays sleeping) and nothing more. In the one of those that moved
+  the pointer, the displays woke (`MiscStatus` 6) and that reset layout followed.
+  The session asks for its window's size at that change, and the Mac answers
+  it. A window report while the displays sleep waits for an update to go out
+  after, which does not come, and is given up on after the 5 s.
+
+  With no stream running, the Mac takes every viewer's configurations, and the
+  last one sizes the display they all show.
 
 ### Two virtual displays
 
