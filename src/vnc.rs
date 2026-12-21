@@ -1250,6 +1250,25 @@ impl HpResize {
         self.riding = false;
     }
 
+    /// Whether a layout that changed the display, arriving now, is another
+    /// viewer's change: the session has no stream, is past its opening, and has
+    /// no request out for the layout to answer. Such a viewer may be one whose
+    /// stream now runs, as one that connects after this session took the display
+    /// back, so the session rides from there ([`Self::start_riding`]).
+    fn unasked(&self) -> bool {
+        !self.media
+            && !self.riding
+            && self.opening == HpOpening::Done
+            && !matches!(self.phase, HpPhase::InFlight(_))
+    }
+
+    /// Ride from another viewer's change: nothing is asked for at it, and the
+    /// next request goes out uncovered, given up on after [`HP_RIDE_RETRY`],
+    /// and ends the ride if the Mac answers it.
+    fn start_riding(&mut self) {
+        self.riding = true;
+    }
+
     /// Ride another viewer's display ([`Self::riding`]): whatever was asked for
     /// is let go.
     fn ride(&mut self) {
@@ -8345,6 +8364,7 @@ async fn read_display_layout<R: AsyncRead + Unpin>(
             }
             let canonical = opening_displays(&virtuals, d.hp_displays);
             let riding = d.hp.riding;
+            let unasked = changed && !back && d.hp.unasked();
             // A request sent while riding is answered by a layout of the size it
             // asked for; one of another size is the owner's change.
             let answered = riding
@@ -8364,7 +8384,14 @@ async fn read_display_layout<R: AsyncRead + Unpin>(
                 let noop = d.hp_noop(points);
                 d.hp.report(points, noop);
             }
-            if d.hp.riding && !riding {
+            if unasked {
+                d.hp.start_riding();
+                info!(
+                    "vnc: another viewer changed the virtual display to {}x{}; showing it at \
+                     that viewer's size, and asking for this window's without covering it",
+                    layout.backing.0, layout.backing.1
+                );
+            } else if d.hp.riding && !riding {
                 info!(
                     "vnc: the Mac kept another viewer's {}x{} virtual display rather than make \
                      this session's, as it does while that viewer's media stream runs; showing \
@@ -18545,6 +18572,62 @@ mod tests {
         assert!(!d.hp.riding, "answered: the display is the session's own");
         assert_eq!(d.hp.phase, HpPhase::Idle);
         assert_eq!(d.size, (1280, 800));
+    }
+
+    /// A session that took the display back, after its owner left, follows a
+    /// viewer that connects again: its change, which the session did not ask
+    /// for, starts the ride with nothing sent at it, so the session's next
+    /// window report goes out uncovered rather than wait 30 s for an answer.
+    #[tokio::test]
+    async fn another_viewers_change_starts_the_ride() {
+        let layout = |size: (u16, u16)| {
+            let mut wire = layout_payload(None, &[(9, size, size, 0x05)]);
+            wire[2 + 0x0e..2 + 0x12].copy_from_slice(&0x5u32.to_be_bytes());
+            wire
+        };
+        let (uplink, _sent) = test_uplink();
+        let (sink, _rx) = test_sink();
+        let desktop = shared_desktop((1280, 800), None, None);
+        {
+            let mut d = desktop.lock().unwrap();
+            d.hp = HpResize::default();
+            d.hp_points = Some((1280, 800));
+            d.virtuals = vec![Virtual {
+                size: (1280, 800),
+                scale: 1.0,
+                origin: (0, 0),
+            }];
+        }
+        let shared = test_shared(uplink, Arc::clone(&desktop), test_shadow((1280, 800)));
+        let wire = layout((1600, 1000));
+        read_display_layout(&mut wire.as_slice(), &shared, true, &sink)
+            .await
+            .unwrap();
+        let mut d = desktop.lock().unwrap();
+        assert!(d.hp.riding);
+        assert_eq!(d.hp.want, None, "nothing asked for at the other's change");
+        d.hp.report((1100, 700), false);
+        let now = tokio::time::Instant::now();
+        assert_eq!(d.hp.step(now), Some(HpStep::Drain), "uncovered");
+        assert_eq!(d.hp.take_due(now), Some(((1100, 700), false)));
+        assert_eq!(d.hp.deadline(now), Some(now + HP_RIDE_RETRY));
+    }
+
+    /// The layout answering a request the session sent is its own change, and
+    /// starts no ride; nor does a session with a stream of its own ride.
+    #[test]
+    fn only_a_change_nobody_here_asked_for_is_another_viewers() {
+        let mut hp = HpResize::default();
+        assert!(hp.unasked());
+        hp.phase = HpPhase::InFlight((1100, 700));
+        assert!(!hp.unasked());
+        let hp = HpResize {
+            media: true,
+            ..HpResize::default()
+        };
+        assert!(!hp.unasked());
+        let hp = HpResize::opening((1280, 800), false);
+        assert!(!hp.unasked(), "the opening has its own check");
     }
 
     /// A headless Mac's own display is the frame buffer it runs on, and its layout
