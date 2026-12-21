@@ -1019,6 +1019,13 @@ struct HpResize {
     opening: HpOpening,
     /// Whether the session-ready request waits for a media stream.
     media: bool,
+    /// The session rides another viewer's virtual display: the Mac kept that
+    /// viewer's display when this session asked for its own, as it does for
+    /// every viewer but the one whose media stream runs. A session without a
+    /// stream of its own then shows that display at its owner's size, follows
+    /// its changes, and asks for nothing until the Mac moves it off the display
+    /// ([`Self::handed_over`]), which it does when the owner leaves.
+    riding: bool,
 }
 
 /// Where a virtual-display session is in native's opening: its displays created
@@ -1110,6 +1117,9 @@ impl HpResize {
     /// A size due but not yet sent is replaced: it waits on an update boundary
     /// that can be seconds away, and the window may have moved on since.
     fn report(&mut self, want: (u16, u16), noop: bool) {
+        if self.riding {
+            return;
+        }
         if matches!(self.phase, HpPhase::Draining(_)) {
             self.phase = HpPhase::Idle;
             self.since = None;
@@ -1136,12 +1146,19 @@ impl HpResize {
     /// The Mac sent a layout. One that `changed` the desktop answers whatever was
     /// out; the Mac also repeats a layout unchanged — its opening one arrives twice,
     /// the second after a request may already have gone — and that answers nothing.
-    fn layout(&mut self, changed: bool) {
+    /// `canonical` is whether it has the displays the opening configuration asked
+    /// for: when the first does not, in a session without a media stream, the Mac
+    /// kept another viewer's display, and the session rides it ([`Self::riding`]).
+    /// A session with a stream is refused by the Mac in that case, and ends.
+    fn layout(&mut self, changed: bool, canonical: bool) {
         if self.opening == HpOpening::Layout {
             self.opening = if self.media {
                 HpOpening::Media
-            } else {
+            } else if canonical {
                 HpOpening::Ready
+            } else {
+                self.ride();
+                HpOpening::Done
             };
         }
         if changed && matches!(self.phase, HpPhase::InFlight(_)) {
@@ -1198,12 +1215,23 @@ impl HpResize {
     /// An opening still waiting for its layout or media stream is past waiting:
     /// the new agent has neither, and its request goes out next.
     fn handed_over(&mut self, want: (u16, u16)) {
+        self.riding = false;
         self.phase = HpPhase::Idle;
         self.since = None;
         if self.opening != HpOpening::Done {
             self.opening = HpOpening::Ready;
         }
         self.report(want, false);
+    }
+
+    /// Ride another viewer's display ([`Self::riding`]): nothing is asked for,
+    /// and whatever was is let go.
+    fn ride(&mut self) {
+        self.riding = true;
+        self.want = None;
+        self.not_before = None;
+        self.phase = HpPhase::Idle;
+        self.since = None;
     }
 
     /// A due size turned out to be the desktop already showing: nothing goes out.
@@ -1265,6 +1293,16 @@ impl HpResize {
             );
             self.phase = HpPhase::Idle;
             self.since = None;
+            // Without a stream of its own, the session was not answered because
+            // another viewer's started after it opened: it rides that one's
+            // display from here, rather than be covered again at the next report.
+            if !self.media {
+                warn!(
+                    "vnc: another viewer's media stream may hold the virtual display; showing it \
+                     at the size the Mac keeps, without resizing it"
+                );
+                self.ride();
+            }
             return Some(HpStep::GiveUp);
         }
         // The opening configuration is itself unanswered until then, and the
@@ -8254,7 +8292,20 @@ async fn read_display_layout<R: AsyncRead + Unpin>(
             if let (Some(media), [first, second]) = (&shared.media, virtuals.as_slice()) {
                 media.lock().unwrap().arrange(second.origin < first.origin);
             }
-            d.hp.layout(changed);
+            let canonical = virtuals.len() == d.hp_displays
+                && virtuals
+                    .iter()
+                    .all(|display| display.size == vnc_apple::NATIVE_OPENING_MODE.pixels);
+            let riding = d.hp.riding;
+            d.hp.layout(changed, canonical);
+            if d.hp.riding && !riding {
+                info!(
+                    "vnc: the Mac kept another viewer's {}x{} virtual display rather than make \
+                     this session's, as it does while that viewer's media stream runs; showing \
+                     it at that viewer's size, without resizing it",
+                    layout.backing.0, layout.backing.1
+                );
+            }
             d.laid_out = true;
             // A new display stopped the media stream, whoever asked for it: the
             // browser is told the screen is not available until the stream is
@@ -13929,7 +13980,7 @@ mod tests {
         let now = tokio::time::Instant::now();
         let mut d = desktop.lock().unwrap();
         d.hp = HpResize::opening((1024, 768), false);
-        d.hp.layout(true);
+        d.hp.layout(true, true);
         assert_eq!(d.hp.step(now), Some(HpStep::Drain));
         let request = d
             .hp_take_request(now, false)
@@ -13960,7 +14011,7 @@ mod tests {
         let now = tokio::time::Instant::now();
         let mut d = desktop.lock().unwrap();
         d.hp = HpResize::opening((1024, 768), true);
-        d.hp.layout(true);
+        d.hp.layout(true, true);
         assert!(d.hp.media_answered());
         assert_eq!(d.hp.step(now), Some(HpStep::Drain));
         let request = d
@@ -13982,7 +14033,7 @@ mod tests {
         d.hp.report((800, 600), false);
         assert_eq!(d.hp.step(now), Some(HpStep::Show));
         assert_eq!(d.hp.step(now), None, "the window's size waits");
-        d.hp.layout(false);
+        d.hp.layout(false, true);
         assert_eq!(d.hp.step(now), None, "an unchanged layout answers nothing");
         assert!(!d.hp.settled(), "no offer for the display meanwhile");
 
@@ -14308,7 +14359,7 @@ mod tests {
             None,
             "one request in flight at a time"
         );
-        desktop.lock().unwrap().hp.layout(true);
+        desktop.lock().unwrap().hp.layout(true, true);
         hp_resize_step(&uplink, &desktop, None, &SharedTab::default(), &sink)
             .await
             .unwrap();
@@ -14341,13 +14392,13 @@ mod tests {
 
         // The opening display, then the same layout again after the request
         // for the window's size has gone: the repeat answers nothing.
-        hp.layout(true);
+        hp.layout(true, true);
         assert_eq!(hp.step(ms(6_000)), Some(HpStep::Drain));
         assert_eq!(hp.take_due(ms(6_100)), Some(((1728, 902), true)));
-        hp.layout(false);
+        hp.layout(false, true);
         assert!(hp.holds_pixels(), "a repeated layout is not the answer");
 
-        hp.layout(true);
+        hp.layout(true, true);
         assert_eq!(
             hp.step(ms(8_000)),
             Some(HpStep::Hide),
@@ -14362,7 +14413,7 @@ mod tests {
     fn hp_reapplies_the_opening_size_when_the_window_fits() {
         let t0 = tokio::time::Instant::now();
         let mut hp = HpResize::opening((1920, 1080), false);
-        hp.layout(true);
+        hp.layout(true, true);
         assert_eq!(hp.step(t0), Some(HpStep::Drain));
         assert_eq!(hp.take_due(t0), Some(((1920, 1080), true)));
         assert!(hp.holds_pixels());
@@ -14381,7 +14432,7 @@ mod tests {
             "nothing to offer for before the canonical display"
         );
 
-        hp.layout(true);
+        hp.layout(true, true);
         assert!(hp.holds_for_media());
         assert!(!hp.settled());
         assert_eq!(hp.step(ms(5_000)), None, "held for the media stream");
@@ -14405,7 +14456,7 @@ mod tests {
     fn hp_never_bypasses_the_opening_media_negotiation() {
         let t0 = tokio::time::Instant::now();
         let mut hp = HpResize::opening((1728, 902), true);
-        hp.layout(true);
+        hp.layout(true, true);
         assert_eq!(hp.deadline(t0), None);
         assert_eq!(hp.step(t0 + Duration::from_secs(30)), None);
         assert_eq!(hp.take_due(t0), None);
@@ -14419,7 +14470,7 @@ mod tests {
     fn hp_hand_over_ends_the_wait_for_the_media_stream() {
         let t0 = tokio::time::Instant::now();
         let mut hp = HpResize::opening((1728, 902), true);
-        hp.layout(true);
+        hp.layout(true, true);
         assert!(hp.holds_for_media());
         hp.handed_over((1728, 902));
         assert!(!hp.holds_for_media());
@@ -14445,20 +14496,20 @@ mod tests {
         hp.report((1100, 700), false);
         hp.report((1200, 700), false);
         assert_eq!(hp.step(now), None, "one request in flight");
-        hp.layout(false);
+        hp.layout(false, true);
         assert!(hp.holds_pixels(), "an unchanged layout answers nothing");
-        hp.layout(true);
+        hp.layout(true, true);
         assert_eq!(hp.step(now), Some(HpStep::Drain));
         assert_eq!(
             hp.take_due(now),
             Some(((1200, 700), false)),
             "only the latest queued size"
         );
-        hp.layout(true);
-        hp.layout(false);
+        hp.layout(true, true);
+        hp.layout(false, true);
         assert_eq!(hp.step(now), Some(HpStep::Hide));
         assert!(hp.settled(), "ready for an offer without a quiet timer");
-        hp.layout(false);
+        hp.layout(false, true);
         assert_eq!(hp.deadline(now), None, "duplicates restart no timer");
     }
 
@@ -14536,6 +14587,88 @@ mod tests {
         assert_eq!(hp.step(expiry), Some(HpStep::GiveUp));
         assert!(!hp.holds_pixels());
         assert_eq!(hp.step(expiry), Some(HpStep::Hide));
+    }
+
+    /// A session with a stream of its own goes on asking after one went
+    /// unanswered.
+    #[test]
+    fn hp_resize_with_a_stream_asks_again_after_giving_up() {
+        let t0 = tokio::time::Instant::now();
+        let mut hp = HpResize {
+            media: true,
+            ..HpResize::default()
+        };
+        hp.report((1000, 700), false);
+        assert_eq!(hp.step(t0), Some(HpStep::Show));
+        assert_eq!(hp.step(t0), Some(HpStep::Drain));
+        assert_eq!(hp.take_due(t0), Some(((1000, 700), false)));
+        let expiry = t0 + HP_RESIZE_STUCK;
+        assert_eq!(hp.step(expiry), Some(HpStep::GiveUp));
+        assert!(!hp.riding);
+        assert_eq!(hp.step(expiry), Some(HpStep::Hide));
+        hp.report((1200, 800), false);
+        assert_eq!(hp.step(expiry), Some(HpStep::Show));
+        assert_eq!(hp.step(expiry), Some(HpStep::Drain));
+    }
+
+    /// A session without a stream that went unanswered rides the display the
+    /// Mac keeps, as when another viewer's stream started after it opened: a
+    /// later window report neither covers it nor goes out.
+    #[test]
+    fn hp_resize_without_a_stream_rides_after_giving_up() {
+        let t0 = tokio::time::Instant::now();
+        let mut hp = HpResize::default();
+        hp.report((1000, 700), false);
+        assert_eq!(hp.step(t0), Some(HpStep::Show));
+        assert_eq!(hp.step(t0), Some(HpStep::Drain));
+        assert_eq!(hp.take_due(t0), Some(((1000, 700), false)));
+        let expiry = t0 + HP_RESIZE_STUCK;
+        assert_eq!(hp.step(expiry), Some(HpStep::GiveUp));
+        assert!(hp.riding);
+        assert_eq!(hp.step(expiry), Some(HpStep::Hide));
+        hp.report((1200, 800), false);
+        assert_eq!(hp.step(expiry), None);
+        assert_eq!(hp.deadline(expiry), None);
+    }
+
+    /// `ard` with `virtual_display` opened beside another viewer's High
+    /// Performance session: the Mac answers the opening configuration with that
+    /// viewer's display, not the canonical one asked for, and ignores every
+    /// configuration after it while that viewer's stream runs. The session rides
+    /// that display uncovered, asks for nothing, and asks for its own at the
+    /// window's size once the Mac moves it off, as it does when the owner leaves.
+    #[test]
+    fn hp_without_a_stream_rides_a_display_it_did_not_ask_for() {
+        let t0 = tokio::time::Instant::now();
+        let mut hp = HpResize::opening((1280, 800), false);
+        hp.layout(false, false);
+        assert!(hp.riding);
+        assert_eq!(hp.opening, HpOpening::Done);
+        assert_eq!(hp.step(t0), Some(HpStep::Hide), "uncovered at once");
+        assert!(hp.settled());
+
+        hp.report((1100, 700), false);
+        assert_eq!(hp.step(t0), None, "a window report asks for nothing");
+        assert_eq!(hp.newest_points(), None);
+        hp.layout(true, false);
+        assert_eq!(hp.step(t0), None, "the owner's resize is followed");
+
+        hp.handed_over((1100, 700));
+        assert!(!hp.riding);
+        assert_eq!(hp.step(t0), Some(HpStep::Show));
+        assert_eq!(hp.step(t0), Some(HpStep::Drain));
+        assert_eq!(hp.take_due(t0), Some(((1100, 700), false)));
+    }
+
+    /// With a stream, a first layout the session did not ask for still waits for
+    /// that stream: the Mac refuses a second viewer's stream, which ends the
+    /// session, and does not leave it to ride.
+    #[test]
+    fn hp_with_a_stream_does_not_ride() {
+        let mut hp = HpResize::opening((1280, 800), true);
+        hp.layout(false, false);
+        assert!(!hp.riding);
+        assert_eq!(hp.opening, HpOpening::Media);
     }
 
     /// The body of an OutputScale report for `size` at `scale`.

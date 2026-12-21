@@ -642,6 +642,21 @@ request differs from Apple's viewer's in three ways:
 - **The display outlives its session briefly.** A reconnect within a few seconds
   finds it still there with the same id; after about 45 seconds the Mac is back on
   its physical display. The new session's own layout arrives either way.
+- **Another viewer's stream holds the display.** While one viewer's media
+  stream runs, the Mac ignores the display configurations of every other viewer,
+  the opening one included, and lays out the first viewer's display for them
+  ([Negotiation](#negotiation)). A High Performance session is refused its stream
+  there and ends. An `ard` session with `virtual_display = true` has no stream
+  to be refused, so its first layout is what tells it. When that layout is not
+  the canonical display it asked for, the session shows the other viewer's
+  display at that viewer's size, follows its changes and asks for nothing, rather
+  than wait for an answer that does not come. A request left unanswered for 30 s
+  does the same, for a stream started after the session opened. When the other
+  viewer leaves, the Mac moves the session to its physical display within a
+  second, and the session asks for a display of its own at its window's size, as
+  it does after a login ([A login or logout at the Mac](#a-login-or-logout-at-the-mac)).
+  With no stream running, the Mac takes every viewer's configurations, and the
+  last one sizes the display they all show.
 
 ### Two virtual displays
 
