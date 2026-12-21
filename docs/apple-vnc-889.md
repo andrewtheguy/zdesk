@@ -649,9 +649,16 @@ request differs from Apple's viewer's in three ways:
   there and ends. An `ard` session with `virtual_display = true` has no stream
   to be refused, so its first layout is what tells it. When that layout is not
   the canonical display it asked for, the session shows the other viewer's
-  display at that viewer's size and follows its changes. A request left
-  unanswered for 30 s does the same, for a stream started after the session
-  opened. While riding, the session still asks for its window's size at each
+  display at that viewer's size and follows its changes. So does a change of
+  the display the session did not ask for, past its opening: another viewer's,
+  such as a High Performance viewer connecting after the session took the
+  display back from the last, which gets its displays from the Mac as no stream
+  runs then. Nothing is asked for at that change. After a login at a headless
+  Mac that sends its frame buffer's layout twice, the session's own display
+  arriving behind the second is taken for such a change. The session's next
+  window resize then goes out uncovered, answered within about 2 s, and that
+  ends the ride. A request left unanswered
+  for 30 s also starts the ride. While riding, the session still asks for its window's size at each
   window report and each change of the display, uncovered, waiting 5 s for the
   answer with the picture held to one pixel, as for any change it sends. The
   Mac answered in about 2 s whenever it answered at all. While the other
