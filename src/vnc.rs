@@ -1302,7 +1302,9 @@ impl HpResize {
             self.shown = true;
             return Some(HpStep::Show);
         }
-        if self.uncovers_restart() {
+        // A riding session is never covered for its own requests, which go out
+        // uncovered: a notice still up from before the ride comes down first.
+        if self.uncovers_restart() || (self.riding && self.shown) {
             self.shown = false;
             return Some(HpStep::Hide);
         }
@@ -1376,7 +1378,10 @@ impl HpResize {
 
     /// When [`Self::step`] next has something to do, or `None` until an event.
     fn deadline(&self, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
-        if (self.want.is_some() && !self.shown && !self.riding) || self.uncovers_restart() {
+        if (self.want.is_some() && !self.shown && !self.riding)
+            || self.uncovers_restart()
+            || (self.riding && self.shown)
+        {
             return Some(now);
         }
         if self.phase != HpPhase::Idle {
@@ -14757,6 +14762,20 @@ mod tests {
         hp.handed_over((1100, 700));
         assert!(!hp.riding);
         assert_eq!(hp.step(t0), Some(HpStep::Show));
+        assert_eq!(hp.step(t0), Some(HpStep::Drain));
+        assert_eq!(hp.take_due(t0), Some(((1100, 700), false)));
+    }
+
+    /// A window report between the layout that starts the ride and the next step
+    /// does not hold the opening's notice up through its request.
+    #[test]
+    fn hp_riding_uncovers_before_a_report_already_queued() {
+        let t0 = tokio::time::Instant::now();
+        let mut hp = HpResize::opening((1280, 800), false);
+        hp.layout(false, false);
+        hp.report((1100, 700), false);
+        assert_eq!(hp.deadline(t0), Some(t0));
+        assert_eq!(hp.step(t0), Some(HpStep::Hide));
         assert_eq!(hp.step(t0), Some(HpStep::Drain));
         assert_eq!(hp.take_due(t0), Some(((1100, 700), false)));
     }
