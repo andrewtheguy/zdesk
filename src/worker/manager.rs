@@ -2551,14 +2551,23 @@ pub enum InstanceStatus {
 impl InstanceStatus {
     /// The state as the TUI says it, in its language.
     fn shown(self) -> String {
+        rust_i18n::t!(self.word()).into_owned()
+    }
+
+    /// The state as a page the control plane serves says it, in `language`.
+    fn shown_in(self, language: Language) -> String {
+        rust_i18n::t!(self.word(), locale = language.id()).into_owned()
+    }
+
+    /// The state's key in the TUI's table.
+    fn word(self) -> &'static str {
         match self {
-            Self::Stopped => rust_i18n::t!("tui.state.stopped"),
-            Self::Starting => rust_i18n::t!("tui.state.starting"),
-            Self::Running => rust_i18n::t!("tui.state.running"),
-            Self::Exited => rust_i18n::t!("tui.state.exited"),
-            Self::Failed => rust_i18n::t!("tui.state.failed"),
+            Self::Stopped => "tui.state.stopped",
+            Self::Starting => "tui.state.starting",
+            Self::Running => "tui.state.running",
+            Self::Exited => "tui.state.exited",
+            Self::Failed => "tui.state.failed",
         }
-        .into_owned()
     }
 
     /// The state as the landing page is told it, a word of its wire.
@@ -3603,6 +3612,9 @@ async fn route_connection(
         return Ok(());
     };
     let parsed = parse_request(&request)?;
+    // What the master writes itself is in the TUI's language.
+    let language = routes.language.get();
+    let locale = language.id();
 
     // The master answers only the names it gives out, at its own port, as a
     // development server's allowed hosts do: a tunnel or forward that reaches the
@@ -3612,7 +3624,10 @@ async fn route_connection(
             &mut client,
             "403 Forbidden",
             "text/plain; charset=utf-8",
-            "blocked host\n",
+            format!(
+                "{}\n",
+                rust_i18n::t!("tui.served.blocked_host", locale = locale)
+            ),
             &[],
         )
         .await?;
@@ -3645,7 +3660,10 @@ async fn route_connection(
                     &mut client,
                     "404 Not Found",
                     "text/plain; charset=utf-8",
-                    "unknown zDesk instance\n",
+                    format!(
+                        "{}\n",
+                        rust_i18n::t!("tui.served.unknown_instance", locale = locale)
+                    ),
                     &[],
                 )
                 .await?;
@@ -3656,7 +3674,10 @@ async fn route_connection(
                     &mut client,
                     "403 Forbidden",
                     "text/plain; charset=utf-8",
-                    "blocked host\n",
+                    format!(
+                        "{}\n",
+                        rust_i18n::t!("tui.served.blocked_host", locale = locale)
+                    ),
                     &[],
                 )
                 .await?;
@@ -3671,7 +3692,15 @@ async fn route_connection(
     // The PIN is entered on whichever origin the browser is at, and its login is
     // set for the landing origin's domain, so one entry reaches them all.
     if path == PIN_PATH {
-        return log_in(client, &access, login.is_some(), &parsed, &request).await;
+        return log_in(
+            client,
+            &access,
+            login.is_some(),
+            &parsed,
+            &request,
+            language,
+        )
+        .await;
     }
 
     // The master answers the page's questions on the landing origin, and on an
@@ -3755,17 +3784,24 @@ async fn route_connection(
             &mut client,
             "404 Not Found",
             "text/plain; charset=utf-8",
-            "unknown zDesk instance\n",
+            format!(
+                "{}\n",
+                rust_i18n::t!("tui.served.unknown_instance", locale = locale)
+            ),
             &[],
         )
         .await?;
         return Ok(());
     };
     let Some(target) = published.target else {
-        let body = format!(
-            "instance {name} is {}; start it from the zDesk TUI\n",
-            published.status.label()
+        let state = published.status.shown_in(language);
+        let not_running = rust_i18n::t!(
+            "tui.served.not_running",
+            locale = locale,
+            name = name,
+            state = state
         );
+        let body = format!("{not_running}\n");
         write_response(
             &mut client,
             "503 Service Unavailable",
@@ -3784,7 +3820,14 @@ async fn route_connection(
                 &mut client,
                 "502 Bad Gateway",
                 "text/plain; charset=utf-8",
-                &format!("instance gateway is unavailable: {error}\n"),
+                &format!(
+                    "{}\n",
+                    rust_i18n::t!(
+                        "tui.served.gateway_unavailable",
+                        locale = locale,
+                        error = error
+                    )
+                ),
                 &[],
             )
             .await?;
@@ -3831,24 +3874,28 @@ async fn log_in(
     logged_in: bool,
     parsed: &ParsedRequest,
     request: &[u8],
+    language: Language,
 ) -> anyhow::Result<()> {
+    let locale = language.id();
     if parsed.method != "POST" {
+        let refusal = rust_i18n::t!("tui.served.pin_not_posted", locale = locale);
         return write_json(
             &mut client,
             "405 Method Not Allowed",
-            &serde_json::json!({ "error": "post the PIN" }),
+            &serde_json::json!({ "error": refusal }),
             &[],
         )
         .await;
     }
     if parsed.origin.as_deref() != Some(format!("http://{}", parsed.host).as_str()) {
-        let refusal =
-            serde_json::json!({ "error": "a PIN is taken only from its own origin's page" });
+        let refusal = rust_i18n::t!("tui.served.pin_other_origin", locale = locale);
+        let refusal = serde_json::json!({ "error": refusal });
         return write_json(&mut client, "403 Forbidden", &refusal, &[]).await;
     }
     let body = read_body(&mut client, request, parsed.content_length).await?;
     let Ok(entry) = serde_json::from_slice::<PinEntry>(&body) else {
-        let refusal = serde_json::json!({ "error": "the body is not {\"pin\": \"…\"}" });
+        let refusal = rust_i18n::t!("tui.served.pin_body", locale = locale);
+        let refusal = serde_json::json!({ "error": refusal });
         return write_json(&mut client, "400 Bad Request", &refusal, &[]).await;
     };
     if logged_in {
@@ -5714,6 +5761,43 @@ mod tests {
         );
         assert!(seen.contains("Connection: close\r\n"), "{seen}");
         worker.1.await.unwrap();
+    }
+
+    /// What the master writes in place of an instance's page is in the TUI's
+    /// language, as the pages it serves are.
+    #[tokio::test]
+    async fn a_stopped_instance_is_reported_in_the_tuis_language() {
+        let routes = RouteTable::default();
+        routes.language.set(Language::ZhCn);
+        routes.inner.write().await.insert(
+            "one".to_owned(),
+            PublishedInstance {
+                rank: 0,
+                status: InstanceStatus::Stopped,
+                target: None,
+            },
+        );
+        let port = free_port();
+        let access = Access::open(port);
+        let login = format!(
+            "{}={}",
+            access.cookie_name(),
+            access.log_in(&pin_of(&access)).unwrap()
+        );
+        let _router = SharedPort::bind(port, routes, access).await.unwrap();
+
+        let stopped = get(port, "one.zdesk.localhost", "/", Some(&login)).await;
+        assert!(
+            stopped.starts_with("HTTP/1.1 503 Service Unavailable"),
+            "{stopped}"
+        );
+        assert_eq!(
+            body_of(&stopped),
+            "实例 one 已停止；请在 zDesk TUI 中启动它\n",
+            "{stopped}"
+        );
+        let unknown = get(port, "two.zdesk.localhost", "/", Some(&login)).await;
+        assert_eq!(body_of(&unknown), "未知的 zDesk 实例\n", "{unknown}");
     }
 
     /// The language is a setting like the order: read from tui.toml, written

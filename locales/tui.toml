@@ -151,6 +151,44 @@ en = "invalid"
 zh-CN = "无效"
 zh-TW = "無效"
 
+# What the control plane answers a browser at its port itself, in place of a
+# page: a plain-text body, or the reason the PIN page shows as it is given.
+
+["tui.served.blocked_host"]
+en = "blocked host"
+zh-CN = "已阻止此主机名"
+zh-TW = "已封鎖此主機名稱"
+
+["tui.served.unknown_instance"]
+en = "unknown zDesk instance"
+zh-CN = "未知的 zDesk 实例"
+zh-TW = "不明的 zDesk 執行個體"
+
+["tui.served.not_running"]
+en = "instance %{name} is %{state}; start it from the zDesk TUI"
+zh-CN = "实例 %{name} %{state}；请在 zDesk TUI 中启动它"
+zh-TW = "執行個體 %{name} %{state}；請從 zDesk TUI 啟動它"
+
+["tui.served.gateway_unavailable"]
+en = "instance gateway is unavailable: %{error}"
+zh-CN = "实例的网关不可用：%{error}"
+zh-TW = "執行個體的閘道無法使用：%{error}"
+
+["tui.served.pin_not_posted"]
+en = "post the PIN"
+zh-CN = "请以 POST 提交 PIN"
+zh-TW = "請以 POST 送出 PIN"
+
+["tui.served.pin_other_origin"]
+en = "a PIN is taken only from its own origin's page"
+zh-CN = "PIN 只接受来自其所属来源页面的提交"
+zh-TW = "PIN 只接受來自其所屬來源頁面的送出"
+
+["tui.served.pin_body"]
+en = "the body is not {\"pin\": \"…\"}"
+zh-CN = "请求正文不是 {\"pin\": \"…\"}"
+zh-TW = "要求本文不是 {\"pin\": \"…\"}"
+
 # The access panel.
 
 ["tui.access.title"]
