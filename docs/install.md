@@ -4,11 +4,15 @@ English | [简体中文](install.zh-CN.md) | [繁體中文](install.zh-TW.md)
 
 ## Native packages
 
-Install a native package from the
-[latest release](https://github.com/andrewtheguy/zdesk/releases/latest). The
-package manager owns the gateway executable, config example and licence; the
-web client is compiled into the executable. It does not own the live config, so
-an upgrade or removal never replaces or deletes credentials.
+Releases keep no backward compatibility, so install a specific version and stay
+on it until you choose to upgrade. Pick one from the
+[releases](https://github.com/andrewtheguy/zdesk/releases) and put its number
+in place of `0.0.x` wherever a command below has it, keeping the `v` in front.
+Read [Upgrade](#upgrade) before moving to another.
+
+The package manager owns the gateway executable, config example and licence;
+the web client is compiled into the executable. It does not own the live config,
+so an upgrade or removal never replaces or deletes credentials.
 
 Linux release binaries require glibc 2.39 or newer: Debian 13, Ubuntu 24.04,
 or later releases, and RPM distributions with the same baseline. The package
@@ -20,7 +24,7 @@ Releases provide `zdesk-linux-amd64.deb` and
 `zdesk-linux-arm64.deb`:
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-linux-amd64.deb
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.deb
 sudo apt install ./zdesk-linux-amd64.deb
 ```
 
@@ -38,7 +42,7 @@ Releases provide `zdesk-linux-amd64.rpm` and
 `zdesk-linux-arm64.rpm`:
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-linux-amd64.rpm
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.rpm
 sudo dnf install ./zdesk-linux-amd64.rpm
 ```
 
@@ -51,7 +55,7 @@ RPM frontend work too, but `dnf` is preferred because it resolves dependencies.
 The gateway package is arm64:
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-macos-arm64.pkg
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-macos-arm64.pkg
 sudo installer -pkg zdesk-macos-arm64.pkg -target /
 ```
 
@@ -72,7 +76,7 @@ contains the gateway CLI, with the web client inside it.
 Windows x86-64, from PowerShell 7 (`pwsh`) run as administrator:
 
 ```powershell
-Invoke-WebRequest https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-windows-x86_64.msi -OutFile zdesk-windows-x86_64.msi
+Invoke-WebRequest https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-windows-x86_64.msi -OutFile zdesk-windows-x86_64.msi
 msiexec /i zdesk-windows-x86_64.msi
 ```
 
@@ -100,6 +104,11 @@ account that will run `zdesk serve`, mode `0600`. The package ships only the
 public [`zdesk.example.toml`](../zdesk.example.toml) from which to create it.
 The same account owns the state directory, where an enabled `[meter]` keeps its
 database by default.
+
+These steps are for a first install. The `install` and `Copy-Item` commands
+below copy the example over `zdesk.toml`, replacing a config that is already
+there: where a gateway is already configured, skip them and see
+[Upgrade](#upgrade).
 
 On Linux:
 
@@ -171,7 +180,8 @@ kind of target is set up and how the page is reached from another machine.
 ## Container
 
 Images are published for Linux amd64 and arm64 with `latest` and `v<version>`
-tags. The image has no `zdesk tui`.
+tags. The image has no `zdesk tui`. The commands below name a version, as the
+native packages' do: put its number in place of `0.0.x`.
 
 The master password comes from a file, as for any served gateway. Keep it in
 a secret, name that file in the config, and write the config's passwords with
@@ -190,7 +200,7 @@ mkdir -m 700 secrets
 # asks for a new master password and writes it to secrets/zdesk_master, 0600
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets \
-  ghcr.io/andrewtheguy/zdesk:latest password master create -c /opt/zdesk/etc/zdesk.toml
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password master create -c /opt/zdesk/etc/zdesk.toml
 ```
 
 Paste the `[master]` block it prints into `zdesk.toml` before going on, since the next two
@@ -199,10 +209,10 @@ commands read it:
 ```sh
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest password hash
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password hash
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest password encrypt
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password encrypt
 ```
 
 Start the gateway with the same directory mounted read-only:
@@ -212,7 +222,7 @@ docker run -d --name zdesk -p 52380:52380 \
   -e ZDESK_LISTEN=0.0.0.0:52380 \
   -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest
+  ghcr.io/andrewtheguy/zdesk:v0.0.x
 ```
 
 With `[meter].enabled` set, mount a volume at `/opt/zdesk/var` too, or the
@@ -223,7 +233,10 @@ only the master password needs to be a secret.
 
 ## Upgrade
 
-Download the new asset and hand it to the same package manager:
+A release may change or remove a configuration key, the WebSocket protocol or a
+feature, with nothing that reads the old form. Before upgrading, check your
+config against the new release's [`zdesk.example.toml`](../zdesk.example.toml),
+then download the new asset and hand it to the same package manager:
 
 ```sh
 sudo apt install ./zdesk-linux-amd64.deb
@@ -234,7 +247,9 @@ msiexec /i zdesk-windows-x86_64.msi
 
 Use only the command for the host platform. Package files are replaced in
 place. The live config remains untouched because it is outside every package
-manifest.
+manifest. Do not repeat the copy commands of
+[First configuration](#first-configuration): they would replace it with the
+example.
 
 ## Uninstall
 

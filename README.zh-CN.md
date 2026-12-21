@@ -2,14 +2,14 @@
 
 [English](README.md) | 简体中文 | [繁體中文](README.zh-TW.md)
 
-在浏览器中使用远程桌面，连接 Windows 和 macOS 自带的远程桌面服务器，以及 Linux 上的 wlshare。zDesk 是一个小型网关，运行在你的机器旁边。它可以连接：
+在浏览器中使用远程桌面，连接 Windows 和 macOS 自带的远程桌面服务器，以及 Linux 上的 wlshare。zDesk 是一个轻量网关，运行在你的机器旁边。它可以连接：
 
 - **Windows 10 和 11 自带的远程桌面**，通过 RDP 及其现代图形管道。Windows 家庭版不能作为远程桌面主机。
 - **macOS 内置的屏幕共享**，两种模式都支持：标准（Standard）和高性能（High Performance）。
 - **Linux**，通过 [wlshare](https://github.com/andrewtheguy/wlshare/blob/main/README.zh-CN.md)，这是我们自己为 wlroots 合成器编写的 VNC 服务器。
 - 普通 VNC 服务器，通过 RFB 基础功能；其他 RDP 服务器可能能用，但未经测试。
 
-Windows 和 macOS 主机无需安装任何软件，只需打开系统自带的共享功能。网关提供一个显示桌面的网页，因此任何有浏览器的设备，无论是 Windows、macOS、Linux、iOS 还是 Android，同样无需安装客户端即可访问上述所有桌面。你的桌面因此不局限于某一台设备或某个地点：只要浏览器能访问网关，就能使用你的机器。
+Windows 和 macOS 主机无需安装任何软件，只需打开系统自带的共享功能。网关提供一个显示桌面的网页，因此在 Windows、macOS、Linux、iOS 或 Android 上使用较新的浏览器，同样无需安装客户端即可访问上述所有桌面。各浏览器和服务器能做什么，见[服务器和浏览器支持](#服务器和浏览器支持)；页面需要安全上下文：HTTPS，或直接或通过 SSH 隧道访问 `localhost`。你的桌面因此不局限于某一台设备或某个地点：只要浏览器能这样访问网关，就能使用你的机器。
 
 ```text
 浏览器 ── HTTPS 或 localhost ── zDesk ── RDP / VNC ── 你的桌面
@@ -87,7 +87,7 @@ hevc-wasm 是页面的软件 HEVC 解码器：网关在其安装目录的 `share
 
 ## 快速开始
 
-各版本之间不保证向后兼容（见上方的警告），因此请安装一个指定版本，并一直使用它，直到你决定升级。从[发布列表](https://github.com/andrewtheguy/zdesk/releases)中选一个版本，用它的版本号替换 `0.0.x`。在 Debian 13 或 Ubuntu 24.04 及更高版本上：
+各版本之间不保证向后兼容（见上方的警告），因此请安装一个指定版本，并一直使用它，直到你决定升级。从[发布列表](https://github.com/andrewtheguy/zdesk/releases)中选一个版本，用它的版本号替换各条命令中的 `0.0.x`，保留前面的 `v`。在 Debian 13 或 Ubuntu 24.04 及更高版本上：
 
 ```sh
 curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.deb
@@ -98,7 +98,7 @@ sudo apt install ./zdesk-linux-amd64.deb
 
 ### 独立网关：`zdesk serve`
 
-用附带的示例创建配置：
+首次安装时，用附带的示例创建配置。这些命令会用示例覆盖 `/etc/zdesk/zdesk.toml`，因此已经配置好网关的机器请跳过它们，改看[升级](docs/install.zh-CN.md#升级)：
 
 ```sh
 sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /etc/zdesk /var/lib/zdesk
@@ -106,13 +106,20 @@ sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" \
   /usr/share/doc/zdesk/zdesk.example.toml /etc/zdesk/zdesk.toml
 ```
 
-把网页登录的用户名和一个目标写入 `/etc/zdesk/zdesk.toml`，并写上网关读取主密码的文件：
+把网页登录的用户名和一个目标写入 `/etc/zdesk/zdesk.toml`，并写上网关读取主密码的文件。完成后的配置包含以下各部分：
 
 ```toml
 [server]
 site_username = "admin"
 site_passwd_hash = "$ZD;1;AES-256-GCM;…"
 master_password_file = "master-password"
+
+[master]
+salt = "…"
+check = "…"
+
+[passwords]
+workstation = "$ZD;1;AES-256-GCM;…"
 
 [[targets]]
 name = "workstation"
@@ -122,13 +129,15 @@ username = "Administrator"
 password_ref = "workstation"
 ```
 
+`192.0.2.10` 和 `Administrator` 是示例：请在 `host` 中填写桌面自己的地址或主机名，在 `username` 中填写它的账户。以 `…` 结尾的值在这里是省略写法：这几行先不要写，下面的命令会逐个输出完整的值，再粘贴到示例中对应的位置。目标的 `password_ref` 与 `[passwords]` 下的名称是同一个词，这里是 `workstation`。
+
 然后粘贴各个密码，它们都在你的主密码之下保存（见 [目标密码](https://zdesk.dev/zh-CN/guides/zdesk#target-passwords)）：`password master create` 询问新的主密码，把它写入该文件（只有你能读取），并输出一个 `[master]` 块。请先把它粘贴到配置中再继续，因为接下来的两个命令要读取它：
 
 ```sh
 zdesk password master create
 ```
 
-`password hash` 输出网页登录密码经加密的 bcrypt 哈希，以 `site_passwd_hash = "…"` 的形式粘贴；`password encrypt` 输出目标的加密密码，以 `workstation = "…"` 的形式添加到 `[passwords]` 下：
+`password hash` 输出网页登录密码经加密的 bcrypt 哈希，以 `site_passwd_hash = "…"` 的形式粘贴到 `[server]` 下；`password encrypt` 输出目标的加密密码，以 `workstation = "…"` 的形式添加到 `[passwords]` 下。有多个目标时，为每个目标各运行一次 `password encrypt`，并以其 `password_ref` 给出的名称添加：
 
 ```sh
 zdesk password hash      # 网页登录的密码
@@ -141,7 +150,11 @@ zdesk password encrypt   # 目标的密码
 zdesk serve
 ```
 
-页面需要安全上下文，因此从其他机器访问时，要把网关放在终止 TLS 的反向代理后面；`localhost` 可以直接使用。
+页面需要安全上下文，`localhost` 本身就是安全上下文。从其他机器访问时，可以通过 SSH 转发该端口，然后在那台机器上打开同一个地址，或者把网关放在终止 TLS 的反向代理后面：
+
+```sh
+ssh -L 52380:localhost:52380 user@gateway-host
+```
 
 另有 `.rpm`、macOS `.pkg`、Windows `.msi` 软件包以及容器镜像。镜像的配置设置了 `[server].master_password_file = "/run/secrets/zdesk_master"`，主密码挂载在该路径；[容器](docs/install.zh-CN.md#容器)介绍了如何创建该文件，以及如何用镜像输出配置的 `[master]` 和 `[passwords]`：
 
