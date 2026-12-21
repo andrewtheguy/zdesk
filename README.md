@@ -3,8 +3,8 @@
 English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
 Remote desktop in a browser, for Windows' and macOS's own remote desktop
-servers, and for Linux through wlshare. zDesk is a small gateway you run next
-to your machines. It connects to:
+servers, and for Linux through wlshare. zDesk is a lightweight gateway you run
+next to your machines. It connects to:
 
 - **Windows 10 and 11's own Remote Desktop**, over RDP with its modern graphics
   pipeline. Windows Home cannot host it.
@@ -16,10 +16,13 @@ to your machines. It connects to:
   is not tested against.
 
 Windows and macOS need nothing installed on the host, only their own sharing
-switched on. The gateway serves one web page that shows the desktop, so anything
-with a browser, on Windows, macOS, Linux, iOS or Android, reaches every one of
-them with no client to install either. Your desktops are not tied to one device
-or place: wherever a browser can reach the gateway, you have your machines.
+switched on. The gateway serves one web page that shows the desktop, so a
+current browser on Windows, macOS, Linux, iOS or Android reaches every one of
+them with no client to install either. What each browser and server can do is
+in [Server and browser support](#server-and-browser-support), and the page
+needs a secure context: HTTPS, or `localhost` directly or through an SSH
+tunnel. Your desktops are not tied to one device or place: wherever a browser
+can reach the gateway that way, you have your machines.
 
 ```text
 browser ── HTTPS or localhost ── zDesk ── RDP / VNC ── your desktops
@@ -190,7 +193,8 @@ tab does the same and adds Alt+Tab and the Super key.
 
 Releases keep no backward compatibility (see the warning above), so install a
 specific version and stay on it until you choose to upgrade. Pick one from the
-[releases](https://github.com/andrewtheguy/zdesk/releases) and put its number in place of `0.0.x`.
+[releases](https://github.com/andrewtheguy/zdesk/releases) and put its number in place of `0.0.x`
+wherever a command has it, keeping the `v` in front.
 On Debian 13 or Ubuntu 24.04 and later:
 
 ```sh
@@ -204,7 +208,9 @@ gateways on the machine you use. The two sections below set up each.
 
 ### Served gateway: `zdesk serve`
 
-Create the config from the shipped example:
+On a first install, create the config from the shipped example. These commands
+copy the example over `/etc/zdesk/zdesk.toml`, so where a gateway is already
+configured skip them and see [Upgrade](docs/install.md#upgrade):
 
 ```sh
 sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /etc/zdesk /var/lib/zdesk
@@ -213,13 +219,21 @@ sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" \
 ```
 
 Put the web login's username and a target in `/etc/zdesk/zdesk.toml`, with the
-file the gateway reads its master password from:
+file the gateway reads its master password from. The finished config has these
+sections:
 
 ```toml
 [server]
 site_username = "admin"
 site_passwd_hash = "$ZD;1;AES-256-GCM;…"
 master_password_file = "master-password"
+
+[master]
+salt = "…"
+check = "…"
+
+[passwords]
+workstation = "$ZD;1;AES-256-GCM;…"
 
 [[targets]]
 name = "workstation"
@@ -228,6 +242,12 @@ host = "192.0.2.10"
 username = "Administrator"
 password_ref = "workstation"
 ```
+
+`192.0.2.10` and `Administrator` are samples: put the desktop's own address or
+hostname in `host` and its account in `username`. A value ending in `…` is
+abbreviated here: leave those lines out for now, since a command below prints
+each in full, to paste where the example has it. The target's `password_ref`
+and the name under `[passwords]` are the same word, `workstation` here.
 
 Then paste in the passwords, kept under your master password (see
 [Target passwords](https://zdesk.dev/guides/zdesk#target-passwords)): `password master create`
@@ -240,8 +260,9 @@ zdesk password master create
 ```
 
 `password hash` prints the web login's password as an encrypted bcrypt hash, pasted as
-`site_passwd_hash = "…"`, and `password encrypt` the target's, added as `workstation = "…"`
-under `[passwords]`:
+`site_passwd_hash = "…"` under `[server]`, and `password encrypt` the target's, added as
+`workstation = "…"` under `[passwords]`. With more than one target, run `password encrypt`
+once for each and add each under the name its `password_ref` gives:
 
 ```sh
 zdesk password hash      # the web login's password
@@ -254,8 +275,13 @@ Start it and open <http://localhost:52380>:
 zdesk serve
 ```
 
-The page needs a secure context, so from another machine put the gateway behind
-a TLS-terminating reverse proxy; `localhost` works as it is.
+The page needs a secure context, and `localhost` is one as it is. From another
+machine, either forward the port over SSH and open the same address there, or
+put the gateway behind a TLS-terminating reverse proxy:
+
+```sh
+ssh -L 52380:localhost:52380 user@gateway-host
+```
 
 There are also `.rpm`, macOS `.pkg` and Windows `.msi` packages, and a container
 image. Its config sets

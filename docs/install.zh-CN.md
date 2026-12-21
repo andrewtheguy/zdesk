@@ -4,7 +4,9 @@
 
 ## 原生软件包
 
-从[最新发布](https://github.com/andrewtheguy/zdesk/releases/latest)安装原生软件包。软件包管理器管理网关可执行文件、配置示例和许可证；Web 客户端编译在可执行文件中。它不管理实际使用的配置，因此升级或卸载永远不会替换或删除凭据。
+各版本之间不保证向后兼容，因此请安装一个指定版本，并一直使用它，直到你决定升级。从[发布列表](https://github.com/andrewtheguy/zdesk/releases)中选一个版本，用它的版本号替换下面各条命令中的 `0.0.x`，保留前面的 `v`。换用其他版本之前，请先阅读[升级](#升级)。
+
+软件包管理器管理网关可执行文件、配置示例和许可证；Web 客户端编译在可执行文件中。它不管理实际使用的配置，因此升级或卸载永远不会替换或删除凭据。
 
 Linux 发布版二进制文件需要 glibc 2.39 或更高版本：Debian 13、Ubuntu 24.04 或更新的版本，以及具有相同基线的 RPM 发行版。仅凭软件包格式并不能让二进制文件兼容更旧的发行版。
 
@@ -13,7 +15,7 @@ Linux 发布版二进制文件需要 glibc 2.39 或更高版本：Debian 13、Ub
 发布中提供 `zdesk-linux-amd64.deb` 和 `zdesk-linux-arm64.deb`：
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-linux-amd64.deb
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.deb
 sudo apt install ./zdesk-linux-amd64.deb
 ```
 
@@ -30,7 +32,7 @@ sudo apt install ./zdesk-linux-amd64.deb
 发布中提供 `zdesk-linux-amd64.rpm` 和 `zdesk-linux-arm64.rpm`：
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-linux-amd64.rpm
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.rpm
 sudo dnf install ./zdesk-linux-amd64.rpm
 ```
 
@@ -41,7 +43,7 @@ sudo dnf install ./zdesk-linux-amd64.rpm
 网关软件包为 arm64：
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-macos-arm64.pkg
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-macos-arm64.pkg
 sudo installer -pkg zdesk-macos-arm64.pkg -target /
 ```
 
@@ -60,7 +62,7 @@ sudo installer -pkg zdesk-macos-arm64.pkg -target /
 Windows x86-64，在以管理员身份运行的 PowerShell 7（`pwsh`）中：
 
 ```powershell
-Invoke-WebRequest https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-windows-x86_64.msi -OutFile zdesk-windows-x86_64.msi
+Invoke-WebRequest https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-windows-x86_64.msi -OutFile zdesk-windows-x86_64.msi
 msiexec /i zdesk-windows-x86_64.msi
 ```
 
@@ -78,6 +80,8 @@ C:\Program Files\zdesk\share\doc\zdesk\LICENSE
 ## 首次配置
 
 配置中包含网页登录和目标的凭据。请以将运行 `zdesk serve` 的账户创建它，权限为 `0600`。软件包只附带公开的 [`zdesk.example.toml`](../zdesk.example.toml)，用来创建配置。同一账户也拥有状态目录，启用的 `[meter]` 默认把数据库保存在那里。
+
+以下步骤用于首次安装。下面的 `install` 和 `Copy-Item` 命令会把示例复制为 `zdesk.toml`，覆盖已有的配置：已经配置好网关的机器请跳过它们，改看[升级](#升级)。
 
 在 Linux 上：
 
@@ -130,7 +134,7 @@ zdesk serve
 
 ## 容器
 
-镜像发布于 Linux amd64 和 arm64，带有 `latest` 和 `v<version>` 标签。镜像中没有 `zdesk tui`。
+镜像发布于 Linux amd64 和 arm64，带有 `latest` 和 `v<version>` 标签。镜像中没有 `zdesk tui`。下面的命令和原生软件包的命令一样指定了版本：用版本号替换 `0.0.x`。
 
 与任何提供服务的网关一样，主密码来自一个文件。把它保存在 secret 中，在配置中指定该文件，并用同一镜像写入配置的密码，粘贴每条命令输出的内容：网页登录密码的哈希粘贴为 `[server].site_passwd_hash`，每个目标的密码粘贴到 `[passwords]` 下：
 
@@ -146,7 +150,7 @@ mkdir -m 700 secrets
 # 询问新的主密码，以 0600 写入 secrets/zdesk_master
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets \
-  ghcr.io/andrewtheguy/zdesk:latest password master create -c /opt/zdesk/etc/zdesk.toml
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password master create -c /opt/zdesk/etc/zdesk.toml
 ```
 
 把它输出的 `[master]` 块粘贴到 `zdesk.toml` 中再继续，因为接下来的两个命令要读取它：
@@ -154,10 +158,10 @@ docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
 ```sh
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest password hash
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password hash
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest password encrypt
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password encrypt
 ```
 
 以只读方式挂载同一目录来启动网关：
@@ -167,14 +171,14 @@ docker run -d --name zdesk -p 52380:52380 \
   -e ZDESK_LISTEN=0.0.0.0:52380 \
   -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest
+  ghcr.io/andrewtheguy/zdesk:v0.0.x
 ```
 
 设置了 `[meter].enabled` 时，还要在 `/opt/zdesk/var` 挂载一个卷，否则记录会随容器一起消失。主密码文件也可以是 Docker、Podman 或 Kubernetes 的 secret。使用 Helm 时，输出的 `[master]` 块和各个值属于 chart 用来渲染配置的 values；它们是密文，因此只有主密码需要作为 secret。
 
 ## 升级
 
-下载新的软件包，并交给同一个软件包管理器：
+任何版本都可能更改或移除某个配置项、WebSocket 协议或某项功能，且不再读取旧的写法。升级前，请对照新版本的 [`zdesk.example.toml`](../zdesk.example.toml) 检查你的配置，然后下载新的软件包，并交给同一个软件包管理器：
 
 ```sh
 sudo apt install ./zdesk-linux-amd64.deb
@@ -183,7 +187,7 @@ sudo installer -pkg zdesk-macos-arm64.pkg -target /
 msiexec /i zdesk-windows-x86_64.msi
 ```
 
-只使用对应主机平台的命令。软件包文件会被原地替换。实际使用的配置不在任何软件包清单中，因此保持不变。
+只使用对应主机平台的命令。软件包文件会被原地替换。实际使用的配置不在任何软件包清单中，因此保持不变。不要重复[首次配置](#首次配置)中的复制命令：它们会用示例替换你的配置。
 
 ## 卸载
 

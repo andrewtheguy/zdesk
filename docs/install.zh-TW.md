@@ -4,7 +4,9 @@
 
 ## 原生套件
 
-從[最新發行版](https://github.com/andrewtheguy/zdesk/releases/latest)安裝原生套件。套件管理員管理閘道執行檔、設定範例和授權條款；Web 用戶端編譯在執行檔中。它不管理實際使用的設定，因此升級或移除永遠不會取代或刪除憑證。
+各版本之間不保證回溯相容，因此請安裝一個指定的版本，並持續使用它，直到你決定升級為止。從[發行版清單](https://github.com/andrewtheguy/zdesk/releases)中挑選一個版本，以它的版本號碼取代下面各個指令中的 `0.0.x`，保留前面的 `v`。改用其他版本之前，請先閱讀[升級](#升級)。
+
+套件管理員管理閘道執行檔、設定範例和授權條款；Web 用戶端編譯在執行檔中。它不管理實際使用的設定，因此升級或移除永遠不會取代或刪除憑證。
 
 Linux 發行版二進位檔需要 glibc 2.39 或更新版本：Debian 13、Ubuntu 24.04 或更新的版本，以及具有相同基準的 RPM 發行版。單憑套件格式並不能讓二進位檔相容於較舊的發行版。
 
@@ -13,7 +15,7 @@ Linux 發行版二進位檔需要 glibc 2.39 或更新版本：Debian 13、Ubunt
 發行版提供 `zdesk-linux-amd64.deb` 和 `zdesk-linux-arm64.deb`：
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-linux-amd64.deb
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.deb
 sudo apt install ./zdesk-linux-amd64.deb
 ```
 
@@ -30,7 +32,7 @@ sudo apt install ./zdesk-linux-amd64.deb
 發行版提供 `zdesk-linux-amd64.rpm` 和 `zdesk-linux-arm64.rpm`：
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-linux-amd64.rpm
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-linux-amd64.rpm
 sudo dnf install ./zdesk-linux-amd64.rpm
 ```
 
@@ -41,7 +43,7 @@ sudo dnf install ./zdesk-linux-amd64.rpm
 閘道套件為 arm64：
 
 ```sh
-curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-macos-arm64.pkg
+curl -fsSLO https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-macos-arm64.pkg
 sudo installer -pkg zdesk-macos-arm64.pkg -target /
 ```
 
@@ -60,7 +62,7 @@ sudo installer -pkg zdesk-macos-arm64.pkg -target /
 Windows x86-64，在以系統管理員身分執行的 PowerShell 7（`pwsh`）中：
 
 ```powershell
-Invoke-WebRequest https://github.com/andrewtheguy/zdesk/releases/latest/download/zdesk-windows-x86_64.msi -OutFile zdesk-windows-x86_64.msi
+Invoke-WebRequest https://github.com/andrewtheguy/zdesk/releases/download/v0.0.x/zdesk-windows-x86_64.msi -OutFile zdesk-windows-x86_64.msi
 msiexec /i zdesk-windows-x86_64.msi
 ```
 
@@ -78,6 +80,8 @@ C:\Program Files\zdesk\share\doc\zdesk\LICENSE
 ## 首次設定
 
 設定中包含網頁登入和目標的憑證。請以將執行 `zdesk serve` 的帳號建立它，權限為 `0600`。套件只附帶公開的 [`zdesk.example.toml`](../zdesk.example.toml)，用來建立設定。同一帳號也擁有狀態目錄，啟用的 `[meter]` 預設把資料庫儲存在那裡。
+
+以下步驟用於首次安裝。下面的 `install` 和 `Copy-Item` 指令會把範例複製成 `zdesk.toml`，覆寫既有的設定：已經設定好閘道的電腦請略過它們，改看[升級](#升級)。
 
 在 Linux 上：
 
@@ -130,7 +134,7 @@ zdesk serve
 
 ## 容器
 
-映像檔發布於 Linux amd64 和 arm64，附有 `latest` 和 `v<version>` 標籤。映像檔中沒有 `zdesk tui`。
+映像檔發布於 Linux amd64 和 arm64，附有 `latest` 和 `v<version>` 標籤。映像檔中沒有 `zdesk tui`。下面的指令和原生套件的指令一樣指定了版本：以版本號碼取代 `0.0.x`。
 
 與任何提供服務的閘道一樣，主密碼來自一個檔案。把它保存在 secret 中，在設定中指定該檔案，並用同一映像檔寫入設定的密碼，貼上每個命令輸出的內容：網頁登入密碼的雜湊貼為 `[server].site_passwd_hash`，每個目標的密碼貼到 `[passwords]` 下：
 
@@ -146,7 +150,7 @@ mkdir -m 700 secrets
 # 詢問新的主密碼，以 0600 寫入 secrets/zdesk_master
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets \
-  ghcr.io/andrewtheguy/zdesk:latest password master create -c /opt/zdesk/etc/zdesk.toml
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password master create -c /opt/zdesk/etc/zdesk.toml
 ```
 
 把它輸出的 `[master]` 區塊貼到 `zdesk.toml` 中再繼續，因為接下來的兩個指令會讀取它：
@@ -154,10 +158,10 @@ docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
 ```sh
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest password hash
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password hash
 docker run --rm -it -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest password encrypt
+  ghcr.io/andrewtheguy/zdesk:v0.0.x password encrypt
 ```
 
 以唯讀方式掛載同一目錄來啟動閘道：
@@ -167,14 +171,14 @@ docker run -d --name zdesk -p 52380:52380 \
   -e ZDESK_LISTEN=0.0.0.0:52380 \
   -v ./zdesk.toml:/opt/zdesk/etc/zdesk.toml:ro \
   -v ./secrets:/run/secrets:ro \
-  ghcr.io/andrewtheguy/zdesk:latest
+  ghcr.io/andrewtheguy/zdesk:v0.0.x
 ```
 
 設定了 `[meter].enabled` 時，還要在 `/opt/zdesk/var` 掛載一個磁碟區，否則記錄會隨容器一起消失。主密碼檔案也可以是 Docker、Podman 或 Kubernetes 的 secret。使用 Helm 時，輸出的 `[master]` 區塊和各個值屬於 chart 用來產生設定的 values；它們是密文，因此只有主密碼需要作為 secret。
 
 ## 升級
 
-下載新的套件，並交給同一個套件管理員：
+任何版本都可能變更或移除某個設定項、WebSocket 協定或某項功能，且不再讀取舊的寫法。升級前，請對照新版本的 [`zdesk.example.toml`](../zdesk.example.toml) 檢查你的設定，然後下載新的套件，並交給同一個套件管理員：
 
 ```sh
 sudo apt install ./zdesk-linux-amd64.deb
@@ -183,7 +187,7 @@ sudo installer -pkg zdesk-macos-arm64.pkg -target /
 msiexec /i zdesk-windows-x86_64.msi
 ```
 
-只使用對應主機平台的命令。套件檔案會被原地取代。實際使用的設定不在任何套件清單中，因此保持不變。
+只使用對應主機平台的命令。套件檔案會被原地取代。實際使用的設定不在任何套件清單中，因此保持不變。不要重複[首次設定](#首次設定)中的複製指令：它們會以範例取代你的設定。
 
 ## 解除安裝
 
