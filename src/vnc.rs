@@ -904,6 +904,17 @@ struct Virtual {
     origin: (i32, i32),
 }
 
+/// Whether `virtuals` are the `count` displays the opening configuration asks
+/// for, each [`vnc_apple::NATIVE_OPENING_MODE`]: its pixels at its density.
+fn opening_displays(virtuals: &[Virtual], count: usize) -> bool {
+    let mode = vnc_apple::NATIVE_OPENING_MODE;
+    let density = f32::from(mode.pixels.0) / f32::from(mode.scaled.0);
+    virtuals.len() == count
+        && virtuals
+            .iter()
+            .all(|display| display.size == mode.pixels && (display.scale - density).abs() < 0.005)
+}
+
 /// Which of a High Performance session's two virtual displays the session's
 /// canvas shows, and whether the other is shown beside it: the display picker's
 /// choice, answered here. The Mac sends a stream for each display whatever is
@@ -1291,12 +1302,14 @@ impl HpResize {
                 "vnc: the Mac has not answered a virtual-display resize in {}s; giving up on it",
                 HP_RESIZE_STUCK.as_secs()
             );
+            let sent = matches!(self.phase, HpPhase::InFlight(_));
             self.phase = HpPhase::Idle;
             self.since = None;
-            // Without a stream of its own, the session was not answered because
-            // another viewer's started after it opened: it rides that one's
-            // display from here, rather than be covered again at the next report.
-            if !self.media {
+            // Without a stream of its own, a configuration sent and not answered
+            // was ignored because another viewer's stream started after the
+            // session opened: it rides that one's display from here, rather than
+            // be covered again at the next report.
+            if sent && !self.media {
                 warn!(
                     "vnc: another viewer's media stream may hold the virtual display; showing it \
                      at the size the Mac keeps, without resizing it"
@@ -8292,10 +8305,7 @@ async fn read_display_layout<R: AsyncRead + Unpin>(
             if let (Some(media), [first, second]) = (&shared.media, virtuals.as_slice()) {
                 media.lock().unwrap().arrange(second.origin < first.origin);
             }
-            let canonical = virtuals.len() == d.hp_displays
-                && virtuals
-                    .iter()
-                    .all(|display| display.size == vnc_apple::NATIVE_OPENING_MODE.pixels);
+            let canonical = opening_displays(&virtuals, d.hp_displays);
             let riding = d.hp.riding;
             d.hp.layout(changed, canonical);
             if d.hp.riding && !riding {
@@ -14629,6 +14639,37 @@ mod tests {
         hp.report((1200, 800), false);
         assert_eq!(hp.step(expiry), None);
         assert_eq!(hp.deadline(expiry), None);
+    }
+
+    /// A size still waiting for its update boundary was never sent, so its
+    /// timeout says nothing of another viewer: the session goes on resizing.
+    #[test]
+    fn hp_resize_without_a_stream_does_not_ride_on_an_unsent_request() {
+        let t0 = tokio::time::Instant::now();
+        let mut hp = HpResize::default();
+        hp.report((1000, 700), false);
+        assert_eq!(hp.step(t0), Some(HpStep::Show));
+        assert_eq!(hp.step(t0), Some(HpStep::Drain));
+        let expiry = t0 + HP_RESIZE_STUCK;
+        assert_eq!(hp.step(expiry), Some(HpStep::GiveUp));
+        assert!(!hp.riding);
+        assert_eq!(hp.step(expiry), Some(HpStep::Hide));
+        hp.report((1200, 800), false);
+        assert_eq!(hp.step(expiry), Some(HpStep::Show));
+    }
+
+    /// The opening display is the canonical mode's pixels at its density: the
+    /// same pixels at 1x are another viewer's display.
+    #[test]
+    fn the_opening_display_is_its_pixels_at_its_density() {
+        let display = |scale| Virtual {
+            size: (3840, 2160),
+            scale,
+            origin: (0, 0),
+        };
+        assert!(opening_displays(&[display(2.0)], 1));
+        assert!(!opening_displays(&[display(1.0)], 1));
+        assert!(!opening_displays(&[display(2.0)], 2));
     }
 
     /// `ard` with `virtual_display` opened beside another viewer's High
