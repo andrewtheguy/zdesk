@@ -651,7 +651,10 @@ request differs from Apple's viewer's in three ways:
   the canonical display it asked for, the session shows the other viewer's
   display at that viewer's size, follows its changes and asks for nothing, rather
   than wait for an answer that does not come. A request left unanswered for 30 s
-  does the same, for a stream started after the session opened. When the other
+  does the same, for a stream started after the session opened. An answer that
+  comes later leaves it riding, since a layout at the size it asked for could
+  as well be the other viewer's own resize: the Mac answered in about 2 s
+  whenever it answered at all. When the other
   viewer leaves, the Mac moves the session to its physical display within a
   second, and the session asks for a display of its own at its window's size, as
   it does after a login ([A login or logout at the Mac](#a-login-or-logout-at-the-mac)).
