@@ -653,7 +653,11 @@ request differs from Apple's viewer's in three ways:
   the display the session did not ask for, past its opening: another viewer's,
   such as a High Performance viewer connecting after the session took the
   display back from the last, which gets its displays from the Mac as no stream
-  runs then. Nothing is asked for at that change. A request left unanswered
+  runs then. Nothing is asked for at that change. After a login at a headless
+  Mac that sends its frame buffer's layout twice, the session's own display
+  arriving behind the second is taken for such a change. The session's next
+  window resize then goes out uncovered, answered within about 2 s, and that
+  ends the ride. A request left unanswered
   for 30 s also starts the ride. While riding, the session still asks for its window's size at each
   window report and each change of the display, uncovered, waiting 5 s for the
   answer with the picture held to one pixel, as for any change it sends. The
