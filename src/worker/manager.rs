@@ -1955,12 +1955,9 @@ fn render(
         let color = chosen.then_some(Color::Yellow);
         let name = format!("{marker} {} ", pad(&instance.name, 20));
         let (state, state_color) = if instance.refused() {
-            (
-                rust_i18n::t!("tui.state.invalid").into_owned(),
-                Some(Color::Red),
-            )
+            (rust_i18n::t!("tui.state.invalid").into_owned(), Color::Red)
         } else {
-            (instance.status.shown(), color)
+            (instance.status.shown(), instance.status.color())
         };
         let state = format!("{} ", pad(&state, 10));
         let url = instance_url(&instance.name, port);
@@ -1970,7 +1967,7 @@ fn render(
             width,
             &[
                 (&name, color, chosen),
-                (&state, state_color, chosen),
+                (&state, Some(state_color), chosen),
                 (&url, color, chosen),
             ],
         )?;
@@ -2557,6 +2554,18 @@ impl InstanceStatus {
     /// The state as a page the control plane serves says it, in `language`.
     fn shown_in(self, language: Language) -> String {
         rust_i18n::t!(self.word(), locale = language.id()).into_owned()
+    }
+
+    /// The state's colour in the list, on the selected row as well, so none of
+    /// them is the selection's yellow.
+    fn color(self) -> Color {
+        match self {
+            Self::Stopped => Color::DarkGrey,
+            Self::Starting => Color::Cyan,
+            Self::Running => Color::Green,
+            Self::Exited => Color::Magenta,
+            Self::Failed => Color::Red,
+        }
     }
 
     /// The state's key in the TUI's table.
@@ -4297,6 +4306,66 @@ mod tests {
                 "the keys page lists {:?}: {page}",
                 binding.action
             );
+        }
+    }
+
+    /// Every state has a colour of its own, which the selected row keeps.
+    #[test]
+    fn each_state_is_listed_in_its_own_color() {
+        let statuses = [
+            InstanceStatus::Stopped,
+            InstanceStatus::Starting,
+            InstanceStatus::Running,
+            InstanceStatus::Exited,
+            InstanceStatus::Failed,
+        ];
+        for (index, status) in statuses.iter().enumerate() {
+            assert_ne!(status.color(), Color::Yellow, "{status:?}");
+            for other in &statuses[index + 1..] {
+                assert_ne!(status.color(), other.color(), "{status:?} {other:?}");
+            }
+        }
+
+        let options = TuiOptions {
+            port: 52380,
+            instances_dir: PathBuf::from("/instances"),
+        };
+        let instances = statuses.map(|status| InstanceInfo {
+            name: "work".to_owned(),
+            status,
+            dir: PathBuf::from("/instances/work"),
+            detail: None,
+            invalid: false,
+        });
+        for selected in 0..instances.len() {
+            let frame = render(
+                (80, 24),
+                &options,
+                &PinState::Withdrawn,
+                &instances,
+                selected,
+                &View::List,
+                "",
+            )
+            .unwrap();
+            let frame = String::from_utf8(frame).unwrap();
+            for (index, status) in statuses.iter().enumerate() {
+                let mut state = Vec::new();
+                spans(
+                    &mut state,
+                    0,
+                    80,
+                    &[(
+                        &format!("{} ", pad(&status.shown(), 10)),
+                        Some(status.color()),
+                        index == selected,
+                    )],
+                )
+                .unwrap();
+                let state = String::from_utf8(state).unwrap();
+                let run = state.split_once('H').unwrap().1;
+                assert!(frame.contains(run), "{status:?}: {frame:?}");
+            }
         }
     }
 
