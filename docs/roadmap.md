@@ -299,21 +299,6 @@ one-way delay and nothing dropped. Two things would take it past QA:
   would bring encryption and a place for the authentication. It would cost a
   QUIC library and certificates, and the RFB code reads a `TcpStream` directly.
 
-### A mouse wheel told from a trackpad on a zoomed page
-
-Chromium and WebKit report a mouse wheel in pixels, as the distance a notch is
-worth locally, and the page sends it as the notches it was by its legacy
-`wheelDelta`: a wheel's is whole notches of 120, a trackpad's three times its
-pixels on macOS (`wheelFromEvent` in `frontend/src/protocol.ts`). On a page the
-browser has zoomed, Chromium scales the pixels with the zoom and leaves the
-legacy delta as it was, so a trackpad's event can come out as whole notches of
-120 that are not three times its pixels, and is sent as a wheel's notch: a
-discrete step where the glide moved a few pixels. It touches every target's
-glide, on wlshare and plain VNC its coasting too; on a Mac, Chrome's marked
-coasting is read ahead of the test and is spared. What is to be found out is a
-test that holds at any zoom: whether the zoom can be read back out of the
-pixels, or whether something else in the event tells a notch apart.
-
 ## Not planned
 
 ### Decoding an RDP host's H.264 at the gateway
@@ -364,6 +349,22 @@ a browser looks at one screen, and a third display that is never on it is work
 the host does for a menu entry. Raising it means first wanting the view that
 would use it, such as the Mac's All Displays composed across virtual displays,
 which is not planned either.
+
+### A page the browser has zoomed
+
+A page zoomed by the browser, to anything but 100% with Ctrl or Command and +
+or -, is not a way zDesk is meant to be run: a pointer client presents the
+remote desktop at 100%
+([Input and display](architecture.md#input-and-display)), and nothing is
+designed or checked for a page the browser has scaled over that. What goes
+wrong there is known, so that it is recognised and not investigated. Chromium
+divides a wheel event's pixels and its legacy `wheelDelta` alike by the zoom,
+the legacy delta cut to a whole number, so a wheel's notch of 120 is 109 at
+110% and is sent as a distance, and at 50% is sent as two; a pinch sent to a
+Mac is divided the same way (Chrome 159 on macOS; Safari 27 divides neither). A
+glide is unharmed, its legacy delta still three times its pixels. Undoing the
+division would take the zoom, which no property of the page is:
+`devicePixelRatio` is the zoom times the screen's own density.
 
 ### Multiple sessions
 
