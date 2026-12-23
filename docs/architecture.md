@@ -4162,12 +4162,12 @@ far. So the pointer client tells the two apart: a pixel delta whose legacy
 macOS trackpad reports, is sent in the unit `notch`. On a page pinched in,
 Chromium divides the pixels by the pinch and leaves the legacy delta, so the
 three times is taken of the pixels as they were before it too, by
-`visualViewport.scale`; the browser's own zoom, which it divides both by, is in
-[`known-issues.md`](known-issues.md#a-mouse-wheel-scrolls-by-the-wrong-amount-on-a-zoomed-page-in-chrome-and-edge).
-A `wlshare` target is sent `notch`, `line` (three to a notch) and `page` deltas
-as wheel-button notches, which wlshare injects as a wheel's discrete axis, and
-only `pixel` deltas as the distance. RDP counts a `notch` as one notch of
-rotation and an Apple target as the 100 pixels it stood for.
+`visualViewport.scale`. A page the browser itself has zoomed is
+[not planned for](roadmap.md#a-page-the-browser-has-zoomed). A `wlshare` target
+is sent `notch`, `line` (three to a notch) and `page` deltas as wheel-button
+notches, which wlshare injects as a wheel's discrete axis, and only `pixel`
+deltas as the distance. RDP counts a `notch` as one notch of rotation and an
+Apple target as the 100 pixels it stood for.
 
 That touch layer is a trackpad, and the only one: no engine carries touch
 contacts — the RDP client does not ask for MS-RDPEI and VNC has no touch — so

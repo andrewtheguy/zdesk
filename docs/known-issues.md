@@ -58,25 +58,6 @@ the picture before. zDesk could ask for such a keyframe itself whenever the
 desktop goes still, and does not: each one resets the host's graphics and
 resends the whole desktop.
 
-## A mouse wheel scrolls by the wrong amount on a zoomed page, in Chrome and Edge
-
-**What it looks like.** With the page zoomed by the browser to anything but
-100% (Ctrl or Command with + or -), in Chrome, Edge or another Chromium
-browser, a mouse wheel scrolls the remote desktop by the wrong amount, and at
-50% every notch scrolls as two. A trackpad's glide is unaffected. A trackpad's
-pinch, sent to a Mac, zooms by too little on a page zoomed in and by too much
-on one zoomed out.
-
-**What is known.** At 100% the page recognises a wheel's notch by the browser's
-legacy `wheelDelta`, whole notches of 120, and sends the remote a notch. On a
-zoomed page Chromium divides that delta and the event's pixels by the zoom, so
-the notch is no longer recognised and goes as the pixels the browser prices it
-at, a distance where the remote should get a step. The zoom itself is nothing
-the page is told. Safari divides neither delta and is unaffected. See
-[the roadmap](roadmap.md#a-wheels-notches-on-a-page-the-browser-has-zoomed).
-
-**What would move it.** The page back at 100%: Ctrl-0, or Command-0 on a Mac.
-
 ## The cursor stays the arrow while a selection tool is up, on a Mac
 
 **What it looks like.** In a session to a Mac, a tool that takes over the screen

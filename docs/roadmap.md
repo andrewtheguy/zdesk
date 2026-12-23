@@ -299,32 +299,6 @@ one-way delay and nothing dropped. Two things would take it past QA:
   would bring encryption and a place for the authentication. It would cost a
   QUIC library and certificates, and the RFB code reads a `TcpStream` directly.
 
-### A wheel's notches on a page the browser has zoomed
-
-On a page zoomed by the browser, Chromium divides a wheel event's pixels and
-its legacy `wheelDelta` alike by the zoom, and cuts the legacy delta to a whole
-number: a notch's 120 is 109 at 110%, 60 at 200% and 240 at 50% (Chrome 159 on
-macOS; the division is in Blink's `WheelEvent`, which every platform's Chrome
-builds on). A glide survives that, its legacy delta still three times its
-pixels (`axisNotches` in `frontend/src/protocol.ts`). A wheel's notch does not:
-it is no longer whole notches of 120 and is sent as the pixels beside it, and
-at 50% it is sent as two. A pinch sent to a Mac is off the same way, its
-`deltaY` of -100 ln(scale) divided by the zoom (`frontend/src/macGestures.ts`).
-What a user sees of both is in
-[`known-issues.md`](known-issues.md#a-mouse-wheel-scrolls-by-the-wrong-amount-on-a-zoomed-page-in-chrome-and-edge).
-
-Undoing the division takes the zoom, and no property of the page is it:
-`devicePixelRatio` is the zoom times the screen's own density, and the two
-cannot be told apart in it. Nothing in the event carries it either: one notch
-at 50% and two at 100% are the same event. What does read it is the pointer.
-A mouse event says where the pointer is in the screen's pixels and in the
-page's, and between two places it has been the first distance over the second
-is the zoom: 700 screen pixels were 636 of the page's at 110%, 350 at 200% and
-1,400 at 50%. That is state the page would keep, learned again whenever the
-zoom or the window's own furniture changes, and a zoom known only as closely as
-the pointer has travelled. What is to be decided is whether a wheel and a pinch
-on a zoomed page are worth it.
-
 ## Not planned
 
 ### Decoding an RDP host's H.264 at the gateway
@@ -375,6 +349,22 @@ a browser looks at one screen, and a third display that is never on it is work
 the host does for a menu entry. Raising it means first wanting the view that
 would use it, such as the Mac's All Displays composed across virtual displays,
 which is not planned either.
+
+### A page the browser has zoomed
+
+A page zoomed by the browser, to anything but 100% with Ctrl or Command and +
+or -, is not a way zDesk is meant to be run: a pointer client presents the
+remote desktop at 100%
+([Input and display](architecture.md#input-and-display)), and nothing is
+designed or checked for a page the browser has scaled over that. What goes
+wrong there is known, so that it is recognised and not investigated. Chromium
+divides a wheel event's pixels and its legacy `wheelDelta` alike by the zoom,
+the legacy delta cut to a whole number, so a wheel's notch of 120 is 109 at
+110% and is sent as a distance, and at 50% is sent as two; a pinch sent to a
+Mac is divided the same way (Chrome 159 on macOS; Safari 27 divides neither). A
+glide is unharmed, its legacy delta still three times its pixels. Undoing the
+division would take the zoom, which no property of the page is:
+`devicePixelRatio` is the zoom times the screen's own density.
 
 ### Multiple sessions
 
