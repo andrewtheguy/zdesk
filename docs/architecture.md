@@ -3558,8 +3558,10 @@ disconnected, and that the session ends a minute after it went unless it comes
 back, which holds for a tab that attaches late in the grace as for one there
 from its start. It covers nothing and holds nothing back, unlike the cover over
 a remote that has stopped answering ([Liveness](#liveness)): the picture under
-it is live, and input lands where it shows. It stands down while the tab shows
-a video error, whose banner has the same place. An engine that does not resume, one passing an RDP
+it is live, and input lands where it shows. It is up from the tab's socket
+attaching, ahead of its display's first size, which a tab opened while the page
+is away may wait on. It stands down while the tab shows a video error, whose
+banner has the same place. An engine that does not resume, one passing an RDP
 host's pipeline, ends as the page goes, and its tab says the display is not
 available.
 
