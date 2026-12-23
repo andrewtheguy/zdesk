@@ -299,20 +299,31 @@ one-way delay and nothing dropped. Two things would take it past QA:
   would bring encryption and a place for the authentication. It would cost a
   QUIC library and certificates, and the RFB code reads a `TcpStream` directly.
 
-### A mouse wheel told from a trackpad on a zoomed page
+### A wheel's notches on a page the browser has zoomed
 
-Chromium and WebKit report a mouse wheel in pixels, as the distance a notch is
-worth locally, and the page sends it as the notches it was by its legacy
-`wheelDelta`: a wheel's is whole notches of 120, a trackpad's three times its
-pixels on macOS (`wheelFromEvent` in `frontend/src/protocol.ts`). On a page the
-browser has zoomed, Chromium scales the pixels with the zoom and leaves the
-legacy delta as it was, so a trackpad's event can come out as whole notches of
-120 that are not three times its pixels, and is sent as a wheel's notch: a
-discrete step where the glide moved a few pixels. It touches every target's
-glide, on wlshare and plain VNC its coasting too; on a Mac, Chrome's marked
-coasting is read ahead of the test and is spared. What is to be found out is a
-test that holds at any zoom: whether the zoom can be read back out of the
-pixels, or whether something else in the event tells a notch apart.
+On a page zoomed by the browser, Chromium divides a wheel event's pixels and
+its legacy `wheelDelta` alike by the zoom, and cuts the legacy delta to a whole
+number: a notch's 120 is 109 at 110%, 60 at 200% and 240 at 50% (Chrome 159 on
+macOS; the division is in Blink's `WheelEvent`, which every platform's Chrome
+builds on). A glide survives that, its legacy delta still three times its
+pixels (`axisNotches` in `frontend/src/protocol.ts`). A wheel's notch does not:
+it is no longer whole notches of 120 and is sent as the pixels beside it, and
+at 50% it is sent as two. A pinch sent to a Mac is off the same way, its
+`deltaY` of -100 ln(scale) divided by the zoom (`frontend/src/macGestures.ts`).
+What a user sees of both is in
+[`known-issues.md`](known-issues.md#a-mouse-wheel-scrolls-by-the-wrong-amount-on-a-zoomed-page-in-chrome-and-edge).
+
+Undoing the division takes the zoom, and no property of the page is it:
+`devicePixelRatio` is the zoom times the screen's own density, and the two
+cannot be told apart in it. Nothing in the event carries it either: one notch
+at 50% and two at 100% are the same event. What does read it is the pointer.
+A mouse event says where the pointer is in the screen's pixels and in the
+page's, and between two places it has been the first distance over the second
+is the zoom: 700 screen pixels were 636 of the page's at 110%, 350 at 200% and
+1,400 at 50%. That is state the page would keep, learned again whenever the
+zoom or the window's own furniture changes, and a zoom known only as closely as
+the pointer has travelled. What is to be decided is whether a wheel and a pinch
+on a zoomed page are worth it.
 
 ## Not planned
 
