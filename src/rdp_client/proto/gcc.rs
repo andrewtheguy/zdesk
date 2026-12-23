@@ -23,8 +23,9 @@
 //! message channel goes out to every server that takes the extended blocks, for its
 //! heartbeat ([`ConferenceCreateRequest::heartbeat`]). Network detection is claimed
 //! on it only for a session that passes its pipeline
-//! ([`ConferenceCreateRequest::autodetect`]), and UDP only for one that passes it
-//! with H.264 ([`ConferenceCreateRequest::multitransport`]).
+//! ([`ConferenceCreateRequest::autodetect`]), and the UDP transports the client takes,
+//! which are none, are stated only for one that passes it with H.264
+//! ([`ConferenceCreateRequest::multitransport`]).
 
 use super::wire::{Malformed, Reader, Writer};
 use super::{channel, display, per};
@@ -63,12 +64,13 @@ const CS_NET: u16 = 0xC003;
 /// 2.2.1.3.6 has a client never send it otherwise.
 const CS_MONITOR: u16 = 0xC005;
 /// The message channel, another extended block, asked for by a session that takes
-/// the host's heartbeat ([`ConferenceCreateRequest::heartbeat`]), takes part in
-/// network detection ([`ConferenceCreateRequest::autodetect`]) or claims UDP
-/// ([`ConferenceCreateRequest::multitransport`]).
+/// the host's heartbeat ([`ConferenceCreateRequest::heartbeat`]) or takes part in
+/// network detection ([`ConferenceCreateRequest::autodetect`]).
 const CS_MCS_MSGCHANNEL: u16 = 0xC006;
 /// The transports beyond TCP the client takes, another extended block.
 const CS_MULTITRANSPORT: u16 = 0xC00A;
+/// Its `flags` when the client takes none ([MS-RDPBCGR] 2.2.1.3.8).
+const NO_TRANSPORTS: u32 = 0;
 
 /// `TS_MONITOR_PRIMARY`, on the one monitor whose corner is the origin.
 const MONITOR_PRIMARY: u32 = 0x0000_0001;
@@ -82,7 +84,6 @@ const SC_CORE: u16 = 0x0C01;
 const SC_SECURITY: u16 = 0x0C02;
 const SC_NET: u16 = 0x0C03;
 const SC_MCS_MSGCHANNEL: u16 = 0x0C04;
-const SC_MULTITRANSPORT: u16 = 0x0C08;
 
 /// A user data block's own header: type and length, the length counting itself.
 const BLOCK_HEADER: usize = 4;
@@ -264,11 +265,15 @@ pub struct ConferenceCreateRequest<'a> {
     /// core data, and the message channel it travels on asked for in an extended
     /// block, which the caller sends only to a server that reads them.
     pub heartbeat: bool,
-    /// The UDP transports to claim in `CS_MULTITRANSPORT`, for a host to offer one
-    /// on the message channel, which is then asked for too ([`super::multitransport`]).
-    /// Zero claims none and sends no block. The caller sends one only to a server
-    /// that reads the extended blocks.
-    pub multitransport: u32,
+    /// Whether to send `CS_MULTITRANSPORT`, which says which UDP transports the
+    /// client takes: none, so a host offers none and the session stays on TCP.
+    ///
+    /// Sent for what it makes a Windows host do. With [`Self::autodetect`], a host
+    /// sent the block times round trips, says what it concludes of the link, and
+    /// rate-controls its H.264 to it; one not sent it does none of these (see "The
+    /// connection sequence" in docs/rdp-client.md). The caller asks for it only of a
+    /// server that reads the extended blocks.
+    pub multitransport: bool,
 }
 
 impl ConferenceCreateRequest<'_> {
@@ -301,13 +306,13 @@ impl ConferenceCreateRequest<'_> {
         security(&mut w);
         self.network(&mut w);
         self.monitor(&mut w);
-        if self.autodetect || self.heartbeat || self.multitransport != 0 {
+        if self.autodetect || self.heartbeat {
             block_header(&mut w, CS_MCS_MSGCHANNEL, 4);
             w.u32_le(0); // flags, reserved
         }
-        if self.multitransport != 0 {
+        if self.multitransport {
             block_header(&mut w, CS_MULTITRANSPORT, 4);
-            w.u32_le(self.multitransport);
+            w.u32_le(NO_TRANSPORTS);
         }
         w.finish()
     }
@@ -511,8 +516,6 @@ pub struct ConferenceCreateResponse {
     /// The message channel network detection travels on, for a client that asked for
     /// it and a server that numbered one: zero means it is not to be joined.
     pub message_channel: Option<u16>,
-    /// `SC_MULTITRANSPORT`: the UDP transports the server takes, when it says.
-    pub multitransport: Option<u32>,
 }
 
 impl ConferenceCreateResponse {
@@ -550,7 +553,6 @@ impl ConferenceCreateResponse {
         let mut network = None;
         let mut requested_protocols = 0;
         let mut message_channel = None;
-        let mut multitransport = None;
 
         while !r.is_empty() {
             let block = r.u16_le()?;
@@ -564,9 +566,8 @@ impl ConferenceCreateResponse {
                 SC_SECURITY => Self::security(contents)?,
                 SC_NET => network = Some(Self::network(contents)?),
                 SC_MCS_MSGCHANNEL => message_channel = Self::message_channel(contents)?,
-                SC_MULTITRANSPORT => multitransport = Some(Self::multitransport(contents)?),
                 // A block for something this client did not ask for. The server sends
-                // them unprompted — a multitransport tunnel offer, for instance — and
+                // them unprompted — the UDP transports it takes, for instance — and
                 // the connection is no worse for stepping over one.
                 _ => {}
             }
@@ -581,7 +582,6 @@ impl ConferenceCreateResponse {
             channels,
             requested_protocols,
             message_channel,
-            multitransport,
         })
     }
 
@@ -619,11 +619,6 @@ impl ConferenceCreateResponse {
         Ok(Some(r.u16_le()?).filter(|&id| id != 0))
     }
 
-    /// `SC_MULTITRANSPORT`: its flags.
-    fn multitransport(mut r: Reader<'_>) -> Result<u32, Malformed> {
-        r.u32_le()
-    }
-
     /// `SC_NET`: the I/O channel, and the numbers of the channels `CS_NET` named.
     fn network(mut r: Reader<'_>) -> Result<(u16, Vec<u16>), Malformed> {
         let io_channel = r.u16_le()?;
@@ -655,7 +650,7 @@ mod tests {
             graphics: false,
             autodetect: false,
             heartbeat: false,
-            multitransport: 0,
+            multitransport: false,
         }
     }
 
@@ -779,12 +774,13 @@ mod tests {
         assert_eq!(seen, [CS_CORE, CS_SECURITY, CS_NET, CS_MCS_MSGCHANNEL]);
     }
 
-    /// A claim of UDP asks for the message channel its offers travel on, and states
-    /// the transports in a block of its own.
+    /// The block that says which UDP transports the client takes is sent, and says
+    /// none, beside the detection it makes a host act on.
     #[test]
-    fn a_claim_of_udp_asks_for_the_message_channel_too() {
+    fn the_transports_are_stated_as_none() {
         let bytes = ConferenceCreateRequest {
-            multitransport: 0x201,
+            autodetect: true,
+            multitransport: true,
             ..request()
         }
         .blocks();
@@ -796,10 +792,7 @@ mod tests {
             let contents = r.bytes(length - BLOCK_HEADER).unwrap();
             seen.push((block, u32::from_le_bytes(contents[..4].try_into().unwrap())));
         }
-        assert_eq!(
-            seen[3..],
-            [(CS_MCS_MSGCHANNEL, 0), (CS_MULTITRANSPORT, 0x201)]
-        );
+        assert_eq!(seen[3..], [(CS_MCS_MSGCHANNEL, 0), (CS_MULTITRANSPORT, 0)]);
     }
 
     /// A session asking for two monitors sends the extended block after the three
@@ -956,7 +949,6 @@ mod tests {
                 channels: vec![1004, 1005],
                 requested_protocols: 2,
                 message_channel: None,
-                multitransport: None,
             }
         );
     }

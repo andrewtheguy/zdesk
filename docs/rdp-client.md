@@ -98,33 +98,34 @@ host's figures, `period` times `count1` with nothing at all from the host
 (`proto/heartbeat.rs`, `Silence` in `src/engine.rs`), which the page shows over
 the desktop; see [Liveness](architecture.md#liveness). A Windows 11 host states
 a period of one second, a warning after 8 missed and a reconnection after 12
-more. A session without the pipeline requests no multitransport, and does not
+more. A session without the pipeline says nothing of multitransport, and does not
 advertise network-characteristics detection. A session that passes its pipeline takes the detection, which
 [MS-RDPBCGR section
 2.2.1.3.2](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf)
 requires of a client that advertises the graphics-pipeline flag, and one that
-passes it with H.264 claims UDP as well, so the host rate-controls it for the
-link it detects (below); a High quality session claims none. With `Connect::autodetect`
+passes it with H.264 says which UDP transports it takes as well, which is none, so
+the host rate-controls it for the link it detects (below); a High quality session
+says nothing of them. With `Connect::autodetect`
 (`proto/autodetect.rs`) the
 client claims the detection in the core data, leaves `connectionType` for the
 host to detect, asks for and joins the message channel, and answers each
 measurement. With `Connect::paced`, a session with H.264, it answers at the
-page's pace (`Paced` in `session.rs`), or with what arrived on
-its own connection when nothing waits for the page, each round trip held for the
-page's distance either way. Without it, it answers at
+page's pace (`Paced` in `session.rs`), or, when nothing waits for the page, with
+what arrived on its own connection as far as the page has shown or the host
+already believes, each round trip held for the page's distance either way. Without it, it answers at
 once with what arrived on its own connection. Beside it,
-`Connect::multitransport` claims reliable UDP with Soft-Sync in `CS_MULTITRANSPORT`
+`Connect::multitransport` sends `CS_MULTITRANSPORT`
 ([MS-RDPBCGR section
 2.2.1.3.8](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf))
-and answers each Initiate Multitransport Request with `E_ABORT` (2.2.15.2), so
-the session stays on TCP (`proto/multitransport.rs`). This is a deliberate
+with no transport in its flags, so the host offers no UDP and the session stays
+on TCP. This is a deliberate
 protocol boundary, not a general claim about what Windows will send: an
 auto-detect PDU outside the traffic observed from the tested Windows 10 and 11
 hosts is unsupported.
 
 A Windows host does draw the graphics pipeline for a slow link, but for the one it
-finds for itself and not for the one it is told of, unless the client also offers
-UDP (the last case below). Measured against a Windows 11
+finds for itself and not for the one it is told of, unless the client also sends
+`CS_MULTITRANSPORT` (*The block, not the claim* below). Measured against a Windows 11
 host without a GPU, with the pipeline passed and one full-screen moving picture at
 1280×800, which over a LAN is about 34 frames a second at 114 KB each in RemoteFX
 Progressive, and about 32 a second at 9 KB each where H.264 is taken. The picture
@@ -188,10 +189,38 @@ Neither figure is what a video costs; a real one is the last case below:
   38: a coarser picture at a usable rate.
   The claim without the detection changed nothing: 22, 30 and 38 at 2.4 Mbit/s
   over the LAN, and no results. So the host rate-controls its H.264 for a client
-  that both takes the detection and offers UDP, without the UDP being used. This
-  is one pathway, not shown to be the only one or the one Microsoft's clients
-  take. Microsoft's iPhone client, with UDP off, softens over TCP by means not yet
-  read ([Roadmap](roadmap.md#an-official-way-to-have-windows-rate-control-its-h264-over-tcp)).
+  that both takes the detection and offers UDP, without the UDP being used. The
+  cases below that say UDP was offered or claimed were measured with that claim,
+  which the session no longer makes.
+- **The block, not the claim.** What the host acts on is `CS_MULTITRANSPORT`
+  being there, not a transport named in it. `windows-ent-sandbox` at 1920×980, the
+  full-screen explosions clip, whole-desktop H.264 and the detection taken
+  (2026-12-23). Sent with no transport in its flags, the block got round-trip
+  requests and Network Characteristics Results as the claim did, and no offer of
+  UDP to turn down. Over the LAN, one run each, its first five seconds left out:
+
+  | `CS_MULTITRANSPORT` | Results | Frames a second | A frame | Mbit/s |
+  |---|---|---|---|---|
+  | not sent | none | 31.7 | 9 KB | 2.3 |
+  | no transports, `0` | 115 | 19.2 | 65 KB | 9.9 |
+  | reliable UDP and Soft-Sync, `0x201`, turned down | 81 | 25.6 | 59 KB | 12.0 |
+
+  Behind a 4 Mbit/s page, two runs each, it drew 14.4 and 17.9 frames a second
+  for `0` and 18.5 and 16.4 for `0x201`, all at 3.2 to 3.5 Mbit/s. Behind a
+  1 Mbit/s page, four runs each, it drew 3.5 to 12.9 for `0` and 1.8 to 11.2 for
+  `0x201`, the slow runs of both being ones where it was told several times the
+  page's rate; one run without the block drew 12.7. The laptop also began the
+  detection for `0`; its picture was not measured. By region over the LAN, `0`
+  had every Progressive first pass sent at 255 and the H.264 regions at 25,
+  where without the block they were mostly at 50 and at 33 and 41. With H.264
+  refused it had about half the Progressive tiles sent at 255, where without it
+  few were. Soft-Sync alone, `0x200`, began
+  it as well, and claiming RDP 10.12 in the core data (`0x00080011`)
+  without the block did nothing. An empty block is a true statement in a field
+  2.2.1.3.8 defines, but no text of MS-RDPBCGR or
+  [MS-RDPEMT](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpemt/d22b606c-32c4-4647-b356-86f75e23a22c)
+  says a host rate-controls for it, so it stays something measured, which an
+  update may change. What Microsoft's own clients send was not read.
 - **Offered UDP behind a slow page, the wrong link is reported.** Same again, with
   the host's link fast and a page on 1 Mbit/s behind the gateway instead, which
   is the case of a passed pipeline. Answered from what reached this client's socket, the
@@ -217,7 +246,8 @@ Neither figure is what a video costs; a real one is the last case below:
   frame still waiting for it was handed over at least its distance ago. Answered at once on an idle link, a round trip
   timed only the hop to the host, and a page far from the gateway read as next to
   the host. A bandwidth measurement for a caller with nothing waiting says what
-  arrived here, and everything stays on TCP. Nothing waits on the host. A first
+  arrived here, up to a ceiling (below), and everything stays on TCP. Nothing
+  waits on the host. A first
   version, which held each reply until the caller had composed the frames before it, stalled a
   host drawing H.264 by region: the host held a frame's end for the reply, and
   the reply waited for that frame.
@@ -253,11 +283,60 @@ Neither figure is what a video costs; a real one is the last case below:
     ([The pipeline, passed on](#the-pipeline-passed-on)), the unlimited page got
     30 frames a second at 28.6 KB, every H.264 region at 22, with the host told
     a median of 83 Mbit/s, and the 1 Mbit/s page 16.5 a second at 6.3 KB.
+  - **With no pace known, no more than the page has shown.** A page with
+    nothing waiting has no pace to read, and that is not a page known to be
+    fast. The host believes a fast answer at once and forgets it slowly. It
+    opens with bursts that grow while each is answered quickly, 3 KB to 40 KB
+    inside a second, before the page has composed anything. Answered as they
+    arrived here, a millisecond each, on `windows-ent-sandbox` with a
+    full-screen video at 1920x980 and a page on 1 Mbit/s it concluded up to
+    24 Mbit/s before the video began, and was still at 4 after fourteen
+    seconds of answers at the page's pace. The stream stayed near 1 Mbit/s
+    whatever it believed. What changed was the frames: one or two a second of
+    50 to 150 KB at 15 Mbit/s and over, twelve of 9 KB at 1 to 3. Ten sessions
+    drew 3.3 to 12.7 frames a second, five of them under 8. So with no pace
+    known a measurement says no more than the greater of two things. One is
+    the fastest the page was seen to take anything in the last two seconds,
+    each thing over no less than 20 ms, which is as finely as a page says when
+    it composed. The other is the bandwidth the host last said it had
+    concluded, while the connection was made or since. A frame handed over in
+    several runs is timed from the first of them. No more to the millisecond,
+    which is all an answer says: rounded to the faster one, 3 KB at 512 kbit/s
+    said 520, the host said 519 back, and what it believed crept up answer by
+    answer with nothing shown. What the host believes is then not raised on no
+    evidence, and the page raises it by what it takes.
+    - **1 Mbit/s page:** the host's bursts stayed at 3 to 6 KB and its conclusion
+      rose from 512 kbit/s to 1.0 to 1.2 Mbit/s and stayed. Nineteen sessions
+      drew 10.4 to 12.7 frames a second at 8.4 to 10.1 KB. 150 ms away, 10.3
+      and 11.1.
+    - **4 Mbit/s page:** 19.4 to 23.0 frames a second at 17 to 19 KB, where it
+      had drawn 16.5 and 17.8 at 22 to 26 KB.
+    - **Unlimited page:** the conclusion took a few seconds to pass 20 Mbit/s
+      and reached 20 to 50, where it had passed 100 at once. In the sessions
+      the host kept up in, the stream was the same either way: 12.6 to
+      12.8 Mbit/s at 29 frames a second. In the others it drew 13 to 25 frames
+      a second while it believed several times what it sent: three sessions of
+      nine without the ceiling and five of eleven with it, too few to tell the
+      two apart. A page
+      that takes 30 ms to decode each frame got 28 to 30 frames a second at
+      9.3 to 12.9 Mbit/s, and 150 ms away 30 at 12.9.
+    - **The value a client may state is not taken.** A Network Characteristics
+      Sync ([MS-RDPBCGR section
+      2.2.14.2.3](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf))
+      states a bandwidth outright, for a client reconnecting. Sent in place of
+      every answer with 3000 or 500 kbit/s, the host drew the same 1.4 to
+      1.6 Mbit/s for an unlimited page either way.
+    - **A frame that draws nothing still says where the page is.** It takes
+      the page no time, but whether the page is behind after it is what the
+      next frame is read by. Left out, a page that had caught up stayed behind
+      through the quiet that followed, the next small frame read as seconds in
+      the composing, one round trip was held 56 to 64 s for a pace of a few
+      hundred bytes a second, and the host drew nothing more.
   - **The same host over a LAN, by region.** Without the change, its H.264
     regions were at 25 and 33 and its Progressive first passes mostly at quality
     50, at 7 Mbit/s. With it, every H.264 region was at 25 and every first pass
     at 255, at 12 Mbit/s. So the coarse picture by region on a fast link is the
-    host's fixed-quality mode, which the detection and the claim of UDP lift.
+    host's fixed-quality mode, which the detection and `CS_MULTITRANSPORT` lift.
 - **Without H.264, the same two lift RemoteFX Progressive.** `windows-ent-sandbox`
   over a LAN, H.264 refused, the full-screen moving picture. Taking neither, the
   host sent every tile's first pass at the stage of quality 50 and refined what
@@ -287,11 +366,10 @@ connect-time count includes each payload's header, malformed requests are
 refused, a continuous measurement counts inside the framing, `timeDelta` is at
 least a millisecond, and a zero frame timestamp gives no lag. The measurements
 above were repeated with the fixes. Every session with the pipeline takes the detector. One started with the
-picker's H.264 full screen or H.264 region claims UDP too, and answers at the page's pace; a High
-quality session claims none and answers with what its own connection measures,
-so the host draws its Progressive first passes coarser and refines what stays
-still
-([Roadmap](roadmap.md#an-official-way-to-have-windows-rate-control-its-h264-over-tcp)).
+picker's H.264 full screen or H.264 region sends `CS_MULTITRANSPORT` too, and
+answers at the page's pace; a High quality session does not send it and answers
+with what its own connection measures, so the host draws its Progressive first
+passes coarser and refines what stays still.
 
 So what makes this host spend fewer bytes on a Progressive frame is its own socket
 backing up, and the regions say what it does then ([MS-RDPEGFX section
@@ -418,7 +496,7 @@ a host for a lossless codec in its place (MS-RDPEGFX 2.2.3.1 to 2.2.3.10): the
 flags size the cache, swap Progressive for the RemoteFX codec, take or refuse
 H.264, and refuse the scaled mappings. What a client can have by asking is every
 tile whole at full quality in its first pass, which a Windows host sends to one
-that takes its network detection and claims UDP
+that takes its network detection and sends `CS_MULTITRANSPORT`
 ([The connection sequence](#the-connection-sequence)). Lossless is the host's
 setting alone.
 
@@ -1038,7 +1116,7 @@ desktop goes through H.264 with them. Over a full-screen video it is the cheaper
 of the two by far: 2.4 Mbit/s at 32 frames a second, where by region the same
 video took 7.2 Mbit/s, 5.7 of it RemoteFX Progressive and 0.6 AVC420. On a slow
 link it gives up frames and keeps its quantizers, unless the client takes the
-network detection and offers UDP, as an H.264 session does
+network detection and sends `CS_MULTITRANSPORT`, as an H.264 session does
 ([The connection sequence](#the-connection-sequence)).
 
 By region, the access units ride in the commands handed on, and the caller composes a run

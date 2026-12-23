@@ -91,6 +91,9 @@ pub struct Detector {
     /// When the measurement under way started, how it counts, and what it has
     /// counted since.
     measuring: Option<(Instant, Counting, u64)>,
+    /// The bandwidth the host last said it had concluded, in kbit/s, when it
+    /// said one above nothing.
+    bandwidth_kbps: Option<u32>,
 }
 
 impl Detector {
@@ -101,6 +104,12 @@ impl Detector {
         if let Some((_, Counting::Everything, counted)) = &mut self.measuring {
             *counted += bytes as u64;
         }
+    }
+
+    /// The bandwidth the host last said it had concluded, in kbit/s: while
+    /// connecting or since, whichever was later.
+    pub fn bandwidth_kbps(&self) -> Option<u32> {
+        self.bandwidth_kbps
     }
 
     /// One Auto-Detect Request PDU, from its security header on.
@@ -180,6 +189,9 @@ impl Detector {
                     said.bandwidth_kbps = Some(r.u32_le()?);
                 }
                 said.average_rtt_ms = Some(r.u32_le()?);
+                if let Some(kbps) = said.bandwidth_kbps.filter(|&kbps| kbps > 0) {
+                    self.bandwidth_kbps = Some(kbps);
+                }
                 Answer::Concluded(said)
             }
             request => return Err(r.refuse("its request type", request)),
@@ -460,10 +472,35 @@ mod tests {
             ),
         ];
         for (length, kind, values, said) in cases {
-            let answer = Detector::default()
-                .answer(&request(length, kind, 1, &fields(&values)), Instant::now());
+            let mut detector = Detector::default();
+            let answer =
+                detector.answer(&request(length, kind, 1, &fields(&values)), Instant::now());
             assert_eq!(answer.unwrap(), Answer::Concluded(said), "{kind:#06x}");
+            assert_eq!(
+                detector.bandwidth_kbps(),
+                said.bandwidth_kbps,
+                "{kind:#06x}"
+            );
         }
+    }
+
+    /// The bandwidth the host last concluded is kept through results that state
+    /// none, or none above nothing.
+    #[test]
+    fn the_last_bandwidth_concluded_is_kept() {
+        let mut detector = Detector::default();
+        let now = Instant::now();
+        let mut hear = |length, kind, values: &[u32]| {
+            let fields: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+            detector
+                .answer(&request(length, kind, 1, &fields), now)
+                .unwrap();
+            detector.bandwidth_kbps()
+        };
+        assert_eq!(hear(0x0E, 0x0880, &[2000, 25]), Some(2000));
+        assert_eq!(hear(0x0E, 0x0840, &[20, 25]), Some(2000), "none stated");
+        assert_eq!(hear(0x0E, 0x0880, &[0, 25]), Some(2000), "nothing");
+        assert_eq!(hear(0x12, 0x08C0, &[20, 512, 25]), Some(512));
     }
 
     /// Every request with the header length of another shape is refused, and

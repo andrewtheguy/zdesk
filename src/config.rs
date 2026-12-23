@@ -725,8 +725,8 @@ pub enum Pipeline {
     /// 2.2.3.6), which a Windows host answers in AVC444v2, rate-controlled by the
     /// host to the page's link.
     ///
-    /// The session takes part in the host's network detection and claims UDP,
-    /// turned down when the host takes it up, and answers the detection at the
+    /// The session takes part in the host's network detection, says it takes no
+    /// UDP, which is what has the host act on it, and answers the detection at the
     /// page's pace. For such a client the host rate-controls its H.264 to the
     /// page's link: behind a 1 Mbit/s page it drew 17.5 frames a second at 6.4 KB,
     /// where without the detection it held 13 at 9.6 KB, and over a LAN it draws at

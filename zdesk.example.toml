@@ -319,9 +319,9 @@ site_passwd_hash = ""
 # RemoteFX Progressive, is not rate-controlled, so the same page got 4.4 frames
 # a second. The page composes it beside a video decoder, so it needs both.
 # Under either H.264 choice the session takes part in the host's network
-# detection, answered at the page's pace, and claims UDP, which it turns down
-# when the host offers it, so it stays on TCP; the host then draws coarser and
-# at a usable frame rate on a slow link, at its finest quality on a fast one.
+# detection, answered at the page's pace, over TCP alone; the host then draws
+# coarser and at a usable frame rate on a slow link, at its finest quality on a
+# fast one.
 # The gateway decodes nothing. A browser whose VideoDecoder cannot take the
 # host's H.264 has both H.264 choices greyed, and one that cannot compose has
 # High quality and H.264 region greyed; a choice remembered from before that is

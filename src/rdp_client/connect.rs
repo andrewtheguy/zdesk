@@ -27,7 +27,6 @@ use super::proto::frame::Frames;
 use super::proto::gcc::{Channel, ConferenceCreateRequest, ConferenceCreateResponse};
 use super::proto::heartbeat;
 use super::proto::info::ClientInfo;
-use super::proto::multitransport;
 use super::proto::share::{self, Pdu};
 use super::proto::x224::{
     ConfirmFlags, ConnectionConfirm, ConnectionRequest, Security, TPKT_HEADER,
@@ -219,12 +218,8 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
         // The heartbeat's too, and every session takes it from a host that reads
         // them.
         heartbeat: extended,
-        // So does its claim of UDP.
-        multitransport: if config.multitransport && extended {
-            multitransport::OFFERED
-        } else {
-            0
-        },
+        // So does the block that says it takes no UDP.
+        multitransport: config.multitransport && extended,
     }
     .encode();
     writer
@@ -239,11 +234,7 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
         channels,
         requested_protocols,
         message_channel,
-        multitransport,
     } = answer;
-    if let Some(flags) = multitransport {
-        info!("rdp: the host takes multitransport {flags:#x}");
-    }
     // The server's own record of what step 1 offered, sent inside TLS where a machine
     // that rewrote the clear-text negotiation cannot reach it. [MS-RDPBCGR] 3.2.5.3.4
     // says to drop a connection whose record disagrees.
@@ -318,8 +309,7 @@ pub(super) async fn connect(config: &Connect) -> Result<Connected> {
         .context("sending the Client Info PDU")?;
 
     // 8. Connect-time network detection, for a session that claimed it, answered on
-    //    the message channel until the licensing arrives, and an offer of UDP after
-    //    it, for a session that claimed that, turned down there.
+    //    the message channel until the licensing arrives.
     let mut detector = Detector::default();
     let mut answering = message_channel.map(|channel| (channel, &mut detector));
 
@@ -455,29 +445,10 @@ pub(super) fn on_message(detector: &mut Detector, payload: &[u8]) -> Result<Opti
     {
         return Ok(None);
     }
-    if let Some(reply) = turned_down(detector, payload)? {
-        return Ok(Some(reply));
-    }
     Ok(match heard(detector, payload)? {
         Answer::Reply(reply) | Answer::Measured { reply, .. } => Some(reply),
         Answer::Nothing | Answer::Started | Answer::Concluded(_) => None,
     })
-}
-
-/// The reply that turns down an offer of UDP, logged, or `None` for a PDU that is
-/// not one.
-pub(super) fn turned_down(detector: &mut Detector, payload: &[u8]) -> Result<Option<Vec<u8>>> {
-    if !multitransport::is_request(payload) {
-        return Ok(None);
-    }
-    // A continuous measurement counts it as well, past its security header.
-    detector.received(payload.len().saturating_sub(4));
-    let (request, reply) = multitransport::decline(payload).context("reading an offer of UDP")?;
-    info!(
-        "rdp: the host offered transport {} as request {:#x}, turned down",
-        request.protocol, request.id
-    );
-    Ok(Some(reply))
 }
 
 /// One network-detection PDU, with what was measured and what the host concluded

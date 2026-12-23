@@ -8,31 +8,6 @@ is the only place they can be read in context.
 
 ## Planned
 
-### An official way to have Windows rate-control its H.264 over TCP
-
-An adaptive session has the host rate-control its H.264 by taking the network
-detection and claiming reliable UDP in `CS_MULTITRANSPORT`, then turning the
-host's offer of UDP down (`E_ABORT`) and staying on TCP
-([The connection sequence](rdp-client.md#the-connection-sequence)). It works
-against the hosts measured, but it depends on host behaviour the specification
-does not promise: nothing in MS-RDPBCGR or MS-RDPEMT says a claim of UDP that is
-then refused changes how the host codes for TCP, and a Windows update may stop
-doing it. What is to be found out is whether there is a cleaner or official way
-to the same rate control:
-
-- What Microsoft's clients actually send: mstsc, the iOS and macOS apps, and
-  the web client over its gateway, read through a recording proxy — whether
-  they claim UDP with UDP turned off, which connection type and detection
-  results they state, and which graphics capability sets and flags they
-  advertise.
-- Whether a capability, a connection type or a detection result alone does it,
-  without the claim of UDP.
-- Whether a group policy or registry setting on the host does it, for an
-  operator who can set one.
-- What the RDP 10.x graphics capability sets (MS-RDPEGFX) and the MS-RDPBCGR and
-  MS-RDPEMT text on network detection and multitransport say of it, read from
-  the specifications rather than recalled.
-
 ### H.264 full screen out of beta, for a host that encodes on its GPU
 
 A Windows host set up to encode its H.264 on its GPU

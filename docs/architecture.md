@@ -2342,8 +2342,8 @@ at 4:4:4 in another:
   [wlshare's stream, passed through](#wlshares-stream-passed-through).
 - **A Windows host** has no quality dial for a client to turn, but it has its
   own network detection. Every session with the pipeline takes part in it, and
-  an adaptive one also claims UDP, which it turns down when the host takes it up, so all of it stays
-  on TCP. For such a
+  an adaptive one also says which UDP transports it takes, which is none, so all
+  of it stays on TCP. For such a
   client the host rate-controls its H.264 to the bandwidth it is told, and sends
   each RemoteFX Progressive tile whole at full quality over a fast link, where
   it otherwise sends a coarser first pass and refines it. A session started
@@ -2662,8 +2662,9 @@ and `GET /api/targets` carries it:
   does beside a video decoder
   ([Memory in the browser](browser-memory.md)). A page that could not compose
   a pipeline says to start under full screen instead. Both H.264 ways take the
-  host's network detection. An adaptive session also claims UDP and answers at
-  the page's pace; a high quality one claims none and answers with what the
+  host's network detection. An adaptive session also says it takes no UDP, which
+  has the host act on the detection, and answers at
+  the page's pace; a high quality one says nothing of UDP and answers with what the
   gateway's connection measures ([A passed stream and the browser's link](#a-passed-stream-and-the-browsers-link)).
 - **The camera and the microphone are offered where the remote can take them.**
   `choices.camera` and `choices.microphone`, each a tick labelled experimental,

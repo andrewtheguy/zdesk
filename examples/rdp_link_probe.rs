@@ -23,6 +23,9 @@
 //! - [`ACK_DELAY_ENV`] says each frame is composed that many milliseconds late, as
 //!   a page that far away would, and says that distance to the session, which
 //!   holds each round trip of the host's network detection for it.
+//! - [`DECODE_ENV`] says each frame is composed that many milliseconds late as
+//!   well, without saying so to the session: the time a page takes to decode a
+//!   frame, which is not its distance and not its link.
 //! - [`THROTTLE_ENV`] makes the link to the host itself slow: `4000:100` puts a
 //!   relay in front of the host that reads from it at 4 Mbit/s, through a small
 //!   receive buffer so the host's own socket backs up, and holds everything sent
@@ -41,10 +44,9 @@
 //!   [`THROTTLE_ENV`] the host is told of the slow link as well as finding it. Run
 //!   with `RUST_LOG=info,zdesk::rdp_client=debug` to see what was measured and
 //!   what the host concluded.
-//! - [`MULTITRANSPORT_ENV`] claims reliable UDP with Soft-Sync ([MS-RDPBCGR]
-//!   2.2.1.3.8) and turns down every offer of it the host makes (2.2.15), so the
-//!   session stays on TCP: whether a host draws differently for a client that
-//!   offers UDP, apart from using it. `RUST_LOG=info` shows the offers.
+//! - [`MULTITRANSPORT_ENV`] says which UDP transports the client takes, which is
+//!   none ([MS-RDPBCGR] 2.2.1.3.8), so the session stays on TCP: a host that takes
+//!   the detection as well then rate-controls its H.264 to what it is told.
 //! - [`SIZE_ENV`], `WIDTHxHEIGHT`, is the desktop asked for, 1280x800 without
 //!   it.
 //! - [`PACED_ENV`] set to `0` is a session that does not show the host the page's
@@ -85,6 +87,7 @@ const MOTION_ENV: &str = "ZDESK_UAT_MOTION";
 const RUN_ENV: &str = "ZDESK_UAT_LINK_SECS";
 const THROTTLE_ENV: &str = "ZDESK_UAT_THROTTLE";
 const ACK_DELAY_ENV: &str = "ZDESK_UAT_ACK_DELAY_MS";
+const DECODE_ENV: &str = "ZDESK_UAT_DECODE_MS";
 const PAGE_ENV: &str = "ZDESK_UAT_PAGE_KBPS";
 const SIZE_ENV: &str = "ZDESK_UAT_SIZE";
 
@@ -544,6 +547,12 @@ async fn a_real_host_draws_for_a_slow_client() {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0),
     );
+    let decode = Duration::from_millis(
+        std::env::var(DECODE_ENV)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0),
+    );
     let throttled = std::env::var(THROTTLE_ENV).ok().map(|said| {
         let mut parts = said.split(':');
         let mut number = |otherwise: u64| {
@@ -561,7 +570,7 @@ async fn a_real_host_draws_for_a_slow_client() {
         )
     });
     println!(
-        "rdp_link_probe: {name}, {}x{}, h264 {h264:?}, autodetect {autodetect}, udp offered {multitransport}, paced {paced}, throttle {throttled:?}, acks held {ack_delay:?}, {}s",
+        "rdp_link_probe: {name}, {}x{}, h264 {h264:?}, autodetect {autodetect}, transports stated {multitransport}, paced {paced}, throttle {throttled:?}, acks held {ack_delay:?}, decoding {decode:?}, {}s",
         size.0,
         size.1,
         run.as_secs()
@@ -619,7 +628,7 @@ async fn a_real_host_draws_for_a_slow_client() {
         if let Some(kbps) = page_kbps {
             link_free = link_free.max(now) + Duration::from_micros(bytes as u64 * 8000 / kbps);
         }
-        let composed = link_free.max(now) + ack_delay;
+        let composed = link_free.max(now) + ack_delay + decode;
         let _ = acks.send((composed, frame?));
         Some(composed.duration_since(epoch).as_millis() as i64)
     };
@@ -642,10 +651,23 @@ async fn a_real_host_draws_for_a_slow_client() {
         session.input().caller_distance(ack_delay);
     }
 
-    // The desktop first, so the picture starts on a session that is drawing.
+    // The desktop first, so the picture starts on a session that is drawing; and
+    // then the picture, started off this thread, because the script takes seconds
+    // and a page that composed nothing meanwhile would be one that had stalled.
     let mut opening = Tally::default();
-    let settled = Instant::now() + Duration::from_secs(8);
-    while let Ok(event) = tokio::time::timeout_at(settled.into(), events.recv()).await {
+    let opened = Instant::now();
+    let settled = opened + Duration::from_secs(8);
+    let mut starting: Option<tokio::task::JoinHandle<()>> = None;
+    loop {
+        match &starting {
+            None if Instant::now() >= settled => {
+                starting = Some(tokio::task::spawn_blocking(|| motion("start")));
+            }
+            Some(started) if started.is_finished() => break,
+            _ => {}
+        }
+        let waited = tokio::time::timeout(Duration::from_millis(50), events.recv()).await;
+        let Ok(event) = waited else { continue };
         match event.expect("the event channel closed without an Ended") {
             Event::Graphics { wrapped, frame } => {
                 let commands = unwrapper
@@ -667,11 +689,14 @@ async fn a_real_host_draws_for_a_slow_client() {
             _ => {}
         }
     }
+    starting
+        .expect("left only once started")
+        .await
+        .expect("the motion script");
     assert!(opening.frames > 0, "the host drew nothing");
-    println!("  opening {}", opening.line(Duration::from_secs(8)));
+    println!("  opening {}", opening.line(opened.elapsed()));
     println!("         {}", opening.progressive.line());
     println!("         {}", opening.avc.line());
-    motion("start");
 
     let started = Instant::now();
     let mut total = Tally::default();

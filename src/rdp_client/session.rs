@@ -113,9 +113,9 @@ pub struct Connect {
     /// by every session that passes its pipeline, as MS-RDPBCGR 2.2.1.3.2 requires
     /// of one that offers it; alone it changes nothing a Windows host draws.
     pub autodetect: bool,
-    /// Whether to claim reliable UDP with Soft-Sync, and turn down every offer of it
-    /// the host then makes ([`super::proto::multitransport`]), so the session stays on TCP.
-    /// With [`Connect::autodetect`], it is what makes a Windows host rate-control its
+    /// Whether to say which UDP transports this client takes (MS-RDPBCGR 2.2.1.3.8),
+    /// which is none, so the host offers none and the session stays on TCP.
+    /// With [`Connect::autodetect`], saying so is what makes a Windows host rate-control its
     /// H.264 to the link the detection reports, and send each RemoteFX Progressive
     /// tile whole at its full quality over a fast one.
     pub multitransport: bool,
@@ -554,13 +554,18 @@ struct PassedFrames {
     /// ([`Input::caller_distance`]); nothing until it is said.
     distance: Duration,
     /// Handed to the caller, which has not said they are composed, each with the
-    /// bytes of its commands and when it was handed over; oldest first.
-    owed: VecDeque<(u32, usize, Instant)>,
+    /// bytes of its commands, when the first run of them was handed over and
+    /// when the last was; oldest first.
+    owed: VecDeque<(u32, usize, Instant, Instant)>,
     /// The bytes of all of those.
     owed_bytes: usize,
     /// The bytes of the runs handed over since the last frame ended, which belong
     /// to the frame that ends next.
     begun_bytes: usize,
+    /// When the first of those runs was handed over. A frame in several runs
+    /// is on its way to the caller from the first: timed from its last, 100 KB
+    /// that took a slow page 800 ms would read as taken in the moment after.
+    begun: Option<Instant>,
     /// Composed, and not acknowledged to the host yet; oldest first.
     kept: VecDeque<u32>,
     /// How many have been acknowledged, which each acknowledgement reports as
@@ -577,8 +582,8 @@ impl PassedFrames {
     fn waiting(&self, now: Instant) -> (usize, usize) {
         self.owed
             .iter()
-            .take_while(|(_, _, handed)| now.saturating_duration_since(*handed) >= self.distance)
-            .fold((0, 0), |(frames, bytes), (_, size, _)| {
+            .take_while(|(.., handed)| now.saturating_duration_since(*handed) >= self.distance)
+            .fold((0, 0), |(frames, bytes), (_, size, ..)| {
                 (frames + 1, bytes + size)
             })
     }
@@ -599,10 +604,12 @@ impl PassedFrames {
     /// ends one.
     fn handed(&mut self, bytes: usize, frame: Option<u32>, now: Instant) {
         self.begun_bytes = self.begun_bytes.saturating_add(bytes);
+        let begun = *self.begun.get_or_insert(now);
         if let Some(frame) = frame {
             let bytes = std::mem::take(&mut self.begun_bytes);
+            self.begun = None;
             self.owed_bytes = self.owed_bytes.saturating_add(bytes);
-            self.owed.push_back((frame, bytes, now));
+            self.owed.push_back((frame, bytes, begun, now));
         }
     }
 
@@ -622,7 +629,7 @@ impl PassedFrames {
         let Some(through) = self.owed.iter().position(|(owed, ..)| *owed == frame) else {
             return Vec::new();
         };
-        for (frame, bytes, _) in self.owed.drain(..=through) {
+        for (frame, bytes, ..) in self.owed.drain(..=through) {
             self.owed_bytes -= bytes;
             self.kept.push_back(frame);
         }
@@ -658,11 +665,24 @@ impl PassedFrames {
 ///   gone through at that pace, and the caller's own distance after them.
 ///
 /// Nothing waits on the host: a reply that waited for a frame to end would wait
-/// on a host that may hold the end until it has the reply. A caller with nothing
-/// waiting is not what limits the link's bandwidth, so then a measurement says
-/// what arrived here. Its distance is still the link's, so a round trip is held
-/// for it on an idle link too: answered at once, it would time only the hop to
-/// this client, and a page far from the gateway would read as next to the host.
+/// on a host that may hold the end until it has the reply. The caller's distance
+/// is the link's whatever its pace, so a round trip is held for it on an idle
+/// link too: answered at once, it would time only the hop to this client, and a
+/// page far from the gateway would read as next to the host.
+///
+/// A caller with nothing waiting has no pace to read, and that is not a caller
+/// known to be fast. A Windows host believes a fast answer at once and forgets
+/// it slowly: it opens with bursts that grow while each is answered quickly, 3 KB
+/// to 40 KB inside a second, before the caller has composed anything. Answered
+/// as they arrived here, a millisecond each, it concluded 15 to 24 Mbit/s of a
+/// page on 1 Mbit/s, was still at 4 after fourteen seconds of answers at the
+/// page's pace, and meanwhile drew one or two frames a second of 50 to 150 KB
+/// where it draws twelve of 9 KB. So with no pace known a measurement says no
+/// more than the caller has shown ([`Self::shown`]) or the host already believes
+/// ([`Self::concluded`]), whichever is more, so that what the host believes is
+/// not raised on no evidence. No more to the millisecond, which is all an answer
+/// says: rounded to the faster one, 3 KB at 512 kbit/s said 520, the host said
+/// 519 back, and what it believed crept up answer by answer with nothing shown.
 ///
 /// Behind is more than a frame owed: a frame handed to a caller 150 ms away is
 /// owed for 150 ms on any link. Read as its pace, a distant page on an unlimited
@@ -676,6 +696,11 @@ struct Paced {
     /// What the caller composed while it was behind: when, how many bytes, and
     /// over how long; within [`PACE_WINDOW`].
     samples: VecDeque<(Instant, u64, Duration)>,
+    /// How fast the caller took each thing it composed, behind or not, in bytes
+    /// a second, and when; within [`PACE_WINDOW`].
+    took: VecDeque<(Instant, f64)>,
+    /// The bandwidth the host last said it had concluded, in bytes a second.
+    believed: Option<f64>,
     /// Round-trip responses held for the caller's queue, each with when it is
     /// due; in order.
     held: VecDeque<(Instant, Vec<u8>)>,
@@ -688,20 +713,87 @@ const PACE_WINDOW: Duration = Duration::from_secs(2);
 /// for its pace to be read at all.
 const PACE_SAMPLE: Duration = Duration::from_millis(200);
 
+/// The least time the caller is taken to have spent on anything it composed
+/// ([`Paced::shown`]). Two frames a page composes in one turn are said together,
+/// and the second would otherwise have taken no time at all; a frame of a
+/// screen's refresh is as finely as a page says when it composed anything.
+const SHOWN_QUICKEST: Duration = Duration::from_millis(20);
+
 impl Paced {
-    /// The caller composed `bytes`, and is `behind` after.
-    fn composed(&mut self, bytes: usize, behind: bool, now: Instant) {
-        if let Some((last, true)) = self.last {
+    /// As a session begins: what the host `concluded` while the connection was
+    /// made, in kbit/s, is what it believes still. Only of a caller answered at
+    /// its pace: a session that is not says what arrived here all its life, and
+    /// would be held to that first conclusion for all of it, with nothing read
+    /// of its caller to lift it.
+    fn beginning(caller_paced: bool, concluded: Option<u32>) -> Self {
+        let mut paced = Self::default();
+        if caller_paced {
+            paced.concluded(autodetect::Characteristics {
+                bandwidth_kbps: concluded,
+                ..Default::default()
+            });
+        }
+        paced
+    }
+
+    /// The caller composed `bytes`, the first of which `reached` it when they
+    /// did (handed over, and its distance after), and is `behind` after.
+    ///
+    /// Said of a frame that drew nothing too. It took the caller nothing, but
+    /// whether the caller is behind after it is what the next frame is read by:
+    /// left as it was before a frame of no bytes, a caller that had caught up
+    /// stayed behind through the quiet that followed, the next small frame was
+    /// seconds in the composing, and a round trip was held 63 s for a pace of
+    /// 500 bytes a second.
+    fn composed(&mut self, bytes: usize, reached: Instant, behind: bool, now: Instant) {
+        let last = self.last.replace((now, behind));
+        if let Some((last, true)) = last.filter(|_| bytes > 0) {
             self.samples
                 .push_back((now, bytes as u64, now.saturating_duration_since(last)));
         }
-        self.last = Some((now, behind));
-        while self
-            .samples
-            .front()
-            .is_some_and(|(at, ..)| now.saturating_duration_since(*at) > PACE_WINDOW)
-        {
+        if bytes > 0 {
+            // Since it could have begun on them: when they reached it, or when it
+            // composed what was ahead of them.
+            let begun = last.map_or(reached, |(last, _)| last.max(reached));
+            let took = now.saturating_duration_since(begun).max(SHOWN_QUICKEST);
+            self.took
+                .push_back((now, bytes as f64 / took.as_secs_f64()));
+        }
+        let old = |at: &Instant| now.saturating_duration_since(*at) > PACE_WINDOW;
+        while self.samples.front().is_some_and(|(at, ..)| old(at)) {
             self.samples.pop_front();
+        }
+        while self.took.front().is_some_and(|(at, _)| old(at)) {
+            self.took.pop_front();
+        }
+    }
+
+    /// The host said what it had concluded of the link.
+    fn concluded(&mut self, said: autodetect::Characteristics) {
+        if let Some(kbps) = said.bandwidth_kbps.filter(|&kbps| kbps > 0) {
+            self.believed = Some(f64::from(kbps) * 125.0);
+        }
+    }
+
+    /// The fastest the caller has been seen to take anything within
+    /// [`PACE_WINDOW`] of `now`, in bytes a second: no pace, since a caller that
+    /// keeps up takes each frame as fast as it comes and no faster, but the
+    /// least its link is known to carry.
+    fn shown(&self, now: Instant) -> Option<f64> {
+        self.took
+            .iter()
+            .filter(|(at, _)| now.saturating_duration_since(*at) <= PACE_WINDOW)
+            .map(|(_, rate)| *rate)
+            .reduce(f64::max)
+    }
+
+    /// What a measurement may say of a caller whose pace is not known at `now`,
+    /// in bytes a second: the more of what it has shown and what the host
+    /// believes, and nothing while there is neither.
+    fn ceiling(&self, now: Instant) -> Option<f64> {
+        match (self.shown(now), self.believed) {
+            (Some(shown), Some(believed)) => Some(shown.max(believed)),
+            (shown, believed) => shown.or(believed),
         }
     }
 
@@ -742,7 +834,7 @@ impl Paced {
                     return Some(reply);
                 }
                 debug!(
-                    "rdp: a network-detection round trip held {} ms for the caller",
+                    "rdp: a network-detection round trip held {} ms for the caller, {owed} bytes ahead of it",
                     wait.as_millis()
                 );
                 let due = now + wait;
@@ -759,15 +851,23 @@ impl Paced {
                 millis,
                 bytes,
             } => {
-                let Some(pace) = pace else { return Some(reply) };
-                let taken = u32::try_from((f64::from(bytes) * 1000.0 / pace).ceil() as u64)
-                    .unwrap_or(u32::MAX);
+                // At its pace and no faster, or at the ceiling and no faster.
+                let (taken, at) = match (pace, self.ceiling(now)) {
+                    (Some(pace), _) => (
+                        (f64::from(bytes) * 1000.0 / pace).ceil(),
+                        "at the caller's pace",
+                    ),
+                    (None, Some(ceiling)) => (
+                        (f64::from(bytes) * 1000.0 / ceiling).ceil(),
+                        "as the caller has shown or the host believes",
+                    ),
+                    (None, None) => return Some(reply),
+                };
+                let taken = u32::try_from(taken as u64).unwrap_or(u32::MAX);
                 if taken <= millis {
                     return Some(reply);
                 }
-                debug!(
-                    "rdp: network detection measured {bytes} bytes, in {taken} ms at the caller's pace"
-                );
+                debug!("rdp: network detection measured {bytes} bytes, in {taken} ms {at}");
                 Some(autodetect::timed(sequence, results, taken, bytes))
             }
             Answer::Nothing | Answer::Started | Answer::Concluded(_) => None,
@@ -1530,6 +1630,7 @@ impl<'a> Active<'a> {
             detector,
             ..
         } = connected;
+        let paced = Paced::beginning(config.paced, detector.bandwidth_kbps());
         Self {
             frames,
             silence: Silence::new(ear),
@@ -1585,7 +1686,7 @@ impl<'a> Active<'a> {
             }),
             passed: PassedFrames::default(),
             caller_paced: config.paced,
-            paced: Paced::default(),
+            paced,
             pipeline_due: config.egfx.then(|| Instant::now() + PIPELINE_WAIT),
             bitmaps_dropped: false,
             resize_ready: false,
@@ -1778,24 +1879,23 @@ impl<'a> Active<'a> {
                 self.silence.expect(said.silence());
                 return Ok(());
             }
-            let reply = match connect::turned_down(&mut self.detector, payload)? {
-                Some(reply) => Some(reply),
-                None => {
-                    let answer = connect::heard(&mut self.detector, payload)?;
-                    let now = Instant::now();
-                    // At the caller's pace, or as this connection measured it.
-                    let (owed, behind, distance) = match self.caller_paced {
-                        true => (
-                            self.passed.owed_bytes,
-                            self.passed.behind(now),
-                            self.passed.distance,
-                        ),
-                        false => (0, false, Duration::ZERO),
-                    };
-                    self.paced.answer(answer, owed, behind, distance, now)
-                }
+            let answer = connect::heard(&mut self.detector, payload)?;
+            let now = Instant::now();
+            if self.caller_paced
+                && let autodetect::Answer::Concluded(said) = &answer
+            {
+                self.paced.concluded(*said);
+            }
+            // At the caller's pace, or as this connection measured it.
+            let (owed, behind, distance) = match self.caller_paced {
+                true => (
+                    self.passed.owed_bytes,
+                    self.passed.behind(now),
+                    self.passed.distance,
+                ),
+                false => (0, false, Duration::ZERO),
             };
-            if let Some(reply) = reply {
+            if let Some(reply) = self.paced.answer(answer, owed, behind, distance, now) {
                 self.answer_message(&reply).await?;
             }
             return Ok(());
@@ -2263,16 +2363,21 @@ impl<'a> Active<'a> {
     /// A frame this session is not waiting on is one already covered that way, or
     /// one of a channel the host has closed since, and nothing is said for it.
     async fn on_frame_composed(&mut self, frame: u32) -> Result<()> {
-        let owed = self.passed.owed_bytes;
+        let (owed, waited) = (self.passed.owed_bytes, self.passed.owed.len());
+        let oldest = self.passed.owed.front().map(|&(_, _, begun, _)| begun);
         let now = Instant::now();
         for (frame, finished) in self.passed.composed(frame, now) {
             self.acknowledge_frame(frame, finished).await?;
         }
         // A frame not waited on composed nothing this session handed over, and
-        // says nothing of the caller's pace.
+        // says nothing of the caller's pace, which only a session that answers
+        // at it reads.
         let composed = owed - self.passed.owed_bytes;
-        if composed > 0 {
-            self.paced.composed(composed, self.passed.behind(now), now);
+        let any = self.passed.owed.len() < waited;
+        if let Some(begun) = oldest.filter(|_| self.caller_paced && any) {
+            let reached = begun + self.passed.distance;
+            self.paced
+                .composed(composed, reached, self.passed.behind(now), now);
         }
         Ok(())
     }
@@ -3077,16 +3182,33 @@ mod tests {
         }
     }
 
-    /// A caller composing 10 KB every 100 ms while behind: 100 KB a second.
+    /// A caller composing 10 KB every 100 ms while behind, each frame there
+    /// before the one ahead of it was composed, and the first for as long:
+    /// 100 KB a second.
     fn behind(start: Instant) -> Paced {
         let mut paced = Paced::default();
+        let reached = start - Duration::from_millis(100);
         for i in 0..3 {
-            paced.composed(10_000, true, start + Duration::from_millis(100 * i));
+            paced.composed(
+                10_000,
+                reached,
+                true,
+                start + Duration::from_millis(100 * i),
+            );
         }
         paced
     }
 
-    /// A caller with nothing waiting is answered as the socket measured it.
+    /// What the host said it concluded, with a bandwidth or without.
+    fn said(bandwidth_kbps: Option<u32>) -> autodetect::Characteristics {
+        autodetect::Characteristics {
+            bandwidth_kbps,
+            ..Default::default()
+        }
+    }
+
+    /// A round trip with nothing waiting is answered at once, and so is a
+    /// measurement of a caller nothing has been seen or said of.
     #[test]
     fn a_caller_that_keeps_up_is_answered_at_once() {
         let now = Instant::now();
@@ -3101,15 +3223,126 @@ mod tests {
             ),
             Some(b"rtt".to_vec())
         );
-        assert_eq!(
-            paced.answer(measured(50_000), 0, false, Duration::ZERO, now),
-            Some(b"at once".to_vec())
-        );
         let mut fresh = Paced::default();
         assert_eq!(
             fresh.answer(measured(50_000), 30_000, true, Duration::ZERO, now),
             Some(b"at once".to_vec()),
-            "no pace read yet"
+            "nothing seen of the caller, and nothing said by the host"
+        );
+    }
+
+    /// Before the caller has composed anything a measurement says what the host
+    /// believed already, and no bandwidth said, or none at all, changes that.
+    #[test]
+    fn a_caller_not_yet_seen_is_measured_as_the_host_believes() {
+        let now = Instant::now();
+        let mut paced = Paced::default();
+        paced.concluded(said(Some(512)));
+        paced.concluded(said(None));
+        paced.concluded(said(Some(0)));
+        let reply = paced
+            .answer(measured(25_600), 0, false, Duration::ZERO, now)
+            .unwrap();
+        assert_eq!(paced_millis(&reply), 400, "25.6 KB at 512 kbit/s");
+    }
+
+    /// What the host concluded while the connection was made is where a paced
+    /// session begins, and nothing to one that says what arrived here.
+    #[test]
+    fn a_conclusion_before_the_session_holds_only_a_paced_one() {
+        let now = Instant::now();
+        let mut paced = Paced::beginning(true, Some(512));
+        let reply = paced.answer(measured(25_600), 0, false, Duration::ZERO, now);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(400));
+        let mut unpaced = Paced::beginning(false, Some(512));
+        assert_eq!(
+            unpaced.answer(measured(25_600), 0, false, Duration::ZERO, now),
+            Some(b"at once".to_vec())
+        );
+    }
+
+    /// What the caller has shown lifts what a measurement may say above what the
+    /// host believes, for as long as it was seen within the window, and no faster
+    /// than a page says when it composed.
+    #[test]
+    fn a_measurement_says_no_more_than_the_caller_has_shown() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut paced = Paced::default();
+        paced.concluded(said(Some(512)));
+        // 100 KB in 100 ms, with nothing waiting behind it: a megabyte a second.
+        paced.composed(100_000, at(0), false, at(100));
+        let reply = paced.answer(measured(50_000), 0, false, Duration::ZERO, at(150));
+        assert_eq!(reply.as_deref().map(paced_millis), Some(50));
+        assert_eq!(paced.pace(at(150)), None, "which is not its pace");
+
+        // Slower than the host believes says nothing less than it believes.
+        let mut slow = Paced::default();
+        slow.concluded(said(Some(8000)));
+        slow.composed(100_000, at(0), false, at(1000));
+        let reply = slow.answer(measured(50_000), 0, false, Duration::ZERO, at(1000));
+        assert_eq!(reply.as_deref().map(paced_millis), Some(50), "at 8 Mbit/s");
+
+        // Composed in the turn the one before it was: 20 ms, not none.
+        paced.composed(100_000, at(0), false, at(160));
+        paced.composed(100_000, at(0), false, at(160));
+        let reply = paced.answer(measured(50_000), 0, false, Duration::ZERO, at(170));
+        assert_eq!(reply.as_deref().map(paced_millis), Some(10));
+
+        // Long after, only what the host believes is left.
+        let late = at(160) + PACE_WINDOW + Duration::from_millis(1);
+        let reply = paced.answer(measured(50_000), 0, false, Duration::ZERO, late);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(782));
+    }
+
+    /// A measurement says no more than its ceiling to the millisecond: a part of
+    /// one is a whole one, or a short measurement would say half as much again.
+    #[test]
+    fn a_measurement_is_rounded_to_the_slower_millisecond() {
+        let now = Instant::now();
+        let mut paced = Paced::default();
+        paced.concluded(said(Some(16_000)));
+        // 5 KB at 16 Mbit/s is 2.5 ms: 3 says 13.3 Mbit/s, where 2 says 20.
+        let reply = paced.answer(measured(5_000), 0, false, Duration::ZERO, now);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(3));
+        // 6 KB is 3 ms, and no more.
+        let reply = paced.answer(measured(6_000), 0, false, Duration::ZERO, now);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(3));
+    }
+
+    /// A frame handed over in runs is on its way from the first of them, and the
+    /// frame after it from its own.
+    #[test]
+    fn a_frame_in_runs_is_timed_from_its_first() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut passed = PassedFrames::default();
+        passed.handed(100_000, None, at(0));
+        passed.handed(1_000, Some(7), at(800));
+        passed.handed(500, Some(8), at(900));
+        let owed: Vec<_> = passed.owed.iter().copied().collect();
+        assert_eq!(
+            owed,
+            [(7, 101_000, at(0), at(800)), (8, 500, at(900), at(900))]
+        );
+        // Composed 20 ms after its last run, it was taken at a megabit a second,
+        // not at the forty it would be from that run.
+        let mut paced = Paced::default();
+        paced.composed(101_000, at(0), false, at(820));
+        assert!(paced.shown(at(820)).is_some_and(|shown| shown < 125_000.0));
+    }
+
+    /// A measurement that took longer here than the ceiling says is sent as it
+    /// was measured.
+    #[test]
+    fn a_measurement_slower_than_its_ceiling_is_sent_as_measured() {
+        let now = Instant::now();
+        let mut paced = Paced::default();
+        paced.concluded(said(Some(512)));
+        assert_eq!(
+            paced.answer(measured(64), 0, false, Duration::ZERO, now),
+            Some(b"at once".to_vec()),
+            "64 bytes in 2 ms is slower than 512 kbit/s"
         );
     }
 
@@ -3171,9 +3404,11 @@ mod tests {
             Some(now + Duration::from_millis(80)),
             "the distance alone"
         );
+        let measurement = paced.answer(measured(50_000), 0, false, distance, now);
         assert_eq!(
-            paced.answer(measured(50_000), 0, false, distance, now),
-            Some(b"at once".to_vec())
+            measurement.as_deref().map(paced_millis),
+            Some(500),
+            "sent at once, saying what the caller has shown and not its distance"
         );
 
         assert_eq!(
@@ -3204,7 +3439,8 @@ mod tests {
         let mut paced = Paced::default();
         for i in 0..5 {
             // Each frame composed with nothing behind it, a second apart.
-            paced.composed(10_000, false, start + Duration::from_secs(i));
+            let composed = start + Duration::from_secs(i);
+            paced.composed(10_000, composed, false, composed);
         }
         assert_eq!(paced.pace(start + Duration::from_secs(4)), None);
     }
@@ -3235,13 +3471,28 @@ mod tests {
         );
     }
 
+    /// A frame of no bytes says whether the caller is behind after it: one that
+    /// caught up on it is not read as seconds over the next frame, a quiet
+    /// desktop later.
+    #[test]
+    fn a_frame_that_drew_nothing_ends_being_behind() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut paced = Paced::default();
+        paced.composed(10_000, at(0), true, at(100));
+        paced.composed(0, at(0), false, at(101));
+        paced.composed(1_000, at(1900), false, at(1901));
+        assert!(paced.samples.is_empty(), "nothing waited behind anything");
+        assert_eq!(paced.pace(at(1901)), None);
+    }
+
     /// Time with nothing composed is no pace at all, not a pace of nothing.
     #[test]
     fn nothing_composed_is_no_pace() {
         let start = Instant::now();
         let mut paced = Paced::default();
         for i in 0..4 {
-            paced.composed(0, true, start + Duration::from_millis(100 * i));
+            paced.composed(0, start, true, start + Duration::from_millis(100 * i));
         }
         assert_eq!(paced.pace(start + Duration::from_millis(300)), None);
     }
@@ -3271,7 +3522,7 @@ mod tests {
                 1,
                 "frame {frame} acknowledged at once"
             );
-            paced.composed(100_000, passed.behind(now), now);
+            paced.composed(100_000, now, passed.behind(now), now);
             passed.handed(100_000, Some(frame + 4), at(50 * u64::from(frame + 4)));
         }
         assert_eq!(paced.pace(at(1100)), None);
