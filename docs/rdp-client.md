@@ -110,9 +110,9 @@ says nothing of them. With `Connect::autodetect`
 client claims the detection in the core data, leaves `connectionType` for the
 host to detect, asks for and joins the message channel, and answers each
 measurement. With `Connect::paced`, a session with H.264, it answers at the
-page's pace (`Paced` in `session.rs`), or with what arrived on
-its own connection when nothing waits for the page, each round trip held for the
-page's distance either way. Without it, it answers at
+page's pace (`Paced` in `session.rs`), or, when nothing waits for the page, with
+what arrived on its own connection as far as the page has shown or the host
+already believes, each round trip held for the page's distance either way. Without it, it answers at
 once with what arrived on its own connection. Beside it,
 `Connect::multitransport` sends `CS_MULTITRANSPORT`
 ([MS-RDPBCGR section
@@ -246,7 +246,8 @@ Neither figure is what a video costs; a real one is the last case below:
   frame still waiting for it was handed over at least its distance ago. Answered at once on an idle link, a round trip
   timed only the hop to the host, and a page far from the gateway read as next to
   the host. A bandwidth measurement for a caller with nothing waiting says what
-  arrived here, and everything stays on TCP. Nothing waits on the host. A first
+  arrived here, up to a ceiling (below), and everything stays on TCP. Nothing
+  waits on the host. A first
   version, which held each reply until the caller had composed the frames before it, stalled a
   host drawing H.264 by region: the host held a frame's end for the reply, and
   the reply waited for that frame.
@@ -282,6 +283,51 @@ Neither figure is what a video costs; a real one is the last case below:
     ([The pipeline, passed on](#the-pipeline-passed-on)), the unlimited page got
     30 frames a second at 28.6 KB, every H.264 region at 22, with the host told
     a median of 83 Mbit/s, and the 1 Mbit/s page 16.5 a second at 6.3 KB.
+  - **With no pace known, no more than the page has shown.** A page with
+    nothing waiting has no pace to read, and that is not a page known to be
+    fast. The host believes a fast answer at once and forgets it slowly. It
+    opens with bursts that grow while each is answered quickly, 3 KB to 40 KB
+    inside a second, before the page has composed anything. Answered as they
+    arrived here, a millisecond each, on `windows-ent-sandbox` with a
+    full-screen video at 1920x980 and a page on 1 Mbit/s it concluded up to
+    24 Mbit/s before the video began, and was still at 4 after fourteen
+    seconds of answers at the page's pace. The stream stayed near 1 Mbit/s
+    whatever it believed. What changed was the frames: one or two a second of
+    50 to 150 KB at 15 Mbit/s and over, twelve of 9 KB at 1 to 3. Ten sessions
+    drew 3.3 to 12.7 frames a second, five of them under 8. So with no pace
+    known a measurement says no more than the greater of two things. One is
+    the fastest the page was seen to take anything in the last two seconds,
+    each thing over no less than 20 ms, which is as finely as a page says when
+    it composed. The other is the bandwidth the host last said it had
+    concluded. What the host believes is then neither raised on no evidence
+    nor lowered on none, and the page raises it by what it takes.
+    - **1 Mbit/s page:** the host's bursts stayed at 3 to 6 KB and its conclusion
+      rose from 512 kbit/s to 1.0 to 1.2 Mbit/s and stayed. Nineteen sessions
+      drew 10.4 to 12.7 frames a second at 8.4 to 10.1 KB. 150 ms away, 10.3
+      and 11.1.
+    - **4 Mbit/s page:** 19.4 to 23.0 frames a second at 17 to 19 KB, where it
+      had drawn 16.5 and 17.8 at 22 to 26 KB.
+    - **Unlimited page:** the conclusion took a few seconds to pass 20 Mbit/s
+      and reached 20 to 50, where it had passed 100 at once. In the sessions
+      the host kept up in, the stream was the same either way: 12.6 to
+      12.8 Mbit/s at 29 frames a second. In the others it drew 13 to 25 frames
+      a second while it believed several times what it sent: three sessions of
+      nine without the ceiling and five of eleven with it, too few to tell the
+      two apart. A page
+      that takes 30 ms to decode each frame got 28 to 30 frames a second at
+      9.3 to 12.9 Mbit/s, and 150 ms away 30 at 12.9.
+    - **The value a client may state is not taken.** A Network Characteristics
+      Sync ([MS-RDPBCGR section
+      2.2.14.2.3](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPBCGR.pdf))
+      states a bandwidth outright, for a client reconnecting. Sent in place of
+      every answer with 3000 or 500 kbit/s, the host drew the same 1.4 to
+      1.6 Mbit/s for an unlimited page either way.
+    - **A frame that draws nothing still says where the page is.** It takes
+      the page no time, but whether the page is behind after it is what the
+      next frame is read by. Left out, a page that had caught up stayed behind
+      through the quiet that followed, the next small frame read as seconds in
+      the composing, one round trip was held 56 to 64 s for a pace of a few
+      hundred bytes a second, and the host drew nothing more.
   - **The same host over a LAN, by region.** Without the change, its H.264
     regions were at 25 and 33 and its Progressive first passes mostly at quality
     50, at 7 Mbit/s. With it, every H.264 region was at 25 and every first pass
