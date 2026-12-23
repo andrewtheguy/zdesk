@@ -41,10 +41,9 @@
 //!   [`THROTTLE_ENV`] the host is told of the slow link as well as finding it. Run
 //!   with `RUST_LOG=info,zdesk::rdp_client=debug` to see what was measured and
 //!   what the host concluded.
-//! - [`MULTITRANSPORT_ENV`] claims reliable UDP with Soft-Sync ([MS-RDPBCGR]
-//!   2.2.1.3.8) and turns down every offer of it the host makes (2.2.15), so the
-//!   session stays on TCP: whether a host draws differently for a client that
-//!   offers UDP, apart from using it. `RUST_LOG=info` shows the offers.
+//! - [`MULTITRANSPORT_ENV`] says which UDP transports the client takes, which is
+//!   none ([MS-RDPBCGR] 2.2.1.3.8), so the session stays on TCP: a host that takes
+//!   the detection as well then rate-controls its H.264 to what it is told.
 //! - [`SIZE_ENV`], `WIDTHxHEIGHT`, is the desktop asked for, 1280x800 without
 //!   it.
 //! - [`PACED_ENV`] set to `0` is a session that does not show the host the page's
@@ -561,7 +560,7 @@ async fn a_real_host_draws_for_a_slow_client() {
         )
     });
     println!(
-        "rdp_link_probe: {name}, {}x{}, h264 {h264:?}, autodetect {autodetect}, udp offered {multitransport}, paced {paced}, throttle {throttled:?}, acks held {ack_delay:?}, {}s",
+        "rdp_link_probe: {name}, {}x{}, h264 {h264:?}, autodetect {autodetect}, transports stated {multitransport}, paced {paced}, throttle {throttled:?}, acks held {ack_delay:?}, {}s",
         size.0,
         size.1,
         run.as_secs()

@@ -492,10 +492,10 @@ fn connect_config(
         // the detection alone changes nothing a Windows host draws.
         autodetect: config.egfx(),
         // A pipeline with H.264 is drawn for the page's link: the host
-        // rate-controls its H.264 for a client that also claims UDP, the claim
-        // turned down when the host takes it up, and the session answers the
+        // rate-controls its H.264 for a client that also says which UDP transports
+        // it takes, though it takes none, and the session answers the
         // detection at the page's pace and leaves the host's socket unread while
-        // the page is behind. High quality claims none, answers with what its own
+        // the page is behind. High quality says nothing of UDP, answers with what its own
         // connection measures, and its socket is read as it comes.
         multitransport: plan.rdp_h264,
         paced: plan.rdp_h264,

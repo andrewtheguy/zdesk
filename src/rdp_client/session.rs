@@ -113,9 +113,9 @@ pub struct Connect {
     /// by every session that passes its pipeline, as MS-RDPBCGR 2.2.1.3.2 requires
     /// of one that offers it; alone it changes nothing a Windows host draws.
     pub autodetect: bool,
-    /// Whether to claim reliable UDP with Soft-Sync, and turn down every offer of it
-    /// the host then makes ([`super::proto::multitransport`]), so the session stays on TCP.
-    /// With [`Connect::autodetect`], it is what makes a Windows host rate-control its
+    /// Whether to say which UDP transports this client takes (MS-RDPBCGR 2.2.1.3.8),
+    /// which is none, so the host offers none and the session stays on TCP.
+    /// With [`Connect::autodetect`], saying so is what makes a Windows host rate-control its
     /// H.264 to the link the detection reports, and send each RemoteFX Progressive
     /// tile whole at its full quality over a fast one.
     pub multitransport: bool,
@@ -1778,24 +1778,18 @@ impl<'a> Active<'a> {
                 self.silence.expect(said.silence());
                 return Ok(());
             }
-            let reply = match connect::turned_down(&mut self.detector, payload)? {
-                Some(reply) => Some(reply),
-                None => {
-                    let answer = connect::heard(&mut self.detector, payload)?;
-                    let now = Instant::now();
-                    // At the caller's pace, or as this connection measured it.
-                    let (owed, behind, distance) = match self.caller_paced {
-                        true => (
-                            self.passed.owed_bytes,
-                            self.passed.behind(now),
-                            self.passed.distance,
-                        ),
-                        false => (0, false, Duration::ZERO),
-                    };
-                    self.paced.answer(answer, owed, behind, distance, now)
-                }
+            let answer = connect::heard(&mut self.detector, payload)?;
+            let now = Instant::now();
+            // At the caller's pace, or as this connection measured it.
+            let (owed, behind, distance) = match self.caller_paced {
+                true => (
+                    self.passed.owed_bytes,
+                    self.passed.behind(now),
+                    self.passed.distance,
+                ),
+                false => (0, false, Duration::ZERO),
             };
-            if let Some(reply) = reply {
+            if let Some(reply) = self.paced.answer(answer, owed, behind, distance, now) {
                 self.answer_message(&reply).await?;
             }
             return Ok(());
