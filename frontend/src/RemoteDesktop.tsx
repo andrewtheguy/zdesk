@@ -176,9 +176,9 @@ function SessionCovers({
       {/* A display's tab whose session's page has gone: closed, reloading, or
           its socket dropped. The display is live and takes input for as long as
           the gateway keeps the session for that page, so this covers none of it
-          and takes no pointer, and says what ends it. Under the cover of a
-          gateway that has stopped answering, whose last word this is. */}
-      {pageAway && !stopped && (
+          and takes no pointer, and says what ends it. Never under the cover
+          below: a tab is watched for neither thing that raises it. */}
+      {pageAway && (
         <div className="page-away" role="alert">
           <span className="page-away-what">{t("status.pageAway")}</span>
           <span className="status-hint">{t("status.pageAway.hint")}</span>
