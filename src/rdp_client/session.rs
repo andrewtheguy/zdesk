@@ -720,6 +720,22 @@ const PACE_SAMPLE: Duration = Duration::from_millis(200);
 const SHOWN_QUICKEST: Duration = Duration::from_millis(20);
 
 impl Paced {
+    /// As a session begins: what the host `concluded` while the connection was
+    /// made, in kbit/s, is what it believes still. Only of a caller answered at
+    /// its pace: a session that is not says what arrived here all its life, and
+    /// would be held to that first conclusion for all of it, with nothing read
+    /// of its caller to lift it.
+    fn beginning(caller_paced: bool, concluded: Option<u32>) -> Self {
+        let mut paced = Self::default();
+        if caller_paced {
+            paced.concluded(autodetect::Characteristics {
+                bandwidth_kbps: concluded,
+                ..Default::default()
+            });
+        }
+        paced
+    }
+
     /// The caller composed `bytes`, the first of which `reached` it when they
     /// did (handed over, and its distance after), and is `behind` after.
     ///
@@ -1614,13 +1630,7 @@ impl<'a> Active<'a> {
             detector,
             ..
         } = connected;
-        // What the host concluded while the connection was made is what it
-        // believes as the session begins.
-        let mut paced = Paced::default();
-        paced.concluded(autodetect::Characteristics {
-            bandwidth_kbps: detector.bandwidth_kbps(),
-            ..Default::default()
-        });
+        let paced = Paced::beginning(config.paced, detector.bandwidth_kbps());
         Self {
             frames,
             silence: Silence::new(ear),
@@ -3234,6 +3244,21 @@ mod tests {
             .answer(measured(25_600), 0, false, Duration::ZERO, now)
             .unwrap();
         assert_eq!(paced_millis(&reply), 400, "25.6 KB at 512 kbit/s");
+    }
+
+    /// What the host concluded while the connection was made is where a paced
+    /// session begins, and nothing to one that says what arrived here.
+    #[test]
+    fn a_conclusion_before_the_session_holds_only_a_paced_one() {
+        let now = Instant::now();
+        let mut paced = Paced::beginning(true, Some(512));
+        let reply = paced.answer(measured(25_600), 0, false, Duration::ZERO, now);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(400));
+        let mut unpaced = Paced::beginning(false, Some(512));
+        assert_eq!(
+            unpaced.answer(measured(25_600), 0, false, Duration::ZERO, now),
+            Some(b"at once".to_vec())
+        );
     }
 
     /// What the caller has shown lifts what a measurement may say above what the
