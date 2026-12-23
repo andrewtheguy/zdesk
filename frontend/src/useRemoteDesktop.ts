@@ -782,6 +782,11 @@ export function useRemoteDesktop(
   // gateway's `hostSilent`. Reset at every attach and with the desktop: a
   // reattach while it holds is told again.
   const [hostSilent, setHostSilent] = useState(false);
+  // The session's page is away from the gateway — the gateway's `pageAway`,
+  // said to a display's tab alone. Reset with each display socket: one that
+  // attaches while it holds is told again. Nothing is held back for it, since
+  // the picture is live and input still lands where it shows.
+  const [pageAway, setPageAway] = useState(false);
   // This page's own link to the gateway has stopped answering (linkWatch.ts).
   const [linkStopped, setLinkStopped] = useState(false);
   const linkWatchRef = useRef<LinkWatch | null>(null);
@@ -1782,6 +1787,7 @@ export function useRemoteDesktop(
       setRemoteResizing(false);
       setScreenUnavailable(false);
       setPictureWithheld(false);
+      setPageAway(false);
       paintSocket = socket;
       socket.binaryType = "arraybuffer";
       displayWs = socket;
@@ -2572,6 +2578,9 @@ export function useRemoteDesktop(
           break;
         case "hostSilent":
           setHostSilent(msg.active);
+          break;
+        case "pageAway":
+          setPageAway(msg.active);
           break;
         case "pong":
           linkWatchRef.current?.pong(msg.n);
@@ -3530,6 +3539,8 @@ export function useRemoteDesktop(
     // The remote, or this page's link to the gateway, has stopped answering.
     hostSilent,
     linkStopped,
+    // A display's tab whose session's page is away from the gateway.
+    pageAway,
     viewOnly,
     setViewOnly,
     onLocalShortcut,

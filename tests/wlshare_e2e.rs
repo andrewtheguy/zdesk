@@ -548,6 +548,23 @@ const ALL_DISPLAYS: u64 = 0xffff_ffff;
 /// the session's socket and what it was told, and the tab's the same. The first
 /// output is 2048x1536 at 2x and the second 1280x960 at 2x.
 async fn all_displays_with_the_tab(vnc_port: u16) -> (common::Ws, View, common::Socket, View) {
+    let (_browser, ws, view, tab, shown) = all_displays_in_a_browser(vnc_port).await;
+    (ws, view, tab, shown)
+}
+
+/// The browser a session is in: the gateway it reaches, its login cookie and
+/// the token its session's page holds.
+struct Browser {
+    addr: SocketAddr,
+    cookie: String,
+    token: String,
+}
+
+/// [`all_displays_with_the_tab`], with the browser that holds the session, for
+/// what its page does next.
+async fn all_displays_in_a_browser(
+    vnc_port: u16,
+) -> (Browser, common::Ws, View, common::Socket, View) {
     let addr = spawn_app(vnc_port).await;
     let cookie = common::login(addr).await;
     let token = common::claim_session(addr, &cookie).await;
@@ -613,7 +630,72 @@ async fn all_displays_with_the_tab(vnc_port: u16) -> (common::Ws, View, common::
             shown.sizes
         )
     });
-    (ws, view, tab, shown)
+    let browser = Browser {
+        addr,
+        cookie,
+        token,
+    };
+    (browser, ws, view, tab, shown)
+}
+
+/// Read display 2's socket, acknowledging what it paints, until it says whether
+/// the session's page is away.
+async fn page_away(tab: &mut common::Socket) -> bool {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            match tab
+                .next()
+                .await
+                .expect("display 2's socket closed")
+                .expect("websocket receive")
+            {
+                Message::Text(text) => {
+                    let msg: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    if msg["type"] == "pageAway" {
+                        return msg["active"].as_bool().expect("pageAway says whether");
+                    }
+                }
+                Message::Binary(frame) => tab
+                    .send(Message::text(common::paint_ack(&frame)))
+                    .await
+                    .expect("acknowledge a batch"),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("display 2's socket said nothing of the session's page")
+}
+
+/// The second display's tab is told on its own socket when the session's page
+/// goes, and when it is back: its socket stays open and its output goes on being
+/// sent through the reattach grace, so nothing else tells it.
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn the_second_outputs_tab_is_told_while_the_sessions_page_is_away() {
+    common::init_logging();
+    let (_container, vnc_port) = start_wlshare().await;
+    let (browser, mut ws, _view, mut tab, _shown) = all_displays_in_a_browser(vnc_port).await;
+    let Browser {
+        addr,
+        cookie,
+        token,
+    } = browser;
+
+    ws.close().await.expect("close the session's sockets");
+    assert!(page_away(&mut tab).await, "the session's page went");
+
+    // The page comes back as a reload does: its token reclaims the session, and
+    // its two sockets attach to the engine that kept running.
+    let (status, body) =
+        common::post_session(addr, &cookie, &format!(r#"{{"sessionId":"{token}"}}"#)).await;
+    assert_eq!(status, 200, "the page's reclaim failed: {body}");
+    let token = serde_json::from_str::<serde_json::Value>(&body).unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let _ws = common::connect_ws(addr, &token, &cookie).await;
+    assert!(!page_away(&mut tab).await, "the session's page is back");
 }
 
 #[tokio::test]

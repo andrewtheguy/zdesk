@@ -480,6 +480,8 @@ export const zhTW: Messages = {
   "status.notResponding.remote": "遠端沒有回應",
   "status.notResponding.gateway": "閘道沒有回應",
   "status.notResponding.hint": "恢復回應前，輸入會先暫停傳送。",
+  "status.pageAway": "工作階段所在的分頁已關閉或中斷連線",
+  "status.pageAway.hint": "該分頁若未在一分鐘內恢復，工作階段就會結束。",
   "status.resizing": "正在調整大小…",
   "status.screenUnavailable": "無法使用螢幕",
   "status.screenUnavailable.hint":

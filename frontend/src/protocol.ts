@@ -442,6 +442,13 @@ export type ControlMsg =
   // sends no input until it does. From an RDP host, by its heartbeat, and a Mac,
   // by its own; pushed by the gateway and again on reattach while it holds.
   | { type: "hostSilent"; active: boolean }
+  // The page holding the session has no session socket attached: true once it
+  // has gone, closed, reloading or its socket dropped, and false when it is
+  // back. Sent to a display's tab alone, on its display socket, and again to
+  // one that attaches while it holds. The gateway keeps the session for the
+  // page for a minute and ends it then, so the tab says so over its desktop,
+  // which stays live under it.
+  | { type: "pageAway"; active: boolean }
   // The gateway's answer to `ping`, on the socket it came on.
   | { type: "pong"; n: number }
   // Why the desktop the `resize` before this describes has no picture, or null
