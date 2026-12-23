@@ -475,7 +475,7 @@ export const zhCN: Messages = {
   "status.notResponding.gateway": "网关没有响应",
   "status.notResponding.hint": "恢复响应前，输入会暂缓发送。",
   "status.pageAway": "会话所在的标签页已关闭或断开连接",
-  "status.pageAway.hint": "该标签页若未在一分钟内恢复，会话就会结束。",
+  "status.pageAway.hint": "该标签页离开满一分钟后若仍未恢复，会话就会结束。",
   "status.resizing": "正在调整尺寸…",
   "status.screenUnavailable": "屏幕不可用",
   "status.screenUnavailable.hint":

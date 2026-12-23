@@ -3554,10 +3554,12 @@ display socket, true once no session socket is attached and false once one is
 again, and said at once to a tab that attaches meanwhile. A page whose newer socket
 replaces its last was never away, and nothing is said. The tab shows it as a
 notice at the top of its desktop: that the session's tab is closed or
-disconnected, and that the session ends unless it is back within a minute. It
-covers nothing and holds nothing back, unlike the cover over a remote that has
-stopped answering ([Liveness](#liveness)): the picture under it is live, and
-input lands where it shows. An engine that does not resume, one passing an RDP
+disconnected, and that the session ends a minute after it went unless it comes
+back, which holds for a tab that attaches late in the grace as for one there
+from its start. It covers nothing and holds nothing back, unlike the cover over
+a remote that has stopped answering ([Liveness](#liveness)): the picture under
+it is live, and input lands where it shows. It stands down while the tab shows
+a video error, whose banner has the same place. An engine that does not resume, one passing an RDP
 host's pipeline, ends as the page goes, and its tab says the display is not
 available.
 

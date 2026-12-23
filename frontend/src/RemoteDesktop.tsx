@@ -177,7 +177,9 @@ function SessionCovers({
           its socket dropped. The display is live and takes input for as long as
           the gateway keeps the session for that page, so this covers none of it
           and takes no pointer, and says what ends it. Never under the cover
-          below: a tab is watched for neither thing that raises it. */}
+          below: a tab is watched for neither thing that raises it. It stands
+          down for the video banner, which is shown in the same place and has
+          the one action the tab can take. */}
       {pageAway && (
         <div className="page-away" role="alert">
           <span className="page-away-what">{t("status.pageAway")}</span>
@@ -605,7 +607,7 @@ export default function RemoteDesktop({
           activeDisplayId={activeDisplayId}
           onSelectDisplay={selectDisplay}
           stopped={stoppedAnswering(linkStopped, hostSilent)}
-          pageAway={pageAway}
+          pageAway={pageAway && !videoError}
         />
       )}
 

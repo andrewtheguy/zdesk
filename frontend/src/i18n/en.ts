@@ -500,7 +500,7 @@ export const en = {
   "status.notResponding.hint": "Input is held until it responds.",
   "status.pageAway": "The session's tab is closed or disconnected",
   "status.pageAway.hint":
-    "The session ends unless that tab is back within a minute.",
+    "The session ends a minute after that tab went, unless it comes back.",
   "status.resizing": "Resizing…",
   "status.screenUnavailable": "Screen not available",
   "status.screenUnavailable.hint":
