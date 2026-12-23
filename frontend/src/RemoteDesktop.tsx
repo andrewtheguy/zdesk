@@ -101,12 +101,9 @@ function SessionCovers({
   activeDisplayId,
   onSelectDisplay,
   stopped,
-  pageAway,
 }: {
   // What has stopped answering, null while everything does.
   stopped: "gateway" | "remote" | null;
-  // A display's tab whose session's page is away from the gateway.
-  pageAway: boolean;
   resizing: boolean;
   unavailable: boolean;
   withheld: boolean;
@@ -171,20 +168,6 @@ function SessionCovers({
           activeDisplayId={activeDisplayId}
           onSelectDisplay={onSelectDisplay}
         />
-      )}
-
-      {/* A display's tab whose session's page has gone: closed, reloading, or
-          its socket dropped. The display is live and takes input for as long as
-          the gateway keeps the session for that page, so this covers none of it
-          and takes no pointer, and says what ends it. Never under the cover
-          below: a tab is watched for neither thing that raises it. It stands
-          down for the video banner, which is shown in the same place and has
-          the one action the tab can take. */}
-      {pageAway && (
-        <div className="page-away" role="alert">
-          <span className="page-away-what">{t("status.pageAway")}</span>
-          <span className="status-hint">{t("status.pageAway.hint")}</span>
-        </div>
       )}
 
       {stopped && <NotResponding what={stopped} />}
@@ -607,9 +590,26 @@ export default function RemoteDesktop({
           activeDisplayId={activeDisplayId}
           onSelectDisplay={selectDisplay}
           stopped={stoppedAnswering(linkStopped, hostSilent)}
-          pageAway={pageAway && !videoError}
         />
       )}
+
+      {/* A display's tab whose session's page has gone: closed, reloading, or
+          its socket dropped. The display is live and takes input for as long as
+          the gateway keeps the session for that page, so this covers none of it
+          and takes no pointer, and says what ends it. It is up from the tab's
+          socket attaching and not from its display's first size, which a tab
+          opened while the page is away may wait on with the grace running. It
+          stands down for the video banner, which is shown in the same place
+          and has the one action the tab can take. */}
+      {pageAway &&
+        !videoError &&
+        mode === "desktop" &&
+        status === "connected" && (
+          <div className="page-away" role="alert">
+            <span className="page-away-what">{t("status.pageAway")}</span>
+            <span className="status-hint">{t("status.pageAway.hint")}</span>
+          </div>
+        )}
 
       {showStatus && (
         <StatusOverlay
