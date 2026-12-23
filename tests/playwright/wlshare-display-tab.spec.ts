@@ -5,8 +5,10 @@
 // where the drawer's link and the tab are, under the gateway's base path when it
 // has one; that the tab's display socket names the second display and is sent
 // its own picture, from wlshare's second connection; that the link finds the tab
-// already open by its name rather than opening another; and that another tab
-// asking for the display is told it is in use. Nothing here looks at a pixel.
+// already open by its name rather than opening another; that another tab
+// asking for the display is told it is in use; and that the tab is told, and
+// says, when the session's page has gone and when it is back. Nothing here looks
+// at a pixel.
 //
 // It needs a gateway whose local config names a live wlshare target asked for
 // two outputs (`virtual_displays = 2`, wlshare on sway), served at the root or
@@ -35,11 +37,17 @@ interface Displays {
   controlTypes: Map<number, string[]>;
   /** How many binary frames each display's sockets carried. */
   binary: Map<number, number>;
+  /** Each `pageAway` a display's sockets carried, in arrival order. */
+  pageAway: boolean[];
 }
 
 /// Watch every display socket a page opens. Registered before navigation.
 function watchDisplays(page: Page): Displays {
-  const seen: Displays = { controlTypes: new Map(), binary: new Map() };
+  const seen: Displays = {
+    controlTypes: new Map(),
+    binary: new Map(),
+    pageAway: [],
+  };
   page.on("websocket", (ws) => {
     const url = gatewayUrl(ws.url());
     if (url.pathname !== "/ws/display") {
@@ -56,6 +64,9 @@ function watchDisplays(page: Page): Displays {
       const message = JSON.parse(payload);
       if (typeof message.type === "string") {
         types.push(message.type);
+      }
+      if (message.type === "pageAway") {
+        seen.pageAway.push(message.active);
       }
     });
   });
@@ -119,6 +130,24 @@ test.describe("a wlshare target over two outputs", () => {
       timeout: 10_000,
     });
     await other.close();
+
+    // The session's page goes, as a tab closed or a link dropped takes it: the
+    // gateway keeps the session for it and the tab's display with it, and tells
+    // the tab, which says so. The page comes back with the token it kept, and
+    // the notice comes down.
+    expect(seen.pageAway).toEqual([]);
+    await page.goto("about:blank");
+    await expect(tab.getByRole("alert")).toContainText(
+      "The session's tab is closed or disconnected",
+      { timeout: 10_000 },
+    );
+    expect(seen.pageAway).toEqual([true]);
+    await page.goto(BASE_URL);
+    await expect(tab.getByRole("alert")).toHaveCount(0, { timeout: 20_000 });
+    expect(seen.pageAway).toEqual([true, false]);
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible({
+      timeout: 20_000,
+    });
     await tab.close();
   });
 });

@@ -115,6 +115,15 @@ is shown beside, the page sends where the pointer is, past any edge, for the
 gateway's engine to hold on a display (unit tested in `src/engine.rs`), without
 judging whether a remote window visibly followed the drag.
 
+`wlshare-display-tab.spec.ts` is a `wlshare` session's second output in a tab
+of its own, opened from the session's page: that the drawer links to the tab
+under the gateway's path, that the tab's display socket names the second
+display and is sent its own size and picture, that the link finds the tab
+already open by its name, and that another tab asking for the display is told
+it is in use. It also sends the session's page away and brings it back, and
+checks that the tab's socket carries `pageAway` each way and the tab's notice
+goes up and comes down with it.
+
 `software-hevc-chrome.spec.ts`, `software-hevc-firefox.spec.ts` and
 `software-hevc-faked.spec.ts` are the software HEVC decoder, which a page
 falls back to by itself where the browser's own decoder refuses a High

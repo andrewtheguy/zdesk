@@ -226,7 +226,8 @@ pub struct Attachment {
 ///
 /// A display socket carries one display's picture and everything that goes with it
 /// ([`ServerMsg::is_display`]); the session socket carries the rest, but for a tab's
-/// clipboard ([`SessionManager::forward_display_clipboard`]). The page holding
+/// clipboard ([`SessionManager::forward_display_clipboard`]) and its word that the
+/// session's page is away ([`ServerMsg::PageAway`]). The page holding
 /// the session opens the first display's beside its session socket, and the RDP
 /// engine's *All displays* lets the same browser open another display's in a tab of
 /// its own (`/display/N`), whose input arrives on it.
@@ -609,6 +610,11 @@ struct DisplaySlot {
     /// slot that keeps the newest, so the pump never waits on the tab's paint and
     /// copies in quick succession leave the tab holding the last.
     clipboard: Option<tokio::sync::watch::Sender<Option<ServerMsg>>>,
+    /// Whether a tab has been told the session's page is away
+    /// ([`State::tell_tabs_of_page`]), which a forwarder says on `event_tx` as
+    /// [`ServerMsg::PageAway`]; `None` for the first display, which is that page's
+    /// own. A slot like [`Self::clipboard`], for its reason.
+    page_away: Option<tokio::sync::watch::Sender<bool>>,
     /// Dropping the slot resolves the socket's receiver, as for [`AudioSlot`];
     /// sent on only to say another tab took the display.
     close: oneshot::Sender<DisplayLetGo>,
@@ -886,6 +892,22 @@ impl State {
         }
     }
 
+    /// Tell each display's tab whether the session's page is away: whether no
+    /// session socket is attached, wherever one has just gone or come. A tab has
+    /// no other word of it, since its own socket and its display's feed go on
+    /// through the reattach grace. Nothing is said where nothing changed, so a
+    /// page whose newer socket replaces its last is never away.
+    fn tell_tabs_of_page(&self) {
+        let away = self.client.is_none();
+        for page_away in self
+            .displays
+            .values()
+            .filter_map(|slot| slot.page_away.as_ref())
+        {
+            page_away.send_if_modified(|said| std::mem::replace(said, away) != away);
+        }
+    }
+
     /// What the reattach grace guards once the browser has gone or been replaced:
     /// the running engine, or a selected session with none, which is one the
     /// browser left while its reattach was starting it over.
@@ -1069,6 +1091,7 @@ impl SessionManager {
             if evicted.is_some() {
                 st.release_held();
             }
+            st.tell_tabs_of_page();
             // An evicted socket is a detach: what the owner's reclaim left
             // running lapses unless it attaches.
             let expiry = if evicted.is_some() {
@@ -1252,6 +1275,7 @@ impl SessionManager {
             // This page's display socket is on its way, if it is not here already.
             st.display_wait = true;
             st.repaint_if_owed();
+            st.tell_tabs_of_page();
             (id, events, superseded, reconnect)
         };
         let attachment = Attachment {
@@ -1422,6 +1446,27 @@ impl SessionManager {
             });
             clipboard
         });
+        let page_away = (display != FIRST_DISPLAY).then(|| {
+            let (page_away, mut latest) = tokio::sync::watch::channel(false);
+            let forward = event_tx.clone();
+            // Ends as the clipboard's does. A page that went and came back before
+            // this looked is not said to have done either.
+            tokio::spawn(async move {
+                let mut said = false;
+                while latest.changed().await.is_ok() {
+                    let active = *latest.borrow_and_update();
+                    if active == said {
+                        continue;
+                    }
+                    said = active;
+                    let msg = AttachEvent::Msg(ServerMsg::PageAway { active });
+                    if forward.send(msg).await.is_err() {
+                        break;
+                    }
+                }
+            });
+            page_away
+        });
         st.displays.insert(
             display,
             DisplaySlot {
@@ -1430,10 +1475,13 @@ impl SessionManager {
                 page,
                 event_tx,
                 clipboard,
+                page_away,
                 close: close_tx,
             },
         );
         info!("session: display {display}'s socket attached");
+        // A tab that opens, or comes back, while the session's page is away.
+        st.tell_tabs_of_page();
         st.repaint_if_owed();
         Ok(DisplayAttachment {
             id,
@@ -2221,6 +2269,8 @@ impl SessionManager {
                 .as_ref()
                 .is_some_and(|engine| !engine.plan.resumes())
                 && st.take_engine();
+            // Whatever tab the engine left is one whose display goes on.
+            st.tell_tabs_of_page();
             (st.bump_epoch_for_detach(), ended)
         };
         if let Some((generation, attachment_epoch)) = expiry {
@@ -4394,6 +4444,89 @@ mod tests {
         // The first display's socket is the session page's, which has the copy on
         // its session socket already.
         assert!(first.events.try_recv().is_err());
+    }
+
+    /// A display's tab is told when the session's page goes and when it is back,
+    /// and at its own attach while the page is away. The page's newer socket
+    /// replacing its last is neither, and the tab's input reaches the engine all
+    /// the while.
+    #[tokio::test]
+    async fn a_tab_of_its_own_is_told_while_the_sessions_page_is_away() {
+        let (mgr, hooks) = manager_with_fake_engine();
+        let token = mgr.claim(false, None, "login").unwrap();
+        let mut att = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
+        expect_picker(&mut att.events).await;
+        let _first = mgr.attach_display("login", FIRST_DISPLAY, None).unwrap();
+        mgr.connect(att.id, "fake", None, Choices::default())
+            .await
+            .unwrap();
+        expect_connected(&mut att.events, "fake").await;
+        let (mut input_rx, frame_tx, _audio, _camera) = hooks.try_recv().unwrap();
+        frame_tx
+            .send(ServerMsg::Displays {
+                active: 0,
+                displays: vec![crate::protocol::DisplayInfo {
+                    id: 1,
+                    label: crate::protocol::DisplayLabel::Number { number: 2 },
+                    detail: crate::protocol::DisplayDetail::None,
+                    main: false,
+                    virtual_display: true,
+                    tab: Some(2),
+                }],
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            recv(&mut att.events).await,
+            AttachEvent::Msg(ServerMsg::Displays { .. })
+        ));
+        let tab = Some(DisplayTab {
+            id: "a",
+            take_over: false,
+        });
+        let mut second = mgr.attach_display("login", 2, tab).unwrap();
+
+        // The page's own next socket, as it reconnects ahead of its last one's close.
+        let again = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
+        tokio::task::yield_now().await;
+        assert!(
+            second.events.try_recv().is_err(),
+            "a tab is told nothing while the session's page is there"
+        );
+
+        mgr.detach(again.id);
+        assert!(matches!(
+            recv(&mut second.events).await,
+            AttachEvent::Msg(ServerMsg::PageAway { active: true })
+        ));
+        mgr.forward_display_input(second.id, ClientMsg::MouseMove { x: 1, y: 2 });
+        let moved = async {
+            loop {
+                if let Some(ClientMsg::OnDisplay { display: 2, input }) = input_rx.recv().await
+                    && matches!(*input, ClientMsg::MouseMove { x: 1, y: 2 })
+                {
+                    break;
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), moved)
+            .await
+            .expect("the tab's input reaches the engine while the page is away");
+
+        // The tab reloading meanwhile is told as it attaches.
+        let mut second = mgr.attach_display("login", 2, tab).unwrap();
+        assert!(matches!(
+            recv(&mut second.events).await,
+            AttachEvent::Msg(ServerMsg::PageAway { active: true })
+        ));
+
+        let token = mgr.claim(false, Some(&token), "login").unwrap();
+        let _back = mgr.attach(&token, None, Decoders::ALL).await.unwrap();
+        assert!(matches!(
+            recv(&mut second.events).await,
+            AttachEvent::Msg(ServerMsg::PageAway { active: false })
+        ));
+        assert!(second.events.try_recv().is_err());
     }
 
     /// A page opens its two sockets together, so the picture an engine starts with

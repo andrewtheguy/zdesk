@@ -1835,6 +1835,15 @@ pub enum ServerMsg {
     /// input until it does. Sent by an engine whose host has a beat to miss, an RDP
     /// host's heartbeat and a Mac's, and again on reattach while it holds.
     HostSilent { active: bool },
+    /// The page holding the session has no session socket attached: `active` is
+    /// true once it has gone, closed, reloading or its socket dropped, and false
+    /// when it is back. Said to a display's tab alone, on its display socket,
+    /// which has no other word of the session's page
+    /// ([`crate::session::SessionManager::attach_display`]): the engine goes on
+    /// through the reattach grace and ends with it, taking the tab's display. The
+    /// tab says so over its desktop and holds nothing back. Written by the session
+    /// layer, never by an engine, and again to a tab that attaches while it holds.
+    PageAway { active: bool },
     /// The answer to [`ClientMsg::Ping`], naming its `n`. Written by the socket
     /// the ping came on, never by an engine.
     Pong { n: u32 },
@@ -2080,6 +2089,9 @@ enum ControlMsg<'a> {
         hevc: bool,
     },
     HostSilent {
+        active: bool,
+    },
+    PageAway {
         active: bool,
     },
     Pong {
@@ -2368,6 +2380,7 @@ impl ServerMsg {
             ServerMsg::HostSilent { active } => {
                 control(&ControlMsg::HostSilent { active: *active })
             }
+            ServerMsg::PageAway { active } => control(&ControlMsg::PageAway { active: *active }),
             ServerMsg::Pong { n } => control(&ControlMsg::Pong { n: *n }),
             ServerMsg::Oversize { cause } => control(&ControlMsg::Oversize { cause: *cause }),
             ServerMsg::AudioFormat {
@@ -3065,6 +3078,12 @@ mod tests {
                     )
                 }
                 None => panic!("hostSilent must be a text frame"),
+            }
+            match (ServerMsg::PageAway { active }).text_frame() {
+                Some(json) => {
+                    assert_eq!(json, format!(r#"{{"type":"pageAway","active":{active}}}"#))
+                }
+                None => panic!("pageAway must be a text frame"),
             }
         }
         match (ServerMsg::Pong { n: 7 }).text_frame() {

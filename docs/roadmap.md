@@ -58,18 +58,6 @@ traces a scroll leaves. Its note and the guide go on recommending it where
 memory is short, on a phone or tablet. The choices offered and how one is
 picked stay as they are.
 
-### A second display's tab that says when the session's page is gone
-
-On `rdp`, `ard-high-performance` and `wlshare` targets with two displays
-([Windows](https://zdesk.dev/guides/zdesk#windows)), when the session's page goes — closed,
-reloading, or its socket dropped — the tab showing the second display carries on
-with no word of it: its input still reaches the remote through the reattach
-grace, and only the engine ending takes the display away. The tab's display
-socket already carries one thing that is the session's rather than the
-display's, the clipboard ([Clipboard](architecture.md#clipboard)). The plan is
-for it to carry whether the session's page is attached too, and for the tab to
-say so over its desktop until the page is back.
-
 ## Under consideration
 
 ### Verifying an RDP host's certificate
