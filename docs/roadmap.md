@@ -266,6 +266,19 @@ layouts that differ only past that level; Safari and Firefox have nothing, so th
 user would choose. A choice kept in the browser, filled in where Chromium can
 tell, is what the gateway would name at each connect.
 
+The other way is to send characters rather than places: the client already
+advertises Unicode keyboard events ([MS-RDPBCGR] 2.2.8.1.2.2.2) and sends none.
+What the browser's layout typed would go out as it is, in a session that exists
+too, from any browser and with no layout to name. It is untried here. A shortcut
+would still need a scancode, so Ctrl+Z from a German keyboard would still redo on
+a US session, and a program that reads keys rather than text may not take the
+characters.
+
+Neither is needed by someone who can add their keyboard to the remote's Windows
+and switch to it there, with Win+Space or from the taskbar. A German keyboard
+added that way to a Windows 11 session that already existed typed y, z, ß and
+Ctrl+Z as its keys say, and still did after a reconnect.
+
 ### zdesk-relay beyond QA
 
 [`zdesk-relay`](../crates/zdesk-relay/README.md) reaches a High Performance Mac
