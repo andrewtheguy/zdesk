@@ -554,13 +554,18 @@ struct PassedFrames {
     /// ([`Input::caller_distance`]); nothing until it is said.
     distance: Duration,
     /// Handed to the caller, which has not said they are composed, each with the
-    /// bytes of its commands and when it was handed over; oldest first.
-    owed: VecDeque<(u32, usize, Instant)>,
+    /// bytes of its commands, when the first run of them was handed over and
+    /// when the last was; oldest first.
+    owed: VecDeque<(u32, usize, Instant, Instant)>,
     /// The bytes of all of those.
     owed_bytes: usize,
     /// The bytes of the runs handed over since the last frame ended, which belong
     /// to the frame that ends next.
     begun_bytes: usize,
+    /// When the first of those runs was handed over. A frame in several runs
+    /// is on its way to the caller from the first: timed from its last, 100 KB
+    /// that took a slow page 800 ms would read as taken in the moment after.
+    begun: Option<Instant>,
     /// Composed, and not acknowledged to the host yet; oldest first.
     kept: VecDeque<u32>,
     /// How many have been acknowledged, which each acknowledgement reports as
@@ -577,8 +582,8 @@ impl PassedFrames {
     fn waiting(&self, now: Instant) -> (usize, usize) {
         self.owed
             .iter()
-            .take_while(|(_, _, handed)| now.saturating_duration_since(*handed) >= self.distance)
-            .fold((0, 0), |(frames, bytes), (_, size, _)| {
+            .take_while(|(.., handed)| now.saturating_duration_since(*handed) >= self.distance)
+            .fold((0, 0), |(frames, bytes), (_, size, ..)| {
                 (frames + 1, bytes + size)
             })
     }
@@ -599,10 +604,12 @@ impl PassedFrames {
     /// ends one.
     fn handed(&mut self, bytes: usize, frame: Option<u32>, now: Instant) {
         self.begun_bytes = self.begun_bytes.saturating_add(bytes);
+        let begun = *self.begun.get_or_insert(now);
         if let Some(frame) = frame {
             let bytes = std::mem::take(&mut self.begun_bytes);
+            self.begun = None;
             self.owed_bytes = self.owed_bytes.saturating_add(bytes);
-            self.owed.push_back((frame, bytes, now));
+            self.owed.push_back((frame, bytes, begun, now));
         }
     }
 
@@ -622,7 +629,7 @@ impl PassedFrames {
         let Some(through) = self.owed.iter().position(|(owed, ..)| *owed == frame) else {
             return Vec::new();
         };
-        for (frame, bytes, _) in self.owed.drain(..=through) {
+        for (frame, bytes, ..) in self.owed.drain(..=through) {
             self.owed_bytes -= bytes;
             self.kept.push_back(frame);
         }
@@ -672,8 +679,10 @@ impl PassedFrames {
 /// page's pace, and meanwhile drew one or two frames a second of 50 to 150 KB
 /// where it draws twelve of 9 KB. So with no pace known a measurement says no
 /// more than the caller has shown ([`Self::shown`]) or the host already believes
-/// ([`Self::concluded`]), whichever is more: what the host believes is neither
-/// raised on no evidence nor lowered on none.
+/// ([`Self::concluded`]), whichever is more, so that what the host believes is
+/// not raised on no evidence. No more to the millisecond, which is all an answer
+/// says: rounded to the faster one, 3 KB at 512 kbit/s said 520, the host said
+/// 519 back, and what it believed crept up answer by answer with nothing shown.
 ///
 /// Behind is more than a frame owed: a frame handed to a caller 150 ms away is
 /// owed for 150 ms on any link. Read as its pace, a distant page on an unlimited
@@ -826,14 +835,14 @@ impl Paced {
                 millis,
                 bytes,
             } => {
-                // At its pace and no faster, or up to the ceiling and no slower.
+                // At its pace and no faster, or at the ceiling and no faster.
                 let (taken, at) = match (pace, self.ceiling(now)) {
                     (Some(pace), _) => (
                         (f64::from(bytes) * 1000.0 / pace).ceil(),
                         "at the caller's pace",
                     ),
                     (None, Some(ceiling)) => (
-                        (f64::from(bytes) * 1000.0 / ceiling).floor(),
+                        (f64::from(bytes) * 1000.0 / ceiling).ceil(),
                         "as the caller has shown or the host believes",
                     ),
                     (None, None) => return Some(reply),
@@ -1605,6 +1614,13 @@ impl<'a> Active<'a> {
             detector,
             ..
         } = connected;
+        // What the host concluded while the connection was made is what it
+        // believes as the session begins.
+        let mut paced = Paced::default();
+        paced.concluded(autodetect::Characteristics {
+            bandwidth_kbps: detector.bandwidth_kbps(),
+            ..Default::default()
+        });
         Self {
             frames,
             silence: Silence::new(ear),
@@ -1660,7 +1676,7 @@ impl<'a> Active<'a> {
             }),
             passed: PassedFrames::default(),
             caller_paced: config.paced,
-            paced: Paced::default(),
+            paced,
             pipeline_due: config.egfx.then(|| Instant::now() + PIPELINE_WAIT),
             bitmaps_dropped: false,
             resize_ready: false,
@@ -2338,7 +2354,7 @@ impl<'a> Active<'a> {
     /// one of a channel the host has closed since, and nothing is said for it.
     async fn on_frame_composed(&mut self, frame: u32) -> Result<()> {
         let (owed, waited) = (self.passed.owed_bytes, self.passed.owed.len());
-        let oldest = self.passed.owed.front().map(|&(_, _, handed)| handed);
+        let oldest = self.passed.owed.front().map(|&(_, _, begun, _)| begun);
         let now = Instant::now();
         for (frame, finished) in self.passed.composed(frame, now) {
             self.acknowledge_frame(frame, finished).await?;
@@ -2348,8 +2364,8 @@ impl<'a> Active<'a> {
         // at it reads.
         let composed = owed - self.passed.owed_bytes;
         let any = self.passed.owed.len() < waited;
-        if let Some(handed) = oldest.filter(|_| self.caller_paced && any) {
-            let reached = handed + self.passed.distance;
+        if let Some(begun) = oldest.filter(|_| self.caller_paced && any) {
+            let reached = begun + self.passed.distance;
             self.paced
                 .composed(composed, reached, self.passed.behind(now), now);
         }
@@ -3251,7 +3267,44 @@ mod tests {
         // Long after, only what the host believes is left.
         let late = at(160) + PACE_WINDOW + Duration::from_millis(1);
         let reply = paced.answer(measured(50_000), 0, false, Duration::ZERO, late);
-        assert_eq!(reply.as_deref().map(paced_millis), Some(781));
+        assert_eq!(reply.as_deref().map(paced_millis), Some(782));
+    }
+
+    /// A measurement says no more than its ceiling to the millisecond: a part of
+    /// one is a whole one, or a short measurement would say half as much again.
+    #[test]
+    fn a_measurement_is_rounded_to_the_slower_millisecond() {
+        let now = Instant::now();
+        let mut paced = Paced::default();
+        paced.concluded(said(Some(16_000)));
+        // 5 KB at 16 Mbit/s is 2.5 ms: 3 says 13.3 Mbit/s, where 2 says 20.
+        let reply = paced.answer(measured(5_000), 0, false, Duration::ZERO, now);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(3));
+        // 6 KB is 3 ms, and no more.
+        let reply = paced.answer(measured(6_000), 0, false, Duration::ZERO, now);
+        assert_eq!(reply.as_deref().map(paced_millis), Some(3));
+    }
+
+    /// A frame handed over in runs is on its way from the first of them, and the
+    /// frame after it from its own.
+    #[test]
+    fn a_frame_in_runs_is_timed_from_its_first() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut passed = PassedFrames::default();
+        passed.handed(100_000, None, at(0));
+        passed.handed(1_000, Some(7), at(800));
+        passed.handed(500, Some(8), at(900));
+        let owed: Vec<_> = passed.owed.iter().copied().collect();
+        assert_eq!(
+            owed,
+            [(7, 101_000, at(0), at(800)), (8, 500, at(900), at(900))]
+        );
+        // Composed 20 ms after its last run, it was taken at a megabit a second,
+        // not at the forty it would be from that run.
+        let mut paced = Paced::default();
+        paced.composed(101_000, at(0), false, at(820));
+        assert!(paced.shown(at(820)).is_some_and(|shown| shown < 125_000.0));
     }
 
     /// A measurement that took longer here than the ceiling says is sent as it

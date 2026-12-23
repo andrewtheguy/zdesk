@@ -299,8 +299,12 @@ Neither figure is what a video costs; a real one is the last case below:
     the fastest the page was seen to take anything in the last two seconds,
     each thing over no less than 20 ms, which is as finely as a page says when
     it composed. The other is the bandwidth the host last said it had
-    concluded. What the host believes is then neither raised on no evidence
-    nor lowered on none, and the page raises it by what it takes.
+    concluded, while the connection was made or since. A frame handed over in
+    several runs is timed from the first of them. No more to the millisecond,
+    which is all an answer says: rounded to the faster one, 3 KB at 512 kbit/s
+    said 520, the host said 519 back, and what it believed crept up answer by
+    answer with nothing shown. What the host believes is then not raised on no
+    evidence, and the page raises it by what it takes.
     - **1 Mbit/s page:** the host's bursts stayed at 3 to 6 KB and its conclusion
       rose from 512 kbit/s to 1.0 to 1.2 Mbit/s and stayed. Nineteen sessions
       drew 10.4 to 12.7 frames a second at 8.4 to 10.1 KB. 150 ms away, 10.3
