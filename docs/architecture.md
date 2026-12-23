@@ -2497,7 +2497,9 @@ Authentication and desktop ownership are separate:
    60-second reattach grace period while frames are discarded. One whose picture
    is drawn against what the page holds, which a reattach starts over anyway, is
    ended there, its target kept for the grace, so it does not go on taking a
-   picture nobody paints.
+   picture nobody paints. A second display's tab, which the engine goes on
+   showing through the grace, is told the page is away
+   ([Display geometry](#display-geometry)).
 6. Logging out ends the login and session immediately, closes the engine, and
    releases the claim.
 
@@ -3542,6 +3544,23 @@ open. A page at
 without it, or no session in this browser — says the
 display is not available, why, and offers Retry; it does not keep reconnecting.
 
+The tab's socket outlasts the session's page. When that page goes — closed,
+reloading, or its socket dropped — an engine that resumes runs on through the
+reattach grace ([Session lifecycle](#session-lifecycle)), the tab's picture and
+input with it, and ends with the grace, which takes the display away. Nothing a
+display's socket carries of its display says any of it, so the session says it
+there (`State::tell_tabs_of_page` in `src/session.rs`): `pageAway` on a tab's
+display socket, true once no session socket is attached and false once one is
+again, and said at once to a tab that attaches meanwhile. A page whose newer socket
+replaces its last was never away, and nothing is said. The tab shows it as a
+notice at the top of its desktop: that the session's tab is closed or
+disconnected, and that the session ends unless it is back within a minute. It
+covers nothing and holds nothing back, unlike the cover over a remote that has
+stopped answering ([Liveness](#liveness)): the picture under it is live, and
+input lands where it shows. An engine that does not resume, one passing an RDP
+host's pipeline, ends as the page goes, and its tab says the display is not
+available.
+
 An `ard-high-performance` target with `virtual_displays = 2` (beta) is listed and
 shown the same way, from another source. Its `SetDisplayConfiguration` names two
 virtual displays, Apple's viewer's "2 Virtual Displays", and the Mac creates the
@@ -3653,8 +3672,9 @@ unfocused tab, may prevent automatic access.
 
 A browser reads and writes its clipboard only for the page that has focus, and
 on *All Displays* that is as often the second display's tab as the session's
-page. So the tab syncs it too, over its display socket, the one thing that socket
-carries that is the session's rather than its display's: the browser's clipboard
+page. So the tab syncs it too, over its display socket, which carries two things
+that are the session's rather than its display's, this and whether the
+session's page is away ([Display geometry](#display-geometry)): the browser's clipboard
 goes out on it when the tab gains focus, as it does from the session's page,
 and every remote copy goes to the tab as well as to the page, and whichever has
 focus writes it. A fetch's answer is the Clipboard panel's, and goes to the page alone.

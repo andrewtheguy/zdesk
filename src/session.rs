@@ -226,7 +226,8 @@ pub struct Attachment {
 ///
 /// A display socket carries one display's picture and everything that goes with it
 /// ([`ServerMsg::is_display`]); the session socket carries the rest, but for a tab's
-/// clipboard ([`SessionManager::forward_display_clipboard`]). The page holding
+/// clipboard ([`SessionManager::forward_display_clipboard`]) and its word that the
+/// session's page is away ([`ServerMsg::PageAway`]). The page holding
 /// the session opens the first display's beside its session socket, and the RDP
 /// engine's *All displays* lets the same browser open another display's in a tab of
 /// its own (`/display/N`), whose input arrives on it.
