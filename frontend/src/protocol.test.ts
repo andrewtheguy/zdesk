@@ -650,6 +650,86 @@ test("a glide stays the distance it is", () => {
   );
 });
 
+// Each event below is one Chrome 159 or Safari 27 fired on macOS, for a
+// trackpad's glide or a wheel's notch posted at the pointer.
+test("a glide stays a glide on a page pinched in", () => {
+  const glide = (
+    deltaY: number,
+    wheelDeltaY: number,
+    pinch: number,
+    deltaX = 0,
+    wheelDeltaX = 0,
+  ) =>
+    assert.deepEqual(
+      wheelFromEvent(
+        { deltaX, deltaY, deltaMode: 0, wheelDeltaX, wheelDeltaY },
+        pinch,
+      ),
+      { dx: deltaX, dy: deltaY, unit: "pixel" },
+    );
+  // Chromium divides the pixels by the pinch and leaves the legacy delta: a
+  // glide of 40 and of 80, pinched in twice and one and a half times over.
+  glide(20, -120, 2);
+  glide(40, -240, 2);
+  glide(-20, 120, 2);
+  glide(20, -120, 2, 20, -120);
+  glide(26.66666603088379, -120, 1.5);
+  glide(53.33333206176758, -240, 1.5);
+  // WebKit divides neither.
+  glide(40, -120, 2);
+  glide(80, -240, 1.2000000476837158);
+  // A wheel's notch is one still: a slow one, and two quick ones.
+  assert.deepEqual(
+    wheelFromEvent(
+      {
+        deltaX: 0,
+        deltaY: 1.99981689453125,
+        deltaMode: 0,
+        wheelDeltaX: 0,
+        wheelDeltaY: -120,
+      },
+      2,
+    ),
+    { dx: 0, dy: 1, unit: "notch" },
+  );
+  assert.deepEqual(
+    wheelFromEvent(
+      {
+        deltaX: 0,
+        deltaY: 18.66658592224121,
+        deltaMode: 0,
+        wheelDeltaX: 0,
+        wheelDeltaY: -240,
+      },
+      1.5,
+    ),
+    { dx: 0, dy: 2, unit: "notch" },
+  );
+});
+
+test("a glide stays a glide on a page the browser has zoomed", () => {
+  // Chromium divides both deltas by the zoom and cuts the legacy one to a
+  // whole number: a glide of 40 at 50% and at 110%, of 80 at 200%, of 44 at
+  // 110%.
+  for (const [deltaY, wheelDeltaY] of [
+    [80, -240],
+    [36.36363557547579, -109],
+    [40, -120],
+    [39.999999133023366, -119],
+  ]) {
+    assert.deepEqual(
+      wheelFromEvent({
+        deltaX: 0,
+        deltaY,
+        deltaMode: 0,
+        wheelDeltaX: 0,
+        wheelDeltaY,
+      }),
+      { dx: 0, dy: deltaY, unit: "pixel" },
+    );
+  }
+});
+
 // The layout mirrors `audio` in src/protocol.rs, whose `frame` and `gap` write
 // these bytes.
 test("an audio frame is its packets, and a gap is a flagged frame of none", () => {

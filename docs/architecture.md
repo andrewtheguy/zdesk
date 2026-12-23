@@ -4159,11 +4159,15 @@ pages, or — Chromium and WebKit — in pixels, as the ~100 a notch is worth
 locally, which a `wlshare` target sent as a distance scrolled several steps too
 far. So the pointer client tells the two apart: a pixel delta whose legacy
 `wheelDelta` is whole multiples of 120, and not the three times its pixels a
-macOS trackpad reports, is sent in the unit `notch`. A `wlshare` target is sent
-`notch`, `line` (three to a notch) and `page` deltas as wheel-button notches,
-which wlshare injects as a wheel's discrete axis, and only `pixel` deltas as the
-distance. RDP counts a `notch` as one notch of rotation and an Apple target as
-the 100 pixels it stood for.
+macOS trackpad reports, is sent in the unit `notch`. On a page pinched in,
+Chromium divides the pixels by the pinch and leaves the legacy delta, so the
+three times is taken of the pixels as they were before it too, by
+`visualViewport.scale`; the browser's own zoom, which it divides both by, is in
+[`known-issues.md`](known-issues.md#a-mouse-wheel-scrolls-by-the-wrong-amount-on-a-zoomed-page-in-chrome-and-edge).
+A `wlshare` target is sent `notch`, `line` (three to a notch) and `page` deltas
+as wheel-button notches, which wlshare injects as a wheel's discrete axis, and
+only `pixel` deltas as the distance. RDP counts a `notch` as one notch of
+rotation and an Apple target as the 100 pixels it stood for.
 
 That touch layer is a trackpad, and the only one: no engine carries touch
 contacts — the RDP client does not ask for MS-RDPEI and VNC has no touch — so

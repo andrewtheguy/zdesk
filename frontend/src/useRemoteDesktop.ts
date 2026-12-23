@@ -3230,7 +3230,10 @@ export function useRemoteDesktop(
       ) {
         send({ type: "coast", dx: e.deltaX, dy: e.deltaY });
       } else {
-        send({ type: "wheel", ...wheelFromEvent(e) });
+        send({
+          type: "wheel",
+          ...wheelFromEvent(e, window.visualViewport?.scale),
+        });
       }
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();

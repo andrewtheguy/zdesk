@@ -1228,32 +1228,52 @@ const WHEEL_DELTA_NOTCH = 120;
 // way a glide lands on 120 and is told apart here. The legacy delta is a whole
 // number and the pixels need not be, so three times them is matched to within
 // the one that rounding or truncating it takes off.
-function axisNotches(delta: number, legacy: number | undefined): number | null {
+//
+// `pinch` is how far the page is pinched in, the visual viewport's scale.
+// Chromium divides a wheel event's pixels by it and leaves the legacy delta
+// alone, so there a glide's legacy delta is three times its pixels as they
+// were before the pinch; WebKit divides neither, so both readings are a
+// glide's. The browser's own zoom needs no such term: Chromium divides both
+// deltas by it and WebKit neither, and three times the pixels holds through
+// the whole number the legacy delta is cut to.
+function axisNotches(
+  delta: number,
+  legacy: number | undefined,
+  pinch: number,
+): number | null {
   if (legacy === undefined || !Number.isFinite(legacy)) {
     return null;
   }
   if (legacy === 0) {
     return delta === 0 ? 0 : null;
   }
-  if (legacy % WHEEL_DELTA_NOTCH !== 0 || Math.abs(legacy + 3 * delta) < 1) {
+  if (
+    legacy % WHEEL_DELTA_NOTCH !== 0 ||
+    Math.abs(legacy + 3 * delta) < 1 ||
+    Math.abs(legacy + 3 * delta * pinch) < 1
+  ) {
     return null;
   }
   return -legacy / WHEEL_DELTA_NOTCH;
 }
 
-// A WheelEvent as the wheel message it sends. Lines and pages are a wheel's
-// own units and go as they are. Pixels are a trackpad's, except that Chromium
-// and WebKit report a mouse wheel in them too, as the distance a notch is
-// worth locally; that one goes as the notches it was.
-export function wheelFromEvent(e: WheelDeltas): {
+// A WheelEvent as the wheel message it sends, on a page pinched in by `pinch`
+// (`visualViewport.scale`). Lines and pages are a wheel's own units and go as
+// they are. Pixels are a trackpad's, except that Chromium and WebKit report a
+// mouse wheel in them too, as the distance a notch is worth locally; that one
+// goes as the notches it was.
+export function wheelFromEvent(
+  e: WheelDeltas,
+  pinch = 1,
+): {
   dx: number;
   dy: number;
   unit: WheelUnit;
 } {
   const unit = wheelUnitFromEvent(e.deltaMode);
   if (unit === "pixel") {
-    const dx = axisNotches(e.deltaX, e.wheelDeltaX);
-    const dy = axisNotches(e.deltaY, e.wheelDeltaY);
+    const dx = axisNotches(e.deltaX, e.wheelDeltaX, pinch);
+    const dy = axisNotches(e.deltaY, e.wheelDeltaY, pinch);
     if (dx !== null && dy !== null && (dx !== 0 || dy !== 0)) {
       return { dx, dy, unit: "notch" };
     }
