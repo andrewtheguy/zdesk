@@ -269,10 +269,27 @@ tell, is what the gateway would name at each connect.
 The other way is to send characters rather than places: the client already
 advertises Unicode keyboard events ([MS-RDPBCGR] 2.2.8.1.2.2.2) and sends none.
 What the browser's layout typed would go out as it is, in a session that exists
-too, from any browser and with no layout to name. It is untried here. A shortcut
-would still need a scancode, so Ctrl+Z from a German keyboard would still redo on
-a US session, and a program that reads keys rather than text may not take the
-characters.
+too, from any browser and with no layout to name. A shortcut still needs a
+scancode, and the letter's place on a US keyboard is the one to send, since the
+host does not say what layout its session has: right for a US session, and wrong
+for some letters on another.
+
+A gateway patched to do both, sent a German keyboard's keys, typed them right in a
+Windows 11 host's US session: in Windows Terminal, the classic console, a text
+box in Edge and the lock screen's password box, with Shift, a held key's repeat
+and Ctrl+Z. It has two costs, so it would be a choice at the picker, off unless
+taken:
+
+- Notepad took the characters right at 20 ms a key and slower, but repeated some
+  and lost others when they came with no gap, as keys held up by the network
+  would. The same keys sent as scancodes lost letters there too, less often.
+- A program that reads keys rather than text is told of no key it knows: a web
+  page gets `keyCode` 231 and an empty `code`, so a game or a page's own
+  single-key shortcuts may not answer.
+
+What is left is the event itself, the rules a `wlshare` target's keys already
+follow for AltGr, a Mac's Option and dead keys (`vnc_layout.rs`) shared with the
+RDP engine, and the choice.
 
 Neither is needed by someone who can add their keyboard to the remote's Windows
 and switch to it there, with Win+Space or from the taskbar. A German keyboard
