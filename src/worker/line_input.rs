@@ -84,8 +84,9 @@ impl LineInput {
     /// Columns are counted a character at a time, which is how a terminal draws
     /// Chinese, Japanese and Korean. An emoji made of several characters is
     /// drawn narrower or wider than its characters add up to, and the cursor
-    /// after one is then off by that much; the names and values typed here have
-    /// no use for one.
+    /// after one is then off by that much. A name refuses one (an instance's,
+    /// a password's, and a target's by `config::check_target_name`), which
+    /// leaves `[branding]`'s text as the one row where it can be typed.
     pub(super) fn window(&self, room: usize, masked: bool) -> (String, usize) {
         let cells: Vec<(char, usize)> = self
             .text
@@ -211,6 +212,22 @@ mod tests {
                 press(&mut line, KeyCode::Left);
             }
         }
+    }
+
+    /// What a target's name may hold is what this cursor counts right: each
+    /// character a fixed width, and no two of them drawn as one.
+    #[test]
+    fn a_target_name_is_made_of_characters_the_cursor_counts() {
+        let named: String = (0..=u32::from(char::MAX))
+            .filter_map(char::from_u32)
+            .filter(|c| crate::config::check_target_name(&c.to_string()).is_ok())
+            .collect();
+        for c in named.chars() {
+            let expected = if c.is_ascii() { 1 } else { 2 };
+            assert_eq!(UnicodeWidthChar::width(c), Some(expected), "{c:?}");
+        }
+        let each: usize = named.chars().filter_map(UnicodeWidthChar::width).sum();
+        assert_eq!(unicode_width::UnicodeWidthStr::width(named.as_str()), each);
     }
 
     #[test]

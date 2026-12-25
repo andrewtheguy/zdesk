@@ -1023,7 +1023,7 @@ impl RenderPlan {
 #[serde(deny_unknown_fields)]
 pub struct TargetConfig {
     /// Unique profile name; shown in the post-login target picker and selected
-    /// there by the browser.
+    /// there by the browser. What it may hold is [`check_target_name`]'s.
     pub name: String,
     /// Remote-desktop protocol: `"rdp"` or `"vnc"`. Required — each target must
     /// say what it speaks.
@@ -1852,6 +1852,66 @@ impl std::fmt::Debug for OpenedHash {
 /// The default display name when `[branding].text` is unset.
 pub const DEFAULT_BRANDING: &str = "zDesk";
 
+/// The most characters a target's name has, so that the picker and the TUI's
+/// lists have room for it.
+pub const TARGET_NAME_MAX: usize = 32;
+
+/// Why a target cannot have a name.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TargetNameError {
+    #[error("the name is longer than {TARGET_NAME_MAX} characters")]
+    TooLong,
+    #[error(
+        "the name cannot hold {0:?}: a name is English letters, digits, spaces and \
+         punctuation, or Chinese, Japanese or Korean"
+    )]
+    Character(char),
+}
+
+/// Whether `name`, which is not empty, can be a target's name
+/// ([`TargetConfig::name`]).
+///
+/// A name is shown: in the browser's picker, and in a terminal, where a line of
+/// it is edited by the column. So it holds only characters that are each drawn
+/// in a width of their own whatever stands next to them, and those are listed
+/// here rather than found by a property: printable ASCII, and Chinese, Japanese
+/// and Korean with their punctuation.
+///
+/// A property such as "a letter" takes in what is not drawn that way: a
+/// combining mark, an invisible filler that makes two names look like one, and
+/// the letters of a script that joins its neighbours, as Arabic does. So the
+/// letters of every other script are refused with them, an accented Latin one
+/// included, along with every emoji and control character.
+pub fn check_target_name(name: &str) -> Result<(), TargetNameError> {
+    let named = |c: char| {
+        matches!(
+            c,
+            ' '..='~'
+                // CJK punctuation, short of its combining tone marks.
+                | '\u{3000}'..='\u{3029}'
+                // Hiragana, then katakana from the spacing sound marks on: the
+                // two combining ones lie between.
+                | '\u{3041}'..='\u{3096}'
+                | '\u{309B}'..='\u{30FF}'
+                // Han.
+                | '\u{3400}'..='\u{4DBF}'
+                | '\u{4E00}'..='\u{9FFF}'
+                | '\u{20000}'..='\u{2FFFD}'
+                // Hangul, as whole syllables.
+                | '\u{AC00}'..='\u{D7A3}'
+                // Fullwidth ASCII.
+                | '\u{FF01}'..='\u{FF60}'
+        )
+    };
+    if let Some(refused) = name.chars().find(|c| !named(*c)) {
+        return Err(TargetNameError::Character(refused));
+    }
+    if name.chars().count() > TARGET_NAME_MAX {
+        return Err(TargetNameError::TooLong);
+    }
+    Ok(())
+}
+
 /// The `[branding]` table as written: what the deployment calls itself, and the
 /// image it puts in the browser tab.
 ///
@@ -2300,6 +2360,7 @@ impl ConfigFile {
                 !target.name.is_empty(),
                 "a [[targets]] entry has an empty name"
             );
+            check_target_name(&target.name).with_context(|| format!("target {:?}", target.name))?;
             anyhow::ensure!(
                 !target.host.is_empty(),
                 "target {:?} has an empty host",
@@ -4285,6 +4346,62 @@ mod tests {
         )
         .unwrap_err();
         assert!(format!("{err:#}").contains("duplicate"), "{err:#}");
+    }
+
+    /// A name is ASCII or Chinese, Japanese or Korean: nothing that joins or
+    /// modifies another character, or cannot be seen.
+    #[test]
+    fn a_target_name_is_ascii_or_chinese_japanese_or_korean() {
+        for name in [
+            "office",
+            "windows-ent-sandbox_2 (lab)",
+            "Andrew's Mac #2",
+            "办公室电脑",
+            "辦公室（一樓）、測試",
+            "ゲートウェイ",
+            "東京・開発",
+            "게이트웨이 1",
+        ] {
+            assert_eq!(check_target_name(name), Ok(()), "{name}");
+        }
+        for (name, refused) in [
+            ("smile ☺️", '☺'),
+            ("coder 👩‍💻", '👩'),
+            ("flag 🇺🇸", '🇺'),
+            ("one 1\u{fe0f}\u{20e3}", '\u{fe0f}'),
+            ("joined a\u{200d}b", '\u{200d}'),
+            ("accent e\u{301}", '\u{301}'),
+            ("tab\there", '\t'),
+            // What "a letter" would have let in.
+            ("Büro", 'ü'),
+            ("لا", 'ل'),
+            ("office\u{3164}", '\u{3164}'),
+            ("greek α\u{345}", 'α'),
+            ("a\u{345}", '\u{345}'),
+            ("tone 一\u{302a}", '\u{302a}'),
+            ("か\u{3099}", '\u{3099}'),
+        ] {
+            assert_eq!(
+                check_target_name(name),
+                Err(TargetNameError::Character(refused)),
+                "{name}"
+            );
+        }
+        // As long as the lists have room for, counted in characters.
+        assert_eq!(check_target_name(&"名".repeat(TARGET_NAME_MAX)), Ok(()));
+        assert_eq!(
+            check_target_name(&"n".repeat(TARGET_NAME_MAX + 1)),
+            Err(TargetNameError::TooLong)
+        );
+
+        let err = ConfigFile::parse_fixture(
+            "[[targets]]\nname = \"mac 💻\"\nprotocol = \"vnc\"\nhost = \"h\"\n",
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("target \"mac 💻\": the name cannot hold '💻'"),
+            "{err:#}"
+        );
     }
 
     #[test]

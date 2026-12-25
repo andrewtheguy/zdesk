@@ -819,6 +819,21 @@ fn values_the_save_refuses_are_refused_as_typed() {
     let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
     rig.select(INSTANCE_ROWS);
     rig.keys(&[KeyCode::Enter]);
+    // The name: no emoji, and no longer than the lists have room for.
+    rig.fill(" ☺️");
+    assert!(
+        rig.screen().contains("✗ a name cannot hold '☺'"),
+        "{}",
+        rig.screen()
+    );
+    rig.chord('u');
+    rig.fill(&"n".repeat(33));
+    assert!(
+        rig.screen().contains("✗ a name is at most 32 characters"),
+        "{}",
+        rig.screen()
+    );
+    rig.press(KeyCode::Esc);
     // name, host, port, username, domain, password, size
     for _ in 0..6 {
         rig.press(KeyCode::Down);
