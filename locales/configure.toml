@@ -83,11 +83,6 @@ en = "field"
 zh-CN = "字段"
 zh-TW = "欄位"
 
-["configure.key.keep"]
-en = "keep"
-zh-CN = "保留"
-zh-TW = "保留"
-
 ["configure.key.keep_editing"]
 en = "keep editing"
 zh-CN = "继续编辑"
@@ -97,6 +92,11 @@ zh-TW = "繼續編輯"
 en = "move"
 zh-CN = "移动"
 zh-TW = "移動"
+
+["configure.key.new"]
+en = "new"
+zh-CN = "新建"
+zh-TW = "新增"
 
 ["configure.key.next"]
 en = "next"
@@ -112,6 +112,11 @@ zh-TW = "重新讀取，捨棄這些編輯"
 en = "rename"
 zh-CN = "重命名"
 zh-TW = "重新命名"
+
+["configure.key.restart"]
+en = "restart"
+zh-CN = "重启"
+zh-TW = "重新啟動"
 
 ["configure.key.save"]
 en = "save"
@@ -441,9 +446,19 @@ zh-CN = "%{kind} 必须填写%{field}"
 zh-TW = "%{kind} 必須填寫%{field}"
 
 ["configure.form.relay_fixed"]
-en = "relay is set in the file; f edits it"
-zh-CN = "中继在文件中设置；按 f 编辑"
-zh-TW = "中繼在檔案中設定；按 f 編輯"
+en = "relay is set in the file; E on the list of targets edits it"
+zh-CN = "中继在文件中设置；在目标列表按 E 编辑"
+zh-TW = "中繼在檔案中設定；在目標清單按 E 編輯"
+
+["configure.form.save"]
+en = "Review and save"
+zh-CN = "检查并保存"
+zh-TW = "檢查並儲存"
+
+["configure.form.save_help"]
+en = "shows the lines the file gets, to save them or come back"
+zh-CN = "显示文件将得到的行，可保存，也可返回"
+zh-TW = "顯示檔案將得到的行，可以儲存，也可以返回"
 
 # A row's value and hint
 
@@ -809,9 +824,9 @@ zh-CN = "没有目标"
 zh-TW = "沒有目標"
 
 ["configure.passwords.none_yet"]
-en = "none yet; a adds one, and so does a target's password ref row"
-zh-CN = "还没有；按 a 添加，或在目标的“密码引用”行添加"
-zh-TW = "還沒有；按 a 新增，或在目標的「密碼參照」列新增"
+en = "none yet; n adds one, and so does a target's password ref row"
+zh-CN = "还没有；按 n 添加，或在目标的“密码引用”行添加"
+zh-TW = "還沒有；按 n 新增，或在目標的「密碼參照」列新增"
 
 ["configure.passwords.keychain"]
 en = "each kept encrypted under the master password in this machine's keychain"
@@ -1033,9 +1048,9 @@ zh-CN = "远程端布置的显示器数量；两个为测试版"
 zh-TW = "遠端配置的顯示器數量；兩個為測試版"
 
 ["configure.help.relay"]
-en = "QA: a zdesk-relay to reach the Mac through; set in the file (f)"
-zh-CN = "QA：经由 zdesk-relay 连到 Mac；在文件中设置（f）"
-zh-TW = "QA：經由 zdesk-relay 連到 Mac；在檔案中設定（f）"
+en = "QA: a zdesk-relay to reach the Mac through; set in the file (E on the list of targets)"
+zh-CN = "QA：经由 zdesk-relay 连到 Mac；在文件中设置（在目标列表按 E）"
+zh-TW = "QA：經由 zdesk-relay 連到 Mac；在檔案中設定（在目標清單按 E）"
 
 # What editing the file refuses (document.rs)
 
@@ -1055,14 +1070,14 @@ zh-CN = "没有要保存的内容：文件已经是这样"
 zh-TW = "沒有要儲存的內容：檔案已經是這樣"
 
 ["configure.document.targets_not_tables"]
-en = "the targets are not written as [[targets]] tables here; f edits the file"
-zh-CN = "这里的目标不是以 [[targets]] 表写的；按 f 编辑文件"
-zh-TW = "這裡的目標不是以 [[targets]] 表格寫成；按 f 編輯檔案"
+en = "the targets are not written as [[targets]] tables here; E edits the file"
+zh-CN = "这里的目标不是以 [[targets]] 表写的；按 E 编辑文件"
+zh-TW = "這裡的目標不是以 [[targets]] 表格寫成；按 E 編輯檔案"
 
 ["configure.document.section_not_table"]
-en = "[%{name}] is not written as a table here; f edits the file"
-zh-CN = "这里的 [%{name}] 不是以表写的；按 f 编辑文件"
-zh-TW = "這裡的 [%{name}] 不是以表格寫成；按 f 編輯檔案"
+en = "[%{name}] is not written as a table here; E edits the file"
+zh-CN = "这里的 [%{name}] 不是以表写的；按 E 编辑文件"
+zh-TW = "這裡的 [%{name}] 不是以表格寫成；按 E 編輯檔案"
 
 ["configure.document.not_a_port"]
 en = "port %{port} is not a port"

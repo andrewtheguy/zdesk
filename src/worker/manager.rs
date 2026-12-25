@@ -28,6 +28,7 @@ use tokio::sync::RwLock;
 
 use super::access::{Access, LOGIN_COOKIE_PREFIX, MAX_WRONG, PinState, pin_problem};
 use super::configure::{Configure, Outcome};
+use super::line_input::LineInput;
 use super::{Handshake, transport};
 use crate::config::{Audience, ConfigFile, DEFAULT_BRANDING, DEFAULT_SIZE, Protocol, TargetConfig};
 use crate::language::Language;
@@ -381,6 +382,19 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                     continue;
                 }
 
+                // Asked because quitting stops what is running: y alone goes
+                // on, and any other key is back on the list.
+                if let View::Quitting { .. } = view {
+                    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                        break;
+                    }
+                    if key.code == KeyCode::Char('y') && key.modifiers.is_empty() {
+                        break;
+                    }
+                    view = View::List;
+                    continue;
+                }
+
                 if let View::Prompt(prompt) = &mut view {
                     if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
                         break;
@@ -392,17 +406,9 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                             notice = true;
                             view = View::List;
                         }
-                        KeyCode::Backspace => {
-                            prompt.text.pop();
-                        }
-                        KeyCode::Char(character)
-                            if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                        {
-                            prompt.text.push(character);
-                        }
                         KeyCode::Enter => match prompt.purpose.clone() {
                             Purpose::Create => {
-                                let requested = prompt.text.clone();
+                                let requested = prompt.input.text().to_owned();
                                 match supervisor.create(&requested).await {
                                     Ok(index) => {
                                         selected = index;
@@ -426,7 +432,7 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                 }
                             }
                             Purpose::Rename(from) => {
-                                let to = prompt.text.clone();
+                                let to = prompt.input.text().to_owned();
                                 let renamed = supervisor.rename(&from, &to).await;
                                 // Kept in the prompt only when nothing changed, to be
                                 // put right there; a rename that went through and then
@@ -446,7 +452,7 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                     }
                                 }
                             }
-                            Purpose::Delete(name) if prompt.text == DELETE_WORD => {
+                            Purpose::Delete(name) if prompt.input.text() == DELETE_WORD => {
                                 message = match supervisor.delete(&name).await {
                                     Ok(()) => rust_i18n::t!("tui.deleted", name = name).into_owned(),
                                     Err(error) => format!("{error:#}"),
@@ -460,7 +466,9 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                                 );
                             }
                         },
-                        _ => {}
+                        _ => {
+                            prompt.input.key(key);
+                        }
                     }
                     continue;
                 }
@@ -540,7 +548,18 @@ pub async fn run_tui(options: TuiOptions) -> anyhow::Result<()> {
                 let Some(action) = action_for(key.code) else { continue };
                 notice = !matches!(action, Action::Up | Action::Down);
                 match action {
-                    Action::Quit => break,
+                    Action::Quit => {
+                        let running = instances
+                            .iter()
+                            .filter(|instance| {
+                                matches!(instance.status, InstanceStatus::Running | InstanceStatus::Starting)
+                            })
+                            .count();
+                        if running == 0 {
+                            break;
+                        }
+                        view = View::Quitting { running };
+                    }
                     Action::Up => selected = selected.saturating_sub(1),
                     Action::Down => {
                         selected = (selected + 1).min(instances.len().saturating_sub(1));
@@ -1291,6 +1310,10 @@ enum View {
     List,
     /// A line being typed under the list.
     Prompt(Prompt),
+    /// The list, asked whether to stop its `running` instances and quit.
+    Quitting {
+        running: usize,
+    },
     /// A page to read — one instance's specs, or the keys — as built when it was
     /// opened, scrolled by `offset` lines.
     Page {
@@ -1311,7 +1334,7 @@ enum View {
 /// A line typed under the list, and what Enter does with it.
 struct Prompt {
     purpose: Purpose,
-    text: String,
+    input: LineInput,
     /// Why the last Enter did not go through, shown until the next key.
     error: Option<String>,
 }
@@ -1341,16 +1364,17 @@ impl Prompt {
         };
         Self {
             purpose,
-            text,
+            input: LineInput::new(text),
             error: None,
         }
     }
 
-    /// The prompt's two rows, `width` columns wide, and their colour: what it
-    /// asks, naming the instance whole, and then the text typed, after what it
-    /// is. A name is one DNS label, so the first row fits 80 columns; the text
-    /// typed can be longer than its row, which then shows its end.
-    fn rows(&self, width: u16) -> (String, String, Color) {
+    /// The prompt's two rows, `width` columns wide, their colour, and the
+    /// cursor's column in the second: what it asks, naming the instance whole,
+    /// and then the text typed, after what it is. A name is one DNS label, so
+    /// the first row fits 80 columns; the text typed can be longer than its
+    /// row, which then shows the part the cursor is in.
+    fn rows(&self, width: u16) -> (String, String, Color, u16) {
         let (question, label, color) = match &self.purpose {
             Purpose::Create => (
                 rust_i18n::t!("tui.prompt.create"),
@@ -1368,19 +1392,16 @@ impl Prompt {
                 Color::Red,
             ),
         };
-        // Its columns less the label's and the cursor's.
-        let room = (width as usize).saturating_sub(columns(&label) + 1);
-        let typed = self.text.chars().count();
-        let shown: String = if typed <= room {
-            self.text.clone()
-        } else {
-            let tail = room.saturating_sub(1);
-            std::iter::once('…')
-                .chain(self.text.chars().skip(typed - tail))
-                .take(room)
-                .collect()
-        };
-        (question.into_owned(), format!("{label}{shown}_"), color)
+        let lead = columns(&label);
+        let (shown, column) = self
+            .input
+            .window((width as usize).saturating_sub(lead), false);
+        (
+            question.into_owned(),
+            format!("{label}{shown}"),
+            color,
+            (lead + column) as u16,
+        )
     }
 
     /// The word Enter's key is shown with.
@@ -1490,10 +1511,10 @@ const BINDINGS: &[Binding] = &[
         bar: None,
     },
     Binding {
-        action: Action::Specs,
+        action: Action::Configure,
         codes: &[KeyCode::Enter],
-        label: "tui.key.specs.label",
-        about: "tui.key.specs.about",
+        label: "tui.key.configure.label",
+        about: "tui.key.configure.about",
         group: Group::Selected,
         bar: Some(2),
     },
@@ -1530,10 +1551,10 @@ const BINDINGS: &[Binding] = &[
         bar: Some(2),
     },
     Binding {
-        action: Action::Configure,
-        codes: &[KeyCode::Char('e')],
-        label: "tui.key.configure.label",
-        about: "tui.key.configure.about",
+        action: Action::Specs,
+        codes: &[KeyCode::Char('i')],
+        label: "tui.key.specs.label",
+        about: "tui.key.specs.about",
         group: Group::Selected,
         bar: Some(2),
     },
@@ -1643,7 +1664,7 @@ const BINDINGS: &[Binding] = &[
     },
     Binding {
         action: Action::Quit,
-        codes: &[KeyCode::Char('q'), KeyCode::Esc],
+        codes: &[KeyCode::Char('q')],
         label: "tui.key.quit.label",
         about: "tui.key.quit.about",
         group: Group::ControlPlane,
@@ -1871,18 +1892,41 @@ fn render(
     view: &View,
     status: &str,
 ) -> anyhow::Result<Vec<u8>> {
-    let (width, height) = size;
-    let port = options.port;
     let mut frame = Vec::new();
     queue!(frame, MoveTo(0, 0), Clear(ClearType::All))?;
+    // The terminal's own cursor is where text is typed, so that a line edited
+    // in its middle shows where, and an input method composes there.
+    match draw(
+        &mut frame, size, options, pin, instances, selected, view, status,
+    )? {
+        Some((column, row)) => queue!(frame, MoveTo(column, row), Show)?,
+        None => queue!(frame, Hide)?,
+    }
+    Ok(frame)
+}
+
+/// Draw `view` into `frame`, and say where the cursor goes if it types text.
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    frame: &mut Vec<u8>,
+    size: (u16, u16),
+    options: &TuiOptions,
+    pin: &PinState,
+    instances: &[InstanceInfo],
+    selected: usize,
+    view: &View,
+    status: &str,
+) -> anyhow::Result<Option<(u16, u16)>> {
+    let (width, height) = size;
+    let port = options.port;
     if let View::Page {
         title,
         lines,
         offset,
     } = view
     {
-        render_page(&mut frame, width, height, title, lines, *offset)?;
-        return Ok(frame);
+        render_page(frame, width, height, title, lines, *offset)?;
+        return Ok(None);
     }
     if let View::Configure(configure) = view {
         let running = instances.iter().any(|instance| {
@@ -1892,15 +1936,14 @@ fn render(
                     InstanceStatus::Running | InstanceStatus::Starting
                 )
         });
-        configure.render(&mut frame, width, height, running)?;
-        return Ok(frame);
+        return Ok(configure.render(frame, width, height, running)?);
     }
     if let View::Language { selected, first } = view {
-        render_languages(&mut frame, width, height, *selected, *first)?;
-        return Ok(frame);
+        render_languages(frame, width, height, *selected, *first)?;
+        return Ok(None);
     }
     line(
-        &mut frame,
+        frame,
         0,
         width,
         &format!("zDesk {VERSION} · http://{MASTER_HOST}:{port}"),
@@ -1908,7 +1951,7 @@ fn render(
         true,
     )?;
     line(
-        &mut frame,
+        frame,
         1,
         width,
         &rust_i18n::t!("tui.list.directory", path = options.instances_dir.display()),
@@ -1916,15 +1959,9 @@ fn render(
         false,
     )?;
     let access = access_rows(pin);
-    panel(
-        &mut frame,
-        3,
-        width,
-        &rust_i18n::t!("tui.access.title"),
-        &access,
-    )?;
+    panel(frame, 3, width, &rust_i18n::t!("tui.access.title"), &access)?;
     line(
-        &mut frame,
+        frame,
         LIST_TOP - 1,
         width,
         &format!(
@@ -1962,7 +1999,7 @@ fn render(
         let state = format!("{} ", pad(&state, 10));
         let url = instance_url(&instance.name, port);
         spans(
-            &mut frame,
+            frame,
             LIST_TOP + row as u16,
             width,
             &[
@@ -1974,7 +2011,7 @@ fn render(
     }
     if instances.is_empty() {
         line(
-            &mut frame,
+            frame,
             LIST_TOP,
             width,
             &rust_i18n::t!("tui.list.empty"),
@@ -1990,37 +2027,61 @@ fn render(
         3
     });
     line(
-        &mut frame,
+        frame,
         rule,
         width,
         &"─".repeat(width as usize),
         Some(Color::DarkGrey),
         false,
     )?;
-    if let View::Prompt(prompt) = view {
-        let (question, input, color) = prompt.rows(width);
-        line(&mut frame, rule + 1, width, &question, Some(color), true)?;
-        line(&mut frame, rule + 2, width, &input, Some(color), false)?;
-        match &prompt.error {
-            Some(error) => line(&mut frame, rule + 3, width, error, Some(Color::Red), false)?,
-            None => key_bar(
-                &mut frame,
-                rule + 3,
+    let cancel = || {
+        (
+            "Esc".to_owned(),
+            rust_i18n::t!("tui.bar.cancel").into_owned(),
+        )
+    };
+    match view {
+        View::Prompt(prompt) => {
+            let (question, input, color, column) = prompt.rows(width);
+            line(frame, rule + 1, width, &question, Some(color), true)?;
+            line(frame, rule + 2, width, &input, Some(color), false)?;
+            match &prompt.error {
+                Some(error) => line(frame, rule + 3, width, error, Some(Color::Red), false)?,
+                None => key_bar(
+                    frame,
+                    rule + 3,
+                    width,
+                    &[("Enter".to_owned(), prompt.enter()), cancel()],
+                )?,
+            }
+            Ok(Some((column.min(width.saturating_sub(1)), rule + 2)))
+        }
+        View::Quitting { running } => {
+            let question = match running {
+                1 => rust_i18n::t!("tui.quit.ask_one"),
+                count => rust_i18n::t!("tui.quit.ask_many", count = count),
+            };
+            line(frame, rule + 1, width, &question, Some(Color::Yellow), true)?;
+            key_bar(
+                frame,
+                rule + 2,
                 width,
                 &[
-                    ("Enter".to_owned(), prompt.enter()),
                     (
-                        "Esc".to_owned(),
-                        rust_i18n::t!("tui.bar.cancel").into_owned(),
+                        "y".to_owned(),
+                        rust_i18n::t!("tui.key.quit.label").into_owned(),
                     ),
+                    cancel(),
                 ],
-            )?,
+            )?;
+            Ok(None)
         }
-    } else {
-        line(&mut frame, rule + 1, width, status, None, false)?;
-        key_bar(&mut frame, rule + 2, width, &list_bar(width))?;
+        _ => {
+            line(frame, rule + 1, width, status, None, false)?;
+            key_bar(frame, rule + 2, width, &list_bar(width))?;
+            Ok(None)
+        }
     }
-    Ok(frame)
 }
 
 fn render_page(
@@ -4291,6 +4352,14 @@ mod tests {
             }
         }
         assert_eq!(action_for(KeyCode::Char('z')), None);
+        // Enter opens the selected instance, as it opens a row on every screen
+        // under it, and Esc, which only ever goes back, has nothing to go back
+        // to here: it does not quit.
+        assert_eq!(action_for(KeyCode::Enter), Some(Action::Configure));
+        assert_eq!(action_for(KeyCode::Char('i')), Some(Action::Specs));
+        assert_eq!(action_for(KeyCode::Char('q')), Some(Action::Quit));
+        assert_eq!(action_for(KeyCode::Esc), None);
+        assert_eq!(action_for(KeyCode::Char('e')), None);
 
         let page = key_lines().join("\n");
         for binding in BINDINGS {
@@ -4509,7 +4578,7 @@ mod tests {
         assert!(String::from_utf8(frame).unwrap().contains("invalid"));
         assert_eq!(
             status_line(&refused, 0, "", false),
-            "work: its zdesk.toml is refused; e shows why"
+            "work: its zdesk.toml is refused; Enter shows why"
         );
         let running = [InstanceInfo {
             invalid: true,
@@ -5400,7 +5469,10 @@ mod tests {
         // A rename starts from the name it changes.
         let frame = draw(Prompt::new(Purpose::Rename(longest.clone())));
         assert!(frame.contains(&format!("rename {longest}")), "{frame}");
-        assert!(frame.contains(&format!("new name: {longest}_")), "{frame}");
+        assert!(frame.contains(&format!("new name: {longest}")), "{frame}");
+        // The cursor is the terminal's own, shown after the name.
+        let cursor = format!("{}{}", MoveTo(10 + 63, 22), Show);
+        assert!(frame.ends_with(&cursor), "{frame:?}");
         assert!(
             frame.contains(" rename") && frame.contains(" cancel"),
             "{frame}"
@@ -5409,28 +5481,59 @@ mod tests {
         let frame = draw(Prompt::new(Purpose::Delete(longest.clone())));
         assert!(frame.contains(&format!("delete {longest}")), "{frame}");
         assert!(
-            frame.contains("type delete to delete it and everything in its directory: _"),
+            frame.contains("type delete to delete it and everything in its directory: "),
             "{frame}"
         );
         let mut refused = Prompt::new(Purpose::Delete(longest.clone()));
-        refused.text = "delet".to_owned();
+        refused.input = LineInput::new("delet");
         refused.error = Some("type delete exactly, or Esc to keep it".to_owned());
         let frame = draw(refused);
-        assert!(frame.contains("directory: delet_"), "{frame}");
+        assert!(frame.contains("directory: delet"), "{frame}");
         assert!(
             frame.contains("type delete exactly") && !frame.contains(" cancel"),
             "{frame}"
         );
 
-        // Text longer than its row shows its end, cursor and all.
+        // Text longer than its row shows its end, with a column for the cursor.
         let mut long = Prompt::new(Purpose::Create);
-        long.text = "x".repeat(100) + "end";
-        let (_, input, _) = long.rows(80);
-        assert_eq!(input.chars().count(), 80, "{input}");
+        long.input = LineInput::new("x".repeat(100) + "end");
+        let (_, input, _, column) = long.rows(80);
+        assert_eq!((input.chars().count(), column), (79, 79), "{input}");
         assert!(
-            input.starts_with("name: …") && input.ends_with("xend_"),
+            input.starts_with("name: …") && input.ends_with("xend"),
             "{input}"
         );
+        // And its start once the cursor is moved there.
+        long.input.key(KeyCode::Home.into());
+        let (_, input, _, column) = long.rows(80);
+        assert_eq!((input.chars().count(), column), (80, 6), "{input}");
+        assert!(
+            input.starts_with("name: xxx") && input.ends_with("x…"),
+            "{input}"
+        );
+
+        // Quitting asks first while instances run, on the list's own rows, and
+        // no cursor shows where nothing is typed.
+        let frame = render(
+            (80, 24),
+            &options,
+            &PinState::Expired,
+            &[],
+            0,
+            &View::Quitting { running: 2 },
+            "",
+        )
+        .unwrap();
+        let frame = String::from_utf8(frame).unwrap();
+        assert!(
+            frame.contains("2 instances are running. Stop them and quit?"),
+            "{frame}"
+        );
+        assert!(
+            frame.contains(" quit") && frame.contains(" cancel"),
+            "{frame}"
+        );
+        assert!(frame.ends_with(&Hide.to_string()), "{frame:?}");
 
         assert_eq!(
             Prompt::new(Purpose::Delete("work".to_owned())).cancelled(),

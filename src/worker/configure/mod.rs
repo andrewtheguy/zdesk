@@ -1,12 +1,18 @@
 //! The configure screens: an instance's `zdesk.toml` edited in the TUI.
 //!
-//! `e` opens them. A file the worker's strict check refuses opens a screen that
-//! says why and hands the file to the editor, since nothing here can know what a
-//! broken file meant; `f` hands any file to the editor. Otherwise the file is one
-//! list of what it holds, each section with a form that shows only the keys its
-//! kind takes, checks each value as it is kept, and saves through a review of the
-//! exact lines the file gets. See [`document`] for how a change is made and
+//! Enter on an instance opens them. A file the worker's strict check refuses
+//! opens a screen that says why and hands the file to the editor, since nothing
+//! here can know what a broken file meant; `E` hands any file to the editor.
+//! Otherwise the file is one list of what it holds, each section with a form
+//! that shows only the keys its kind takes, takes typing on the row the cursor
+//! is on, checks each value as the row is left, and saves through a review of
+//! the exact lines the file gets. See [`document`] for how a change is made and
 //! written.
+//!
+//! The keys are the instance list's: Enter opens the selected row, Esc goes
+//! back a level, `n` adds, `m` renames, `D` deletes, `K` and `J` move, `E`
+//! opens the file and `r` restarts. Letters are keys only where nothing is
+//! typed, so a form saves with Ctrl+S or its last row.
 
 mod diff;
 mod document;
@@ -21,6 +27,7 @@ use rust_i18n::t;
 use self::diff::Change;
 use self::document::{Candidate, Document, Opened, TargetDraft, WriteError};
 use self::fields::{Field, Kind, TARGET_FIELDS};
+use super::line_input::LineInput;
 use super::manager::{Master, VERSION, clip, columns, key_bar, line, listed, offered, pad, spans};
 use crate::config::{DEFAULT_BRANDING, DEFAULT_SIZE};
 
@@ -80,9 +87,10 @@ enum Screen {
 
 struct Form {
     draft: Draft,
+    /// The focused row: one of the draft's, or the save row after them.
     focus: usize,
-    /// The focused text row's value as it is typed.
-    editing: Option<String>,
+    /// The focused text row's value as it is typed, kept when the row is left.
+    input: Option<LineInput>,
     /// Why the value typed was not kept, under its row.
     error: Option<String>,
     panel: Option<Panel>,
@@ -139,7 +147,7 @@ enum Panel {
     Type(Typing),
     Rename {
         from: String,
-        to: String,
+        to: LineInput,
         error: Option<String>,
     },
 }
@@ -157,11 +165,11 @@ enum Choice {
 struct Typing {
     /// The form row it is for, or `None` on the password list.
     field: Option<Field>,
-    name: String,
+    name: LineInput,
     /// A value changed under its own name rather than a new one named here.
     fixed: bool,
-    password: String,
-    again: String,
+    password: LineInput,
+    again: LineInput,
     focus: usize,
     error: Option<String>,
 }
@@ -262,14 +270,23 @@ impl Configure {
     }
 
     pub(super) fn key(&mut self, key: KeyEvent, master: &mut Master, running: bool) -> Outcome {
-        // A letter held with Ctrl or Alt is a shortcut the screens do not have,
-        // not a letter to type or a key to act on.
+        // A letter held with Ctrl or Alt is not a letter to type or a key to act
+        // on. The screens have two such shortcuts, both where text is typed:
+        // Ctrl+S saves a form, and Ctrl+U empties the line the cursor is in.
         if matches!(key.code, KeyCode::Char(_))
             && key
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
-            return Outcome::Stay;
+            let typing = matches!(
+                self.screen,
+                Screen::Form(_) | Screen::Passwords { panel: Some(_), .. }
+            );
+            let shortcut = matches!(key.code, KeyCode::Char('s' | 'u'))
+                && key.modifiers == KeyModifiers::CONTROL;
+            if !(typing && shortcut) {
+                return Outcome::Stay;
+            }
         }
         self.message = None;
         // A placeholder no screen ever is: a key that reads the file again puts the
@@ -283,7 +300,9 @@ impl Configure {
         );
         let (screen, outcome) = match screen {
             Screen::Invalid { error } => match key.code {
-                KeyCode::Enter => (Screen::Invalid { error }, Outcome::EditFile),
+                KeyCode::Enter | KeyCode::Char('E') => {
+                    (Screen::Invalid { error }, Outcome::EditFile)
+                }
                 KeyCode::Esc | KeyCode::Char('q') => {
                     (Screen::Invalid { error }, Outcome::Leave(String::new()))
                 }
@@ -322,7 +341,7 @@ impl Configure {
             KeyCode::Esc | KeyCode::Char('q') => {
                 (Screen::Overview { selected }, Outcome::Leave(String::new()))
             }
-            KeyCode::Char('f') => (Screen::Overview { selected }, Outcome::EditFile),
+            KeyCode::Char('E') => (Screen::Overview { selected }, Outcome::EditFile),
             KeyCode::Char('r') => {
                 if running {
                     (Screen::Overview { selected }, Outcome::Restart)
@@ -334,7 +353,7 @@ impl Configure {
                     stay(selected)
                 }
             }
-            KeyCode::Char('a') => (
+            KeyCode::Char('n') => (
                 Screen::Kinds {
                     selected: 0,
                     form: None,
@@ -468,7 +487,7 @@ impl Configure {
                 selected: (selected + 1).min(kinds.len() - 1),
                 form,
             },
-            KeyCode::Esc => match form {
+            KeyCode::Esc | KeyCode::Char('q') => match form {
                 Some(form) => Screen::Form(form),
                 None => self.overview_at_add(),
             },
@@ -484,6 +503,8 @@ impl Configure {
                                 draft.virtual_displays.min(draft.max_displays());
                             form.dirty = true;
                         }
+                        // On from the kind's row, whose rows it has just set.
+                        form.go(1);
                         Screen::Form(form)
                     }
                     None => Screen::Form(Box::new(Form::new(
@@ -530,57 +551,39 @@ impl Configure {
             self.on_form_panel(&mut form, key);
             return Screen::Form(form);
         }
-        let rows = form.draft.rows();
-        let row = rows[form.focus.min(rows.len() - 1)];
-        if let Some(typed) = &mut form.editing {
-            match key.code {
-                KeyCode::Char(character) => typed.push(character),
-                KeyCode::Backspace => {
-                    typed.pop();
-                }
-                KeyCode::Esc => {
-                    form.editing = None;
-                    form.error = None;
-                }
-                KeyCode::Enter => {
-                    let typed = typed.clone();
-                    match self.check(&form.draft, row, typed.trim()) {
-                        Ok(()) => {
-                            if form.draft.text(row) != typed {
-                                form.draft.set_text(row, typed);
-                                form.dirty = true;
-                            }
-                            form.editing = None;
-                            form.error = None;
-                        }
-                        Err(error) => form.error = Some(format!("{error:#}")),
-                    }
-                }
-                _ => {}
-            }
-            return Screen::Form(form);
+        let row = form.row();
+        let input = row.map(Row::input);
+        if key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::CONTROL {
+            return if self.keep(&mut form) {
+                self.save_form(form, master)
+            } else {
+                Screen::Form(form)
+            };
         }
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
-                form.focus = form.focus.saturating_sub(1);
+            KeyCode::Up | KeyCode::BackTab => {
+                if self.keep(&mut form) {
+                    form.go(form.focus.saturating_sub(1));
+                }
             }
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
-                form.focus = (form.focus + 1).min(rows.len() - 1);
+            KeyCode::Down | KeyCode::Tab => {
+                if self.keep(&mut form) {
+                    form.go(form.focus + 1);
+                }
             }
             KeyCode::Esc => {
-                if !form.dirty {
+                // First back to the value the row had, then out of the form.
+                if form.edited() {
+                    form.go(form.focus);
+                } else if form.dirty {
+                    form.asking = true;
+                } else {
                     return self.overview_for(&form.draft);
                 }
-                form.asking = true;
             }
-            KeyCode::Char(' ') if row.input() == Input::Switch => form.switch(row),
-            KeyCode::Left if row.input() == Input::Count => form.step(row, false),
-            KeyCode::Right if row.input() == Input::Count => form.step(row, true),
-            KeyCode::Enter => match row.input() {
-                Input::Text => form.editing = Some(form.draft.text(row)),
-                Input::Switch => form.switch(row),
-                Input::Count => form.step(row, true),
-                Input::Kind => {
+            KeyCode::Enter => match (row, input) {
+                (None, _) => return self.save_form(form, master),
+                (_, Some(Input::Kind)) => {
                     let Draft::Target(draft) = &form.draft else {
                         return Screen::Form(form);
                     };
@@ -593,8 +596,8 @@ impl Configure {
                         form: Some(form),
                     };
                 }
-                Input::Secret => {
-                    if let (Row::Target(field), Draft::Target(draft)) = (row, &form.draft) {
+                (Some(Row::Target(field)), Some(Input::Secret)) => {
+                    if let Draft::Target(draft) = &form.draft {
                         let choices = self.choices(draft, field);
                         form.panel = Some(Panel::Choose {
                             field,
@@ -603,14 +606,63 @@ impl Configure {
                         });
                     }
                 }
-                Input::Fixed => self.say(t!("configure.form.relay_fixed").into_owned(), false),
+                // Enter alone walks a form down to its save row.
+                _ => {
+                    if self.keep(&mut form) {
+                        form.go(form.focus + 1);
+                    }
+                }
             },
-            KeyCode::Char('s') => return self.save_form(form, master),
-            _ => {}
+            KeyCode::Char(' ') if input == Some(Input::Switch) => {
+                if let Some(row) = row {
+                    form.switch(row);
+                }
+            }
+            KeyCode::Left | KeyCode::Right if input == Some(Input::Count) => {
+                if let Some(row) = row {
+                    form.step(row, key.code == KeyCode::Right);
+                }
+            }
+            KeyCode::Char(_) if input == Some(Input::Fixed) => {
+                self.say(t!("configure.form.relay_fixed").into_owned(), false);
+            }
+            _ => {
+                if let Some(line) = &mut form.input
+                    && line.key(key)
+                {
+                    form.error = None;
+                }
+            }
         }
         // Rows come and go with others; keep the focus on one that is there.
-        form.focus = form.focus.min(form.draft.rows().len() - 1);
+        form.focus = form.focus.min(form.draft.rows().len());
         Screen::Form(form)
+    }
+
+    /// Keep what the focused text row holds, or say under it why not. A value
+    /// left as it was is not checked again: a new target's rows start empty,
+    /// and what a save needs of them it says at the save.
+    fn keep(&self, form: &mut Form) -> bool {
+        let (Some(row), Some(input)) = (form.row(), &form.input) else {
+            return true;
+        };
+        let typed = input.text().trim().to_owned();
+        if typed == form.draft.text(row).trim() {
+            form.error = None;
+            return true;
+        }
+        match self.check(&form.draft, row, &typed) {
+            Ok(()) => {
+                form.draft.set_text(row, typed);
+                form.dirty = true;
+                form.error = None;
+                true
+            }
+            Err(error) => {
+                form.error = Some(format!("{error:#}"));
+                false
+            }
+        }
     }
 
     /// The form's changes as a review of the lines they write, or why not.
@@ -751,6 +803,8 @@ impl Configure {
         let Draft::Target(draft) = &mut form.draft else {
             return;
         };
+        // The row a choice was made on, to move on from as Enter does elsewhere.
+        let mut chosen = None;
         match form.panel.take() {
             Some(Panel::Choose {
                 field,
@@ -773,7 +827,7 @@ impl Configure {
                     });
                 }
                 KeyCode::Enter => match choices[selected].clone() {
-                    Choice::Keep(_) => {}
+                    Choice::Keep(_) => chosen = Some(field),
                     Choice::Change(name) => {
                         form.panel = Some(Panel::Type(Typing::new(Some(field), name, true)));
                     }
@@ -784,13 +838,15 @@ impl Configure {
                     Choice::Use(name) => {
                         draft.set_reference(field, Some(name));
                         form.dirty = true;
+                        chosen = Some(field);
                     }
                     Choice::Clear => {
                         draft.set_reference(field, None);
                         form.dirty = true;
+                        chosen = Some(field);
                     }
                 },
-                KeyCode::Esc => {}
+                KeyCode::Esc | KeyCode::Char('q') => {}
                 _ => {
                     form.panel = Some(Panel::Choose {
                         field,
@@ -799,47 +855,52 @@ impl Configure {
                     });
                 }
             },
-            Some(Panel::Type(mut typing)) => {
-                if let Some(done) = typing.key(key) {
-                    if done {
-                        match self.typed(&typing, draft) {
-                            Ok(()) => {
-                                let field = typing.field.unwrap_or(Field::Password);
-                                draft.secrets.insert(
-                                    typing.name.clone(),
-                                    std::mem::take(&mut typing.password),
-                                );
-                                draft.set_reference(field, Some(typing.name));
-                                form.dirty = true;
-                                return;
-                            }
-                            Err(error) => typing.error = Some(format!("{error:#}")),
-                        }
-                    } else {
-                        return;
+            Some(Panel::Type(mut typing)) => match typing.key(key) {
+                Some(true) => match self.typed(&typing, draft) {
+                    Ok(()) => {
+                        let field = typing.field.unwrap_or(Field::Password);
+                        let name = typing.name.take();
+                        draft.secrets.insert(name.clone(), typing.password.take());
+                        draft.set_reference(field, Some(name));
+                        form.dirty = true;
+                        chosen = Some(field);
                     }
-                }
-                form.panel = Some(Panel::Type(typing));
-            }
+                    Err(error) => {
+                        typing.error = Some(format!("{error:#}"));
+                        form.panel = Some(Panel::Type(typing));
+                    }
+                },
+                Some(false) => {}
+                None => form.panel = Some(Panel::Type(typing)),
+            },
             other => form.panel = other,
+        }
+        if let Some(field) = chosen {
+            let next = form
+                .draft
+                .rows()
+                .iter()
+                .position(|row| *row == Row::Target(field))
+                .map_or(form.focus, |at| at + 1);
+            form.go(next);
         }
     }
 
     /// Whether a typed password can be kept under its name.
     fn typed(&self, typing: &Typing, draft: &TargetDraft) -> anyhow::Result<()> {
-        crate::vault::valid_name(&typing.name)?;
+        let name = typing.name.text();
+        crate::vault::valid_name(name)?;
         if !typing.fixed {
             anyhow::ensure!(
-                !self.document().file.passwords.contains_key(&typing.name),
+                !self.document().file.passwords.contains_key(name),
                 "{}",
-                t!("configure.password.exists", name = typing.name)
+                t!("configure.password.exists", name = name)
             );
             anyhow::ensure!(
-                !draft.secrets.contains_key(&typing.name)
-                    || draft.reference(typing.field.unwrap_or(Field::Password))
-                        == Some(typing.name.as_str()),
+                !draft.secrets.contains_key(name)
+                    || draft.reference(typing.field.unwrap_or(Field::Password)) == Some(name),
                 "{}",
-                t!("configure.password.typed_elsewhere", name = typing.name)
+                t!("configure.password.typed_elsewhere", name = name)
             );
         }
         typed_twice(typing)
@@ -861,12 +922,13 @@ impl Configure {
         match panel {
             Some(Panel::Type(mut typing)) => match typing.key(key) {
                 Some(true) => {
-                    let refused = crate::vault::valid_name(&typing.name)
+                    let name = typing.name.text().to_owned();
+                    let refused = crate::vault::valid_name(&name)
                         .and_then(|()| {
                             anyhow::ensure!(
-                                typing.fixed || !names.contains(&typing.name),
+                                typing.fixed || !names.contains(&name),
                                 "{}",
-                                t!("configure.document.passwords_has", name = typing.name)
+                                t!("configure.document.passwords_has", name = name)
                             );
                             Ok(())
                         })
@@ -882,17 +944,17 @@ impl Configure {
                             return stay(Some(Panel::Type(typing)));
                         }
                     };
-                    let secrets = [(typing.name.clone(), typing.password.clone())].into();
+                    let secrets = [(name.clone(), typing.password.text().to_owned())].into();
                     let document = self.document();
                     let (title, done) = if typing.fixed {
                         (
-                            t!("configure.review.password", name = typing.name),
-                            t!("configure.done.changed", name = typing.name),
+                            t!("configure.review.password", name = name),
+                            t!("configure.done.changed", name = name),
                         )
                     } else {
                         (
-                            t!("configure.review.new_password", name = typing.name),
-                            t!("configure.done.saved", name = typing.name),
+                            t!("configure.review.new_password", name = name),
+                            t!("configure.done.saved", name = name),
                         )
                     };
                     match document
@@ -919,24 +981,17 @@ impl Configure {
                 mut to,
                 mut error,
             }) => match key.code {
-                KeyCode::Char(character) => {
-                    to.push(character);
-                    stay(Some(Panel::Rename { from, to, error }))
-                }
-                KeyCode::Backspace => {
-                    to.pop();
-                    stay(Some(Panel::Rename { from, to, error }))
-                }
                 KeyCode::Esc => back,
                 KeyCode::Enter => {
+                    let named = to.text().trim().to_owned();
                     let candidate = self
                         .document()
-                        .candidate(|doc| document::rename_password(doc, &from, to.trim()));
+                        .candidate(|doc| document::rename_password(doc, &from, &named));
                     match candidate {
                         Ok(candidate) => self.review(
                             Ok(candidate),
                             t!("configure.review.rename", name = from).into_owned(),
-                            t!("configure.done.renamed", from = from, to = to.trim()).into_owned(),
+                            t!("configure.done.renamed", from = from, to = named).into_owned(),
                             PASSWORDS_ROW,
                             back,
                         ),
@@ -946,10 +1001,15 @@ impl Configure {
                         }
                     }
                 }
-                _ => stay(Some(Panel::Rename { from, to, error })),
+                _ => {
+                    if to.key(key) {
+                        error = None;
+                    }
+                    stay(Some(Panel::Rename { from, to, error }))
+                }
             },
             _ => {
-                if key.code == KeyCode::Char('a') {
+                if key.code == KeyCode::Char('n') {
                     return stay(Some(Panel::Type(Typing::new(None, String::new(), false))));
                 }
                 let Some(name) = names.get(selected).cloned() else {
@@ -973,9 +1033,10 @@ impl Configure {
                         selected: PASSWORDS_ROW,
                     },
                     KeyCode::Enter => stay(Some(Panel::Type(Typing::new(None, name, true)))),
-                    KeyCode::Char('n') => stay(Some(Panel::Rename {
+                    // From the name it changes, which is often most of the new one.
+                    KeyCode::Char('m') => stay(Some(Panel::Rename {
+                        to: LineInput::new(name.clone()),
                         from: name,
-                        to: String::new(),
                         error: None,
                     })),
                     KeyCode::Char('D') => {
@@ -1050,13 +1111,13 @@ impl Configure {
     ) -> (Screen, Outcome) {
         if review.changed {
             return match key.code {
-                KeyCode::Char('f') => (Screen::Review(review), Outcome::EditFile),
+                KeyCode::Char('E') => (Screen::Review(review), Outcome::EditFile),
                 KeyCode::Char('R') => {
                     self.load(review.select);
                     self.say(t!("configure.review.reloaded").into_owned(), false);
                     (Screen::Overview { selected: 0 }, Outcome::Stay)
                 }
-                KeyCode::Esc => (review.back, Outcome::Stay),
+                KeyCode::Esc | KeyCode::Char('q') => (review.back, Outcome::Stay),
                 _ => (Screen::Review(review), Outcome::Stay),
             };
         }
@@ -1068,7 +1129,7 @@ impl Configure {
                     .saturating_sub(1);
                 review.offset = (review.offset + 1).min(last);
             }
-            KeyCode::Esc => return (review.back, Outcome::Stay),
+            KeyCode::Esc | KeyCode::Char('q') => return (review.back, Outcome::Stay),
             KeyCode::Enter => match self.document().write(&review.candidate) {
                 Ok(()) => {
                     self.written = true;
@@ -1152,7 +1213,7 @@ impl Configure {
         width: u16,
         height: u16,
         running: bool,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<Option<(u16, u16)>> {
         let view = self.view(width as usize, running);
         let title = t!(
             "configure.title",
@@ -1172,6 +1233,12 @@ impl Configure {
         for (row, runs) in view.body.iter().skip(start).take(available).enumerate() {
             emit(frame, 3 + row as u16, width, runs)?;
         }
+        // Where text is typed, if the row it is typed on is in view.
+        let cursor = view.cursor.and_then(|(line, column)| {
+            let row = line.checked_sub(start).filter(|row| *row < available)?;
+            let column = column.min((width as usize).saturating_sub(1));
+            Some((column as u16, 3 + row as u16))
+        });
         let rule = height.saturating_sub(3);
         line(
             frame,
@@ -1199,7 +1266,8 @@ impl Configure {
             .iter()
             .map(|(key, label)| (*key, t!(*label)))
             .collect();
-        key_bar(frame, rule + 2, width, &keys)
+        key_bar(frame, rule + 2, width, &keys)?;
+        Ok(cursor)
     }
 
     fn view(&self, width: usize, running: bool) -> View {
@@ -1246,6 +1314,7 @@ impl Configure {
             second: None,
             body,
             focus: 0,
+            cursor: None,
             status: (status, None),
             keys: vec![
                 ("Enter", "configure.key.edit_the_file"),
@@ -1404,13 +1473,16 @@ impl Configure {
                     "configure.key.edit"
                 },
             ),
-            ("a", "configure.key.add"),
+            ("n", "configure.key.new"),
         ];
         if selected >= INSTANCE_ROWS && !add {
             keys.extend([("D", "configure.key.delete"), ("K J", "configure.key.move")]);
         }
+        if running {
+            keys.push(("r", "configure.key.restart"));
+        }
         keys.extend([
-            ("f", "configure.key.edit_file"),
+            ("E", "configure.key.edit_file"),
             ("Esc", "configure.key.back"),
         ]);
         View {
@@ -1418,6 +1490,7 @@ impl Configure {
             second: None,
             body,
             focus,
+            cursor: None,
             status,
             keys,
         }
@@ -1425,21 +1498,35 @@ impl Configure {
 
     fn form_view(&self, form: &Form, width: usize) -> View {
         let rows = form.draft.rows();
-        let focus = form.focus.min(rows.len() - 1);
+        let focus = form.focus.min(rows.len());
         let mut body = Vec::new();
         let mut focus_line = 0;
+        let mut cursor = None;
         for (index, row) in rows.iter().enumerate() {
             let chosen = index == focus;
             if chosen {
                 focus_line = body.len();
             }
-            if chosen && let Some(typed) = &form.editing {
-                let mut runs = form_row(true, &row.label(), "", false, "");
-                runs.push(plain(format!("{typed}_")));
-                body.push(runs);
-            } else {
-                let (value, faint, hint) = self.value(&form.draft, *row);
-                body.push(form_row(chosen, &row.label(), &value, faint, &hint));
+            let (value, faint, hint) = self.value(&form.draft, *row);
+            match &form.input {
+                Some(input) if chosen => {
+                    // What an empty row would be, dim behind the cursor, until
+                    // something is typed over it.
+                    let unset = input.text().is_empty() && form.draft.text(*row).is_empty();
+                    let mut runs = if unset {
+                        form_row(true, &row.label(), &value, true, &hint)
+                    } else {
+                        form_row(true, &row.label(), "", false, "")
+                    };
+                    let lead = columns(&runs[0].0);
+                    let (shown, column) = input.window(width.saturating_sub(lead), false);
+                    if !unset {
+                        runs.push(plain(shown));
+                    }
+                    cursor = Some((body.len(), lead + column));
+                    body.push(runs);
+                }
+                _ => body.push(form_row(chosen, &row.label(), &value, faint, &hint)),
             }
             if chosen && let Some(error) = &form.error {
                 body.push(vec![
@@ -1449,10 +1536,11 @@ impl Configure {
                 focus_line = body.len() - 1;
             }
             if chosen && let Some(panel) = &form.panel {
-                let lines = self.panel_lines(panel, &form.draft, width);
+                let (lines, typed) = self.panel_lines(panel, &form.draft, width);
                 let top = body.len();
                 let count = lines.len();
                 body.extend(lines);
+                cursor = typed.map(|(line, column)| (top + line, column));
                 focus_line = match panel {
                     // The selected choice, under the box's top border when it has one.
                     Panel::Choose {
@@ -1461,6 +1549,18 @@ impl Configure {
                     _ => body.len() - 1,
                 };
             }
+        }
+        // The save row, the last one Enter walks down to.
+        body.push(Vec::new());
+        let saving = focus == rows.len();
+        if saving {
+            focus_line = body.len();
+        }
+        let mut save = selectable(saving, &t!("configure.form.save"));
+        save.push(dim("  Ctrl+S"));
+        body.push(save);
+        if form.asking {
+            cursor = None;
         }
         if let Draft::Target(draft) = &form.draft
             && form.panel.is_none()
@@ -1494,7 +1594,13 @@ impl Configure {
             Draft::Meter { .. } => (format!(" › {}", t!("configure.section.meter")), None),
             Draft::Archive { .. } => (format!(" › {}", t!("configure.section.archive")), None),
         };
-        let row = rows[focus];
+        let help = match rows.get(focus) {
+            Some(row) => form.draft.help(*row),
+            None => t!("configure.form.save_help").into_owned(),
+        };
+        let fields = ("↑↓", "configure.key.field");
+        let save = ("Ctrl+S", "configure.key.save");
+        let back = ("Esc", "configure.key.back");
         let (status, keys) = if form.asking {
             (
                 (
@@ -1510,14 +1616,6 @@ impl Configure {
                     ("Esc", "configure.key.keep_editing"),
                 ],
             )
-        } else if form.editing.is_some() {
-            (
-                (form.draft.help(row), None),
-                vec![
-                    ("Enter", "configure.key.keep"),
-                    ("Esc", "configure.key.undo"),
-                ],
-            )
         } else {
             match &form.panel {
                 Some(Panel::Choose { .. }) => (
@@ -1529,17 +1627,30 @@ impl Configure {
                     TYPING_KEYS.to_vec(),
                 ),
                 _ => (
-                    (form.draft.help(row), None),
-                    vec![
-                        match row.input() {
-                            Input::Switch => ("Space", "configure.key.switch"),
-                            Input::Count => ("← →", "configure.key.change"),
-                            _ => ("Enter", "configure.key.edit"),
-                        },
-                        ("↑↓", "configure.key.field"),
-                        ("s", "configure.key.save"),
-                        ("Esc", "configure.key.back"),
-                    ],
+                    (help, None),
+                    match rows.get(focus).map(|row| row.input()) {
+                        None => vec![("Enter", "configure.key.save"), fields, back],
+                        Some(Input::Text) => vec![
+                            ("Enter", "configure.key.next"),
+                            fields,
+                            save,
+                            if form.edited() {
+                                ("Esc", "configure.key.undo")
+                            } else {
+                                back
+                            },
+                        ],
+                        Some(Input::Switch) => {
+                            vec![("Space", "configure.key.switch"), fields, save, back]
+                        }
+                        Some(Input::Count) => {
+                            vec![("← →", "configure.key.change"), fields, save, back]
+                        }
+                        Some(Input::Kind | Input::Secret) => {
+                            vec![("Enter", "configure.key.edit"), fields, save, back]
+                        }
+                        Some(Input::Fixed) => vec![fields, save, back],
+                    },
                 ),
             }
         };
@@ -1548,6 +1659,7 @@ impl Configure {
             second,
             body,
             focus: focus_line,
+            cursor,
             status,
             keys,
         }
@@ -1680,7 +1792,13 @@ impl Configure {
         }
     }
 
-    fn panel_lines(&self, panel: &Panel, draft: &Draft, width: usize) -> Vec<Vec<Run>> {
+    /// A panel's lines, and the line and column its cursor is on if it types.
+    fn panel_lines(
+        &self,
+        panel: &Panel,
+        draft: &Draft,
+        width: usize,
+    ) -> (Vec<Vec<Run>>, Option<(usize, usize)>) {
         let target = match draft {
             Draft::Target(draft) => Some(draft),
             _ => None,
@@ -1692,7 +1810,7 @@ impl Configure {
                 selected,
             } => {
                 let Some(draft) = target else {
-                    return Vec::new();
+                    return (Vec::new(), None);
                 };
                 let rows = choices
                     .iter()
@@ -1738,20 +1856,18 @@ impl Configure {
                     field = fields::label(*field),
                     target = display_name(draft)
                 );
-                boxed(&title, rows, width, 2, Color::DarkGrey)
+                (boxed(&title, rows, width, 2, Color::DarkGrey), None)
             }
             Panel::Type(typing) => typing_lines(typing, width),
             Panel::Rename { from, to, error } => {
-                let mut rows = vec![vec![plain(format!(
-                    "{} {to}_",
-                    pad(&t!("configure.password.new_name"), 10)
-                ))]];
+                let (row, column) = typed_row("configure.password.new_name", to, false, width);
+                let mut rows = vec![row];
                 if let Some(error) = error {
                     rows.extend(error_rows(error, width));
                 }
                 rows.push(vec![dim(t!("configure.password.renamed_with"))]);
                 let title = t!("configure.review.rename", name = from);
-                boxed(&title, rows, width, 2, Color::DarkGrey)
+                typing_box(&title, rows, width, (0, column))
             }
         }
     }
@@ -1764,6 +1880,7 @@ impl Configure {
             t!("configure.passwords.used_by")
         ))]];
         let mut focus = 0;
+        let mut cursor = None;
         let mut status = (String::new(), None);
         // A new one is typed under the list, as no row is its own yet.
         let adding = match panel {
@@ -1814,7 +1931,7 @@ impl Configure {
                     None,
                 );
                 if let Some(panel) = panel {
-                    body.extend(match panel {
+                    let (lines, typed) = match panel {
                         Panel::Type(typing) => typing_lines(typing, width),
                         other => self.panel_lines(
                             other,
@@ -1823,13 +1940,17 @@ impl Configure {
                             },
                             width,
                         ),
-                    });
+                    };
+                    cursor = typed.map(|(line, column)| (body.len() + line, column));
+                    body.extend(lines);
                     focus = body.len() - 1;
                 }
             }
         }
         if let Some(typing) = adding {
-            body.extend(typing_lines(typing, width));
+            let (lines, typed) = typing_lines(typing, width);
+            cursor = typed.map(|(line, column)| (body.len() + line, column));
+            body.extend(lines);
             focus = body.len() - 1;
         } else if document.file.passwords.is_empty() {
             body.push(vec![dim(format!(
@@ -1849,12 +1970,12 @@ impl Configure {
                 ("Esc", "configure.key.cancel"),
             ],
             None if document.file.passwords.is_empty() => {
-                vec![("a", "configure.key.add"), ("Esc", "configure.key.back")]
+                vec![("n", "configure.key.new"), ("Esc", "configure.key.back")]
             }
             None => vec![
                 ("Enter", "configure.key.change"),
-                ("a", "configure.key.add"),
-                ("n", "configure.key.rename"),
+                ("n", "configure.key.new"),
+                ("m", "configure.key.rename"),
                 ("D", "configure.key.delete"),
                 ("Esc", "configure.key.back"),
             ],
@@ -1864,6 +1985,7 @@ impl Configure {
             second: None,
             body,
             focus,
+            cursor,
             status,
             keys,
         }
@@ -1892,7 +2014,7 @@ impl Configure {
             (
                 (changed(), Some(Color::Red)),
                 vec![
-                    ("f", "configure.key.edit_file"),
+                    ("E", "configure.key.edit_file"),
                     ("R", "configure.key.reload"),
                     ("Esc", "configure.key.back"),
                 ],
@@ -1917,6 +2039,7 @@ impl Configure {
             second: None,
             body,
             focus: 0,
+            cursor: None,
             status,
             keys,
         }
@@ -1949,6 +2072,8 @@ struct View {
     second: Option<String>,
     body: Vec<Vec<Run>>,
     focus: usize,
+    /// The line of the body, and the column, where text is being typed.
+    cursor: Option<(usize, usize)>,
     status: (String, Option<Color>),
     /// Each key, and the string table's key for what it does.
     keys: Vec<(&'static str, &'static str)>,
@@ -2128,45 +2253,68 @@ fn kinds_view(selected: usize, changing: bool, width: usize) -> View {
         second: None,
         body,
         focus: selected + 2,
+        cursor: None,
         status: (t!(status).into_owned(), None),
         keys: CHOOSE_KEYS.to_vec(),
     }
 }
 
-fn typing_lines(typing: &Typing, width: usize) -> Vec<Vec<Run>> {
-    let cursor = |focus: usize| if typing.focus == focus { "_" } else { "" };
-    let masked = |text: &str| "•".repeat(text.chars().count());
-    let label = |key: &str| pad(&t!(key), 10);
+/// One row of a panel that takes typing, a `label` and the line after it, and
+/// the column of its cursor within the row. The panel is [`boxed`] at indent 2
+/// on a screen `width` wide, and the line shows the part its cursor is in.
+fn typed_row(label: &str, line: &LineInput, masked: bool, width: usize) -> (Vec<Run>, usize) {
+    let label = format!("{} ", pad(&t!(label), 10));
+    let lead = columns(&label);
+    let (shown, column) = line.window(width.saturating_sub(2 + 4 + lead), masked);
+    (vec![plain(format!("{label}{shown}"))], lead + column)
+}
+
+/// `rows` as a panel [`boxed`] at indent 2, with the cursor that is on line
+/// `cursor.0` of them at column `cursor.1` put where the box leaves it.
+fn typing_box(
+    title: &str,
+    rows: Vec<Vec<Run>>,
+    width: usize,
+    cursor: (usize, usize),
+) -> (Vec<Vec<Run>>, Option<(usize, usize)>) {
+    let count = rows.len();
+    let lines = boxed(title, rows, width, 2, Color::DarkGrey);
+    // A screen too narrow for the box shows the rows bare.
+    let cursor = if lines.len() > count {
+        (cursor.0 + 1, cursor.1 + 4)
+    } else {
+        cursor
+    };
+    (lines, Some(cursor))
+}
+
+fn typing_lines(typing: &Typing, width: usize) -> (Vec<Vec<Run>>, Option<(usize, usize)>) {
     let mut rows = Vec::new();
-    if !typing.fixed {
-        rows.push(vec![plain(format!(
-            "{} {}{}",
-            label("configure.password.kept_as"),
-            typing.name,
-            cursor(0)
-        ))]);
+    let mut cursor = (0, 0);
+    let fields = [
+        ("configure.password.kept_as", &typing.name, false),
+        ("configure.password.password", &typing.password, true),
+        ("configure.password.again", &typing.again, true),
+    ];
+    for (focus, (label, line, masked)) in fields.into_iter().enumerate() {
+        if focus == 0 && typing.fixed {
+            continue;
+        }
+        let (row, column) = typed_row(label, line, masked, width);
+        if focus == typing.focus {
+            cursor = (rows.len(), column);
+        }
+        rows.push(row);
     }
-    rows.push(vec![plain(format!(
-        "{} {}{}",
-        label("configure.password.password"),
-        masked(&typing.password),
-        cursor(1)
-    ))]);
-    rows.push(vec![plain(format!(
-        "{} {}{}",
-        label("configure.password.again"),
-        masked(&typing.again),
-        cursor(2)
-    ))]);
     if let Some(error) = &typing.error {
         rows.extend(error_rows(error, width));
     }
     rows.push(vec![dim(t!(
         "configure.password.kept_encrypted",
-        name = if typing.name.is_empty() {
+        name = if typing.name.text().is_empty() {
             "…"
         } else {
-            typing.name.as_str()
+            typing.name.text()
         }
     ))]);
     rows.push(vec![dim(if typing.field.is_some() {
@@ -2175,22 +2323,22 @@ fn typing_lines(typing: &Typing, width: usize) -> Vec<Vec<Run>> {
         t!("configure.password.written_next")
     })]);
     let title = if typing.fixed {
-        t!("configure.password.change", name = typing.name)
+        t!("configure.password.change", name = typing.name.text())
     } else {
         t!("configure.password.new_title")
     };
-    boxed(&title, rows, width, 2, Color::DarkGrey)
+    typing_box(&title, rows, width, cursor)
 }
 
 /// Whether a password was typed, and the same both times.
 fn typed_twice(typing: &Typing) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !typing.password.is_empty(),
+        !typing.password.text().is_empty(),
         "{}",
         t!("configure.password.empty")
     );
     anyhow::ensure!(
-        typing.password == typing.again,
+        typing.password.text() == typing.again.text(),
         "{}",
         t!("configure.password.mismatch")
     );
@@ -2262,10 +2410,10 @@ impl Typing {
     fn new(field: Option<Field>, name: String, fixed: bool) -> Self {
         Self {
             field,
-            name,
+            name: LineInput::new(name),
             fixed,
-            password: String::new(),
-            again: String::new(),
+            password: LineInput::default(),
+            again: LineInput::default(),
             focus: if fixed { 1 } else { 0 },
             error: None,
         }
@@ -2275,22 +2423,20 @@ impl Typing {
     /// entered, `Some(false)` when it is cancelled.
     fn key(&mut self, key: KeyEvent) -> Option<bool> {
         let first = usize::from(self.fixed);
-        let field = match self.focus {
-            0 => &mut self.name,
-            1 => &mut self.password,
-            _ => &mut self.again,
-        };
         match key.code {
             KeyCode::Esc => return Some(false),
-            KeyCode::Char(character) => field.push(character),
-            KeyCode::Backspace => {
-                field.pop();
-            }
             KeyCode::Up | KeyCode::BackTab => self.focus = self.focus.saturating_sub(1).max(first),
             KeyCode::Down | KeyCode::Tab => self.focus = (self.focus + 1).min(2),
             KeyCode::Enter if self.focus == 2 => return Some(true),
             KeyCode::Enter => self.focus += 1,
-            _ => {}
+            _ => {
+                let line = match self.focus {
+                    0 => &mut self.name,
+                    1 => &mut self.password,
+                    _ => &mut self.again,
+                };
+                line.key(key);
+            }
         }
         self.error = None;
         None
@@ -2299,14 +2445,41 @@ impl Typing {
 
 impl Form {
     fn new(draft: Draft, focus: usize) -> Self {
-        Self {
+        let mut form = Self {
             draft,
             focus,
-            editing: None,
+            input: None,
             error: None,
             panel: None,
             dirty: false,
             asking: false,
+        };
+        form.go(focus);
+        form
+    }
+
+    /// The focused row, or `None` on the save row.
+    fn row(&self) -> Option<Row> {
+        self.draft.rows().get(self.focus).copied()
+    }
+
+    /// Focus row `focus`, the save row at most. A text row is then typed on,
+    /// starting from the value it holds.
+    fn go(&mut self, focus: usize) {
+        let rows = self.draft.rows();
+        self.focus = focus.min(rows.len());
+        self.error = None;
+        self.input = rows
+            .get(self.focus)
+            .filter(|row| row.input() == Input::Text)
+            .map(|row| LineInput::new(self.draft.text(*row)));
+    }
+
+    /// Whether the focused text row holds something other than what it kept.
+    fn edited(&self) -> bool {
+        match (self.row(), &self.input) {
+            (Some(row), Some(input)) => input.text() != self.draft.text(row),
+            _ => false,
         }
     }
 
