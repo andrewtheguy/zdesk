@@ -29,7 +29,7 @@ use self::document::{Candidate, Document, Opened, TargetDraft, WriteError};
 use self::fields::{Field, Kind, TARGET_FIELDS};
 use super::line_input::LineInput;
 use super::manager::{Master, VERSION, clip, columns, key_bar, line, listed, offered, pad, spans};
-use crate::config::{DEFAULT_BRANDING, DEFAULT_SIZE};
+use crate::config::{DEFAULT_BRANDING, DEFAULT_SIZE, TARGET_NAME_MAX, TargetNameError};
 
 /// What the control plane does after a key the screens took.
 #[derive(Debug, PartialEq, Eq)]
@@ -1155,6 +1155,19 @@ impl Configure {
         match row {
             Row::Target(Field::Name) => {
                 anyhow::ensure!(!value.is_empty(), "{}", t!("configure.check.name_required"));
+                match crate::config::check_target_name(value) {
+                    Ok(()) => {}
+                    Err(TargetNameError::TooLong) => {
+                        anyhow::bail!("{}", t!("configure.check.name_long", max = TARGET_NAME_MAX))
+                    }
+                    Err(TargetNameError::Character(refused)) => anyhow::bail!(
+                        "{}",
+                        t!(
+                            "configure.check.name_character",
+                            character = format!("{refused:?}")
+                        )
+                    ),
+                }
                 let Draft::Target(draft) = draft else {
                     return Ok(());
                 };

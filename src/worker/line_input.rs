@@ -84,8 +84,9 @@ impl LineInput {
     /// Columns are counted a character at a time, which is how a terminal draws
     /// Chinese, Japanese and Korean. An emoji made of several characters is
     /// drawn narrower or wider than its characters add up to, and the cursor
-    /// after one is then off by that much; the names and values typed here have
-    /// no use for one.
+    /// after one is then off by that much. A name refuses one (an instance's,
+    /// a password's, and a target's by `config::check_target_name`), which
+    /// leaves `[branding]`'s text as the one row where it can be typed.
     pub(super) fn window(&self, room: usize, masked: bool) -> (String, usize) {
         let cells: Vec<(char, usize)> = self
             .text

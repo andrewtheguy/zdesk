@@ -1023,7 +1023,7 @@ impl RenderPlan {
 #[serde(deny_unknown_fields)]
 pub struct TargetConfig {
     /// Unique profile name; shown in the post-login target picker and selected
-    /// there by the browser.
+    /// there by the browser. What it may hold is [`check_target_name`]'s.
     pub name: String,
     /// Remote-desktop protocol: `"rdp"` or `"vnc"`. Required — each target must
     /// say what it speaks.
@@ -1852,6 +1852,49 @@ impl std::fmt::Debug for OpenedHash {
 /// The default display name when `[branding].text` is unset.
 pub const DEFAULT_BRANDING: &str = "zDesk";
 
+/// The most characters a target's name has, so that the picker and the TUI's
+/// lists have room for it.
+pub const TARGET_NAME_MAX: usize = 32;
+
+/// Why a target cannot have a name.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TargetNameError {
+    #[error("the name is longer than {TARGET_NAME_MAX} characters")]
+    TooLong,
+    #[error(
+        "the name cannot hold {0:?}: a name is letters and digits in any language, spaces \
+         and plain punctuation"
+    )]
+    Character(char),
+}
+
+/// Whether `name`, which is not empty, can be a target's name
+/// ([`TargetConfig::name`]).
+///
+/// A name is shown: in the browser's picker, and in a terminal, where a line of
+/// it is edited by the column. So it holds what is drawn the same everywhere, a
+/// character to a place: letters and digits of any script, Chinese, Japanese
+/// and Korean and their punctuation included, spaces, and ASCII punctuation.
+/// That leaves out an emoji, and with it the characters that join or modify
+/// another into one drawn wider or narrower than its parts (a variation
+/// selector, a zero-width joiner, a combining mark), and control characters.
+pub fn check_target_name(name: &str) -> Result<(), TargetNameError> {
+    let named = |c: char| {
+        c.is_alphanumeric()
+            || c == ' '
+            || c.is_ascii_punctuation()
+            // CJK Symbols and Punctuation, and the fullwidth forms.
+            || matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FFEF}')
+    };
+    if let Some(refused) = name.chars().find(|c| !named(*c)) {
+        return Err(TargetNameError::Character(refused));
+    }
+    if name.chars().count() > TARGET_NAME_MAX {
+        return Err(TargetNameError::TooLong);
+    }
+    Ok(())
+}
+
 /// The `[branding]` table as written: what the deployment calls itself, and the
 /// image it puts in the browser tab.
 ///
@@ -2300,6 +2343,7 @@ impl ConfigFile {
                 !target.name.is_empty(),
                 "a [[targets]] entry has an empty name"
             );
+            check_target_name(&target.name).with_context(|| format!("target {:?}", target.name))?;
             anyhow::ensure!(
                 !target.host.is_empty(),
                 "target {:?} has an empty host",
@@ -4285,6 +4329,54 @@ mod tests {
         )
         .unwrap_err();
         assert!(format!("{err:#}").contains("duplicate"), "{err:#}");
+    }
+
+    /// A name is what is drawn a character to a place: any script's letters,
+    /// and no emoji or character that joins or modifies another.
+    #[test]
+    fn a_target_name_takes_letters_of_any_script_and_no_emoji() {
+        for name in [
+            "office",
+            "windows-ent-sandbox_2 (lab)",
+            "Andrew's Mac #2",
+            "办公室电脑",
+            "辦公室（一樓）、測試",
+            "ゲートウェイ",
+            "게이트웨이 1",
+            "Büro",
+        ] {
+            assert_eq!(check_target_name(name), Ok(()), "{name}");
+        }
+        for (name, refused) in [
+            ("smile ☺️", '☺'),
+            ("coder 👩‍💻", '👩'),
+            ("flag 🇺🇸", '🇺'),
+            ("one 1\u{fe0f}\u{20e3}", '\u{fe0f}'),
+            ("joined a\u{200d}b", '\u{200d}'),
+            ("accent e\u{301}", '\u{301}'),
+            ("tab\there", '\t'),
+        ] {
+            assert_eq!(
+                check_target_name(name),
+                Err(TargetNameError::Character(refused)),
+                "{name}"
+            );
+        }
+        // As long as the lists have room for, counted in characters.
+        assert_eq!(check_target_name(&"名".repeat(TARGET_NAME_MAX)), Ok(()));
+        assert_eq!(
+            check_target_name(&"n".repeat(TARGET_NAME_MAX + 1)),
+            Err(TargetNameError::TooLong)
+        );
+
+        let err = ConfigFile::parse_fixture(
+            "[[targets]]\nname = \"mac 💻\"\nprotocol = \"vnc\"\nhost = \"h\"\n",
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("target \"mac 💻\": the name cannot hold '💻'"),
+            "{err:#}"
+        );
     }
 
     #[test]
