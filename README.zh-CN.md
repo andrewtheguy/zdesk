@@ -174,7 +174,7 @@ docker run -d --name zdesk -p 52380:52380 \
 zdesk tui
 ```
 
-它只监听回环地址，位于 <http://zdesk.localhost:52380>。按 `n` 创建实例，按 `e` 在其配置中添加目标，按 `p` 加密目标的密码，按 `s` 启动实例，按 `o` 在浏览器中打开它。[本地实例](https://zdesk.dev/zh-CN/guides/zdesk#local-instances)列出了所有按键。容器镜像不包含控制面。
+它只监听回环地址，位于 <http://zdesk.localhost:52380>。按 `n` 创建实例，并在随后打开的画面中添加它的第一个目标；之后按 Enter 配置它，按 `s` 启动它，按 `o` 在浏览器中打开它。[本地实例](https://zdesk.dev/zh-CN/guides/zdesk#local-instances)列出了所有按键。容器镜像不包含控制面。
 
 [安装 zDesk](docs/install.zh-CN.md) 涵盖所有平台、升级和卸载。
 

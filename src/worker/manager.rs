@@ -2290,7 +2290,7 @@ pub(super) fn key_bar(
 /// because there is nothing to ask a child — the gateway parses this config at
 /// launch and keeps no channel back. So for a running instance this is the config
 /// it *would* start on, which is exactly what somebody who has just edited it
-/// wants to check, and the same reason `e` says to restart.
+/// wants to check, and the same reason the configure screens say to restart.
 fn describe_instance(instance: &InstanceInfo, port: u16) -> Vec<String> {
     let mut lines = vec![
         spec("tui.specs.state", &instance.status.shown()),

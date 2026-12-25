@@ -174,7 +174,7 @@ docker run -d --name zdesk -p 52380:52380 \
 zdesk tui
 ```
 
-它只監聽回送位址，位於 <http://zdesk.localhost:52380>。按 `n` 建立執行個體，按 `e` 在其設定中新增目標，按 `p` 加密目標的密碼，按 `s` 啟動執行個體，按 `o` 在瀏覽器中開啟它。[本機執行個體](https://zdesk.dev/zh-TW/guides/zdesk#local-instances)列出了所有按鍵。容器映像檔不包含控制平面。
+它只監聽回送位址，位於 <http://zdesk.localhost:52380>。按 `n` 建立執行個體，並在隨後開啟的畫面中新增它的第一個目標；之後按 Enter 設定它，按 `s` 啟動它，按 `o` 在瀏覽器中開啟它。[本機執行個體](https://zdesk.dev/zh-TW/guides/zdesk#local-instances)列出了所有按鍵。容器映像檔不包含控制平面。
 
 [安裝 zDesk](docs/install.zh-TW.md) 涵蓋所有平台、升級和解除安裝。
 
