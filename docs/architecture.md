@@ -4272,22 +4272,34 @@ local file system, not NFS or another network share: an instance keeps its
 meter in SQLite, and its claims and changes in file locks, neither of which
 holds there. `zdesk.localhost:<port>` is a landing
 page; `<instance>.zdesk.localhost:<port>` is that instance's browser origin.
-`e` opens the selected instance's configure screens, which read its
+Enter opens the selected instance's configure screens, which read its
 `zdesk.toml` with the worker's own strict check (`worker::check`). A file the
 check refuses opens a screen that shows the refusal and hands the file to
 `$VISUAL` or `$EDITOR`, and reads it again when the editor exits; nothing on the
 screens repairs a file, since nothing there knows what a broken one meant. A
 file the check accepts is one list of `[branding]`, `[meter]`, `[hevc_wasm]`,
-`[passwords]` and the targets, each with a form, and `f` hands it to the editor
+`[passwords]` and the targets, each with a form, and `E` hands it to the editor
 the same way. A target's form starts from its kind (Windows Remote Desktop, the
 Mac's Standard and High Performance modes, wlshare, or any VNC server, each a
-`protocol` and `subtype`) and shows only the keys that kind takes, each checked
-as it is kept with the parse's own reader, and below them, read-only, what the
-browser's picker will offer. Its password ref row names a `[passwords]` entry,
+`protocol` and `subtype`) and shows only the keys that kind takes and, below
+them, read-only, what the browser's picker will offer. A row takes typing as
+soon as the cursor is on it, and its value is checked with the parse's own
+reader as the row is left, refused there rather than at the save. Enter moves
+down a row, so it alone walks a new target to the form's last row, which saves,
+as Ctrl+S does from any row. Its password ref row names a `[passwords]` entry,
 either one another target already names or a new one typed twice; a new or
 changed value is encrypted under the keychain's master password in the same
 save. The `[passwords]` screen adds one too, before any target names it. `relay` is shown and kept but set only in the file, and `[master]` is
 written once, by the vault, with the first password.
+
+Every screen takes the list's keys, so a key learned on one holds on the next:
+Enter opens the selected row, Esc goes back a level, `n` adds, `m` renames, `D`
+deletes, `K` and `J` move, and `E` opens the screen's file in the editor. A
+letter is a key only where nothing is typed, which is why a form saves with
+Ctrl+S. Esc never quits: `q` does, from the list, and asks first while an
+instance is running, since quitting stops them all. Ctrl+C quits without asking.
+Each line typed, a prompt's or a form's, is one line input (`src/worker/line_input.rs`)
+whose cursor is the terminal's own, so an input method composes where the text goes.
 
 A save is a `toml_edit` change to the document as read, so only the keys it
 touches change and comments stay. The result has to pass the strict check, is

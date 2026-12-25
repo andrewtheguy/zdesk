@@ -310,7 +310,7 @@ zdesk tui
 ```
 
 It listens on loopback only, at <http://zdesk.localhost:52380>. Press `n` to
-create an instance and add its first target on the screens that open, `e` to
+create an instance and add its first target on the screens that open, Enter to
 configure it later, `s` to start it and `o` to open it in the browser.
 [Local instances](https://zdesk.dev/guides/zdesk#local-instances) lists every key. The container
 image has no control plane.

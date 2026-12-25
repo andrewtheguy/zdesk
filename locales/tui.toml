@@ -117,9 +117,9 @@ zh-CN = "  还没有实例——按 n 创建一个"
 zh-TW = "  還沒有執行個體——按 n 建立一個"
 
 ["tui.refused_config"]
-en = "%{name}: its zdesk.toml is refused; e shows why"
-zh-CN = "%{name}：其 zdesk.toml 未通过检查；按 e 查看原因"
-zh-TW = "%{name}：其 zdesk.toml 未通過檢查；按 e 檢視原因"
+en = "%{name}: its zdesk.toml is refused; Enter shows why"
+zh-CN = "%{name}：其 zdesk.toml 未通过检查；按 Enter 查看原因"
+zh-TW = "%{name}：其 zdesk.toml 未通過檢查；按 Enter 檢視原因"
 
 ["tui.state.stopped"]
 en = "stopped"
@@ -355,9 +355,9 @@ zh-CN = "配置"
 zh-TW = "設定"
 
 ["tui.key.configure.about"]
-en = "configure its targets, passwords and settings; f there edits zdesk.toml in $VISUAL or $EDITOR"
-zh-CN = "配置它的目标、密码和设置；在那里按 f 可用 $VISUAL 或 $EDITOR 编辑 zdesk.toml"
-zh-TW = "設定它的目標、密碼和選項；在那裡按 f 可用 $VISUAL 或 $EDITOR 編輯 zdesk.toml"
+en = "configure its targets, passwords and settings; E there edits zdesk.toml in $VISUAL or $EDITOR"
+zh-CN = "配置它的目标、密码和设置；在那里按 E 可用 $VISUAL 或 $EDITOR 编辑 zdesk.toml"
+zh-TW = "設定它的目標、密碼和選項；在那裡按 E 可用 $VISUAL 或 $EDITOR 編輯 zdesk.toml"
 
 ["tui.key.rename.label"]
 en = "rename"
@@ -495,9 +495,19 @@ zh-CN = "退出"
 zh-TW = "結束"
 
 ["tui.key.quit.about"]
-en = "stop every instance and quit, as Ctrl+C does"
-zh-CN = "停止所有实例并退出，与 Ctrl+C 相同"
-zh-TW = "停止所有執行個體並結束，與 Ctrl+C 相同"
+en = "stop every instance and quit, asking first while one is running; Ctrl+C does not ask"
+zh-CN = "停止所有实例并退出，有实例在运行时先询问；Ctrl+C 不询问"
+zh-TW = "停止所有執行個體並結束，有執行個體在執行時先詢問；Ctrl+C 不詢問"
+
+["tui.quit.ask_one"]
+en = "1 instance is running. Stop it and quit?"
+zh-CN = "有 1 个实例正在运行。停止它并退出？"
+zh-TW = "有 1 個執行個體正在執行。停止它並結束？"
+
+["tui.quit.ask_many"]
+en = "%{count} instances are running. Stop them and quit?"
+zh-CN = "有 %{count} 个实例正在运行。停止它们并退出？"
+zh-TW = "有 %{count} 個執行個體正在執行。停止它們並結束？"
 
 # The prompt under the list.
 
@@ -731,9 +741,9 @@ zh-CN = "目标"
 zh-TW = "目標"
 
 ["tui.specs.no_targets"]
-en = "no targets yet — press e to add one"
-zh-CN = "还没有目标——按 e 添加一个"
-zh-TW = "還沒有目標——按 e 新增一個"
+en = "no targets yet — press Enter on the list to add one"
+zh-CN = "还没有目标——在列表中按 Enter 添加一个"
+zh-TW = "還沒有目標——在清單中按 Enter 新增一個"
 
 ["tui.specs.target"]
 en = "target %{name}"

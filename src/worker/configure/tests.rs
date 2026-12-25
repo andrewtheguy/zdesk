@@ -1,6 +1,6 @@
 //! The configure screens, driven key by key and read off the frame they draw.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::config::ConfigFile;
@@ -81,11 +81,27 @@ impl Rig {
         }
     }
 
-    /// Enter on the focused text row, `text`, and Enter to keep it.
+    /// `text` typed on the focused text row, and Enter, which keeps it and
+    /// moves to the next row.
     fn fill(&mut self, text: &str) {
-        self.press(KeyCode::Enter);
         self.type_text(text);
         self.press(KeyCode::Enter);
+    }
+
+    /// `letter` with Ctrl held.
+    fn chord(&mut self, letter: char) -> Outcome {
+        self.configure.key(
+            KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL),
+            &mut self.master,
+            false,
+        )
+    }
+
+    /// Where the frame at 80 by 24 leaves the cursor, as a column and a row.
+    fn cursor(&self) -> Option<(u16, u16)> {
+        self.configure
+            .render(&mut Vec::new(), 80, 24, false)
+            .unwrap()
     }
 
     fn file(&self) -> String {
@@ -185,7 +201,7 @@ fn configure_lists_every_section_and_the_targets() {
 fn a_target_added_on_the_screens_is_written_with_its_password() {
     let _store = crate::keychain::empty_test_store();
     let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
-    rig.keys(&[KeyCode::Char('a')]);
+    rig.keys(&[KeyCode::Char('n')]);
     let screen = rig.screen();
     assert!(screen.contains("What is it?"), "{screen}");
     assert!(
@@ -207,29 +223,31 @@ fn a_target_added_on_the_screens_is_written_with_its_password() {
         "{screen}"
     );
 
-    // name, host, then the size row refusing a value the parse would.
+    // name and host, each Enter moving to the next row, then past the port to
+    // the username, and past the domain and the password to the size row,
+    // which refuses a value the parse would and keeps the cursor.
     rig.fill("office");
-    rig.press(KeyCode::Down);
     rig.fill("office.lan");
-    rig.keys(&[KeyCode::Down, KeyCode::Down]);
+    rig.press(KeyCode::Down);
     rig.fill("andrew");
-    rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
-    rig.press(KeyCode::Enter);
-    rig.type_text("2560×1440");
-    rig.press(KeyCode::Enter);
+    rig.keys(&[KeyCode::Down, KeyCode::Down]);
+    rig.fill("2560×1440");
     let screen = rig.screen();
     assert!(
         screen.contains("✗ size \"2560×1440\" is not a width by a height"),
         "{screen}"
     );
-    for _ in 0.."2560×1440".chars().count() {
-        rig.press(KeyCode::Backspace);
+    rig.press(KeyCode::Down);
+    assert!(rig.screen().contains("✗ size"), "{}", rig.screen());
+    // The one character wrong, put right where it is.
+    for _ in 0.."1440".len() {
+        rig.press(KeyCode::Left);
     }
-    rig.type_text("2560x1440");
-    rig.press(KeyCode::Enter);
+    rig.press(KeyCode::Backspace);
+    rig.fill("x");
 
     // Saving without the password says it is needed.
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     assert!(
         rig.screen().contains("password ref is required"),
         "{}",
@@ -237,20 +255,28 @@ fn a_target_added_on_the_screens_is_written_with_its_password() {
     );
 
     // The password ref row: a new one, typed twice.
-    rig.keys(&[KeyCode::Up]);
+    rig.keys(&[KeyCode::Up, KeyCode::Up]);
     rig.press(KeyCode::Enter);
     let screen = rig.screen();
     assert!(screen.contains("› a new one"), "{screen}");
     rig.press(KeyCode::Enter);
-    rig.configure.key(
-        KeyEvent::new(KeyCode::Char('u'), crossterm::event::KeyModifiers::CONTROL),
-        &mut rig.master,
-        false,
-    );
-    let screen = rig.screen();
     assert!(
-        screen.contains("kept as    office_"),
-        "Ctrl+U types nothing: {screen}"
+        rig.screen().contains("kept as    office"),
+        "{}",
+        rig.screen()
+    );
+    rig.chord('u');
+    assert!(
+        !rig.screen().contains("kept as    office"),
+        "Ctrl+U empties the line: {}",
+        rig.screen()
+    );
+    rig.chord('a');
+    rig.type_text("office");
+    assert!(
+        rig.screen().contains("kept as    office "),
+        "another chord types nothing: {}",
+        rig.screen()
     );
     rig.press(KeyCode::Enter);
     rig.type_text("hunter2");
@@ -269,7 +295,7 @@ fn a_target_added_on_the_screens_is_written_with_its_password() {
     assert!(screen.contains("password ref      office"), "{screen}");
     assert!(!screen.contains("hunter"), "{screen}");
 
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     let screen = rig.screen();
     assert!(
         screen.contains("work › configure › new target office"),
@@ -331,7 +357,7 @@ fn a_password_another_target_names_is_reused_not_typed() {
         "{}",
         rig.screen()
     );
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     let screen = rig.screen();
     assert!(screen.contains("+ password_ref = \"shared\""), "{screen}");
     assert!(
@@ -386,7 +412,7 @@ fn passwords_emptied_without_their_master_are_set_again_from_the_forms() {
     rig.press(KeyCode::Enter);
     rig.type_text("raspberry");
     rig.press(KeyCode::Enter);
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     assert!(rig.screen().contains("+ [master]"), "{}", rig.screen());
     rig.press(KeyCode::Enter);
     let file = rig.file();
@@ -441,7 +467,7 @@ fn the_rows_follow_the_kind_and_the_switches() {
     );
     assert!(screen.contains("domain"), "{screen}");
     assert!(!screen.contains("virtual display "), "{screen}");
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     let screen = rig.screen();
     assert!(screen.contains("- subtype = \"ard\""), "{screen}");
     assert!(
@@ -468,7 +494,7 @@ fn the_rows_follow_the_kind_and_the_switches() {
 fn the_picker_choices_wrap_to_the_screen() {
     let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
     rig.keys(&[
-        KeyCode::Char('a'),
+        KeyCode::Char('n'),
         KeyCode::Down,
         KeyCode::Down,
         KeyCode::Down,
@@ -492,7 +518,7 @@ fn the_pipeline_off_holds_one_display() {
     let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
     rig.select(INSTANCE_ROWS);
     rig.keys(&[KeyCode::Enter]);
-    rig.keys(&[KeyCode::Down; 9]);
+    rig.keys(&[KeyCode::Down; 8]);
     rig.press(KeyCode::Right);
     assert!(
         rig.screen().contains("virtual displays  2"),
@@ -515,7 +541,7 @@ fn a_file_changed_on_disk_is_not_written_over() {
     rig.select(0);
     rig.keys(&[KeyCode::Enter]);
     rig.fill("Home");
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     assert!(
         rig.screen().contains("+ text = \"Home\""),
         "{}",
@@ -586,7 +612,14 @@ fn a_password_in_use_is_not_deleted_and_a_rename_follows_it() {
         "{}",
         rig.screen()
     );
-    rig.press(KeyCode::Char('n'));
+    // The rename starts from the name it changes.
+    rig.press(KeyCode::Char('m'));
+    assert!(
+        rig.screen().contains("new name   shared"),
+        "{}",
+        rig.screen()
+    );
+    rig.chord('u');
     rig.type_text("account");
     rig.press(KeyCode::Enter);
     let screen = rig.screen();
@@ -603,9 +636,9 @@ fn a_password_is_added_from_the_password_list() {
     let mut rig = Rig::new("");
     rig.select(PASSWORDS_ROW);
     rig.keys(&[KeyCode::Enter]);
-    assert!(rig.screen().contains("none yet; a adds one"));
+    assert!(rig.screen().contains("none yet; n adds one"));
 
-    rig.keys(&[KeyCode::Char('a')]);
+    rig.keys(&[KeyCode::Char('n')]);
     let screen = rig.screen();
     assert!(screen.contains("a new password"), "{screen}");
     assert!(!screen.contains("none yet"), "{screen}");
@@ -635,7 +668,7 @@ fn a_password_is_added_from_the_password_list() {
 
     // Its name again is refused, and the one there is left as it was.
     rig.select(PASSWORDS_ROW);
-    rig.keys(&[KeyCode::Enter, KeyCode::Char('a')]);
+    rig.keys(&[KeyCode::Enter, KeyCode::Char('n')]);
     add(&mut rig, "common", "other");
     let screen = rig.screen();
     assert!(
@@ -646,7 +679,7 @@ fn a_password_is_added_from_the_password_list() {
     rig.keys(&[KeyCode::Esc]);
     assert!(rig.screen().contains("no target"), "{}", rig.screen());
 
-    rig.keys(&[KeyCode::Char('a')]);
+    rig.keys(&[KeyCode::Char('n')]);
     add(&mut rig, "lab", "other");
     rig.press(KeyCode::Enter);
     assert_eq!(parse(&rig.file()).passwords.len(), 2);
@@ -665,16 +698,22 @@ fn the_instance_sections_save_through_their_forms() {
     assert!(screen.contains("recording         off"), "{screen}");
     rig.press(KeyCode::Char(' '));
     rig.keys(&[KeyCode::Down, KeyCode::Down]);
-    rig.press(KeyCode::Enter);
-    rig.type_text("0");
-    rig.press(KeyCode::Enter);
+    rig.fill("0");
+    assert!(
+        rig.screen().contains("✗ at least one record"),
+        "{}",
+        rig.screen()
+    );
+    // Not saved over a row that is refused; Esc gives the row its value back.
+    rig.chord('s');
     assert!(
         rig.screen().contains("✗ at least one record"),
         "{}",
         rig.screen()
     );
     rig.press(KeyCode::Esc);
-    rig.press(KeyCode::Char('s'));
+    assert!(!rig.screen().contains('✗'), "{}", rig.screen());
+    rig.chord('s');
     assert!(
         rig.screen().contains("+ enabled = true"),
         "{}",
@@ -692,9 +731,8 @@ fn the_instance_sections_save_through_their_forms() {
         rig.screen()
     );
 
-    rig.keys(&[KeyCode::Down, KeyCode::Enter, KeyCode::Enter]);
-    rig.type_text("missing.tar.gz");
-    rig.press(KeyCode::Enter);
+    rig.keys(&[KeyCode::Down, KeyCode::Enter]);
+    rig.fill("missing.tar.gz");
     assert!(rig.screen().contains("✗ no file at"), "{}", rig.screen());
 }
 
@@ -725,15 +763,16 @@ fn a_change_left_for_another_password_is_dropped() {
         "{}",
         rig.screen()
     );
-    // Then lab's password instead: keep, change, new, lab.
-    rig.press(KeyCode::Enter);
+    // Then lab's password instead, back on the row the choice moved on from:
+    // keep, change, new, lab.
+    rig.keys(&[KeyCode::Up, KeyCode::Enter]);
     rig.keys(&[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
     assert!(
         rig.screen().contains("password ref      lab"),
         "{}",
         rig.screen()
     );
-    rig.press(KeyCode::Char('s'));
+    rig.chord('s');
     let screen = rig.screen();
     assert!(screen.contains("+ password_ref = \"lab\""), "{screen}");
     assert!(
@@ -784,9 +823,7 @@ fn values_the_save_refuses_are_refused_as_typed() {
     for _ in 0..6 {
         rig.press(KeyCode::Down);
     }
-    rig.press(KeyCode::Enter);
-    rig.type_text("1920x0");
-    rig.press(KeyCode::Enter);
+    rig.fill("1920x0");
     assert!(
         rig.screen().contains("✗ a width and a height"),
         "{}",
@@ -795,9 +832,8 @@ fn values_the_save_refuses_are_refused_as_typed() {
 
     let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
     rig.select(1);
-    rig.keys(&[KeyCode::Enter, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
-    rig.type_text("10000000000000000000");
-    rig.press(KeyCode::Enter);
+    rig.keys(&[KeyCode::Enter, KeyCode::Down, KeyCode::Down]);
+    rig.fill("10000000000000000000");
     assert!(
         rig.screen().contains("✗ a number of records"),
         "{}",
@@ -928,4 +964,127 @@ fn a_chinese_label_takes_the_columns_of_an_english_one() {
     let long = "很长很长很长很长很长的标签";
     assert!(columns(long) > 18);
     assert_eq!(value(long), 2 + columns(long) + 1);
+}
+
+/// Enter alone takes a new target from its kind to its review: each row kept
+/// and left for the next, the password's choice made on the way, the save row
+/// last.
+#[test]
+fn enter_walks_a_new_target_down_to_its_save_row() {
+    let _store = crate::keychain::empty_test_store();
+    let mut rig = Rig::new(crate::worker::manager::INSTANCE_TEMPLATE);
+    rig.keys(&[KeyCode::Char('n'), KeyCode::Enter]);
+    assert!(
+        rig.screen().contains("  Review and save  Ctrl+S"),
+        "{}",
+        rig.screen()
+    );
+    rig.fill("office");
+    rig.fill("office.lan");
+    // The port keeps its default.
+    rig.press(KeyCode::Enter);
+    rig.fill("andrew");
+    // No domain; then the password's panel, a new one under the target's name.
+    rig.keys(&[
+        KeyCode::Enter,
+        KeyCode::Enter,
+        KeyCode::Enter,
+        KeyCode::Enter,
+    ]);
+    rig.fill("hunter2");
+    rig.fill("hunter2");
+    assert!(
+        rig.screen().contains("password ref      office"),
+        "{}",
+        rig.screen()
+    );
+    // The size, the pipeline and the displays as they are.
+    rig.keys(&[KeyCode::Enter, KeyCode::Enter, KeyCode::Enter]);
+    let screen = rig.screen();
+    assert!(screen.contains("› Review and save"), "{screen}");
+    assert!(screen.contains("graphics pipeline on"), "{screen}");
+    assert!(screen.contains("Enter save"), "{screen}");
+    assert_eq!(rig.cursor(), None);
+    rig.press(KeyCode::Enter);
+    let screen = rig.screen();
+    assert!(
+        screen.contains("work › configure › new target office"),
+        "{screen}"
+    );
+    assert!(screen.contains("+ host = \"office.lan\""), "{screen}");
+    rig.press(KeyCode::Enter);
+    assert!(rig.screen().contains("saved office"), "{}", rig.screen());
+}
+
+/// A form's row takes typing where the cursor is, a letter that is a key
+/// elsewhere included, and Esc gives the row back the value it had before it
+/// leaves the form.
+#[test]
+fn a_row_is_typed_on_directly_and_esc_restores_it() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    rig.select(INSTANCE_ROWS);
+    rig.keys(&[KeyCode::Enter]);
+    // On the name, after the label's twenty columns and the six of `office`.
+    assert_eq!(rig.cursor(), Some((26, 4)));
+    rig.keys(&[KeyCode::Home, KeyCode::Right]);
+    assert_eq!(rig.cursor(), Some((21, 4)));
+    rig.type_text("qsj");
+    let screen = rig.screen();
+    assert!(screen.contains("name              oqsjffice"), "{screen}");
+    assert!(screen.contains("Esc undo"), "{screen}");
+    rig.keys(&[KeyCode::Esc]);
+    let screen = rig.screen();
+    assert!(screen.contains("name              office"), "{screen}");
+    assert!(screen.contains("Esc back"), "{screen}");
+    // Nothing was kept, so the next Esc leaves without asking.
+    rig.keys(&[KeyCode::Esc]);
+    assert!(rig.screen().contains("› office"), "{}", rig.screen());
+
+    // An empty row shows what it would be, dim, with the cursor at its start.
+    rig.keys(&[KeyCode::Enter, KeyCode::Down, KeyCode::Down]);
+    let screen = rig.screen();
+    assert!(screen.contains("› port              3389"), "{screen}");
+    assert_eq!(rig.cursor(), Some((20, 6)));
+    rig.type_text("33");
+    assert!(
+        rig.screen().contains("› port              33\n"),
+        "{}",
+        rig.screen()
+    );
+    assert_eq!(rig.cursor(), Some((22, 6)));
+}
+
+/// The keys the instance list has mean the same here: `n` adds, `E` hands the
+/// file to the editor, `q` goes back where no text is typed.
+#[test]
+fn the_screens_take_the_keys_of_the_list() {
+    let mut rig = Rig::new(&crate::config::vaulted(TARGETS));
+    let screen = rig.screen();
+    for keys in ["Enter edit", "n new", "D delete", "K J move", "E edit file"] {
+        assert!(screen.contains(keys), "{keys}: {screen}");
+    }
+    assert_eq!(rig.press(KeyCode::Char('E')), Outcome::EditFile);
+    // The letters these used to be do nothing.
+    rig.keys(&[KeyCode::Char('a'), KeyCode::Char('f')]);
+    assert!(rig.screen().contains("› office"), "{}", rig.screen());
+    // The kinds, and a review, are left with q as with Esc.
+    rig.keys(&[KeyCode::Char('n'), KeyCode::Char('q')]);
+    assert!(
+        rig.screen().contains("› + add a target"),
+        "{}",
+        rig.screen()
+    );
+    rig.select(INSTANCE_ROWS);
+    rig.keys(&[KeyCode::Char('D'), KeyCode::Char('q')]);
+    assert!(rig.screen().contains("› office"), "{}", rig.screen());
+    assert!(rig.file().contains("name = \"office\""));
+
+    // A running instance's restart is named with the rest.
+    let mut frame = Vec::new();
+    rig.configure.render(&mut frame, 80, 24, true).unwrap();
+    assert!(
+        String::from_utf8(frame).unwrap().contains(" restart"),
+        "r is on the bar"
+    );
+    assert!(!rig.screen().contains(" restart"), "{}", rig.screen());
 }

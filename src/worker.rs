@@ -48,6 +48,7 @@ use crate::vault::Key;
 #[doc(hidden)]
 pub mod access;
 mod configure;
+mod line_input;
 #[doc(hidden)]
 pub mod manager;
 #[cfg(windows)]
