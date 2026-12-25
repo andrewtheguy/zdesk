@@ -637,9 +637,9 @@ zh-CN = "名称最多 %{max} 个字符"
 zh-TW = "名稱最多 %{max} 個字元"
 
 ["configure.check.name_character"]
-en = "a name cannot hold %{character}: it is letters and digits in any language, spaces and plain punctuation"
-zh-CN = "名称不能包含 %{character}：名称由任何语言的字母和数字、空格和普通标点组成"
-zh-TW = "名稱不能包含 %{character}：名稱由任何語言的字母和數字、空格和一般標點符號組成"
+en = "a name cannot hold %{character}: it is English letters, digits, spaces and punctuation, or Chinese, Japanese or Korean"
+zh-CN = "名称不能包含 %{character}：名称由英文字母、数字、空格和标点，或中文、日文、韩文组成"
+zh-TW = "名稱不能包含 %{character}：名稱由英文字母、數字、空格和標點符號，或中文、日文、韓文組成"
 
 ["configure.check.name_taken"]
 en = "another target is already called %{name}"

@@ -4553,12 +4553,13 @@ startup, including mutually exclusive credential fields and unsupported feature
 combinations.
 
 A target's `name` is what the picker shows and the TUI lists and edits, so it
-holds what is drawn the same in both, a character to a place: letters and digits
-of any script, Chinese, Japanese and Korean and their punctuation included,
-spaces and ASCII punctuation, up to 32 characters. An emoji is refused, and with
-it the characters that join or modify another into one drawn wider or narrower
-than its parts (`config::check_target_name`). The parse and the TUI's form apply
-the one check.
+holds only characters that are each drawn in a width of their own whatever
+stands next to them: printable ASCII, and Chinese, Japanese and Korean with
+their punctuation, up to 32 characters. The set is a list of ranges
+(`config::check_target_name`), not a property such as "a letter", which takes in
+combining marks, invisible fillers and scripts that join their neighbours. So an
+emoji is refused, and so is a letter of any other script, an accented Latin one
+included. The parse and the TUI's form apply the one check.
 
 A served gateway needs a target to offer and a credential to guard it, and is
 told where to listen. `zdesk check-config` applies those rules to a file — or to

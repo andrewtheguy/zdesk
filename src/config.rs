@@ -1862,8 +1862,8 @@ pub enum TargetNameError {
     #[error("the name is longer than {TARGET_NAME_MAX} characters")]
     TooLong,
     #[error(
-        "the name cannot hold {0:?}: a name is letters and digits in any language, spaces \
-         and plain punctuation"
+        "the name cannot hold {0:?}: a name is English letters, digits, spaces and \
+         punctuation, or Chinese, Japanese or Korean"
     )]
     Character(char),
 }
@@ -1872,19 +1872,36 @@ pub enum TargetNameError {
 /// ([`TargetConfig::name`]).
 ///
 /// A name is shown: in the browser's picker, and in a terminal, where a line of
-/// it is edited by the column. So it holds what is drawn the same everywhere, a
-/// character to a place: letters and digits of any script, Chinese, Japanese
-/// and Korean and their punctuation included, spaces, and ASCII punctuation.
-/// That leaves out an emoji, and with it the characters that join or modify
-/// another into one drawn wider or narrower than its parts (a variation
-/// selector, a zero-width joiner, a combining mark), and control characters.
+/// it is edited by the column. So it holds only characters that are each drawn
+/// in a width of their own whatever stands next to them, and those are listed
+/// here rather than found by a property: printable ASCII, and Chinese, Japanese
+/// and Korean with their punctuation.
+///
+/// A property such as "a letter" takes in what is not drawn that way: a
+/// combining mark, an invisible filler that makes two names look like one, and
+/// the letters of a script that joins its neighbours, as Arabic does. So the
+/// letters of every other script are refused with them, an accented Latin one
+/// included, along with every emoji and control character.
 pub fn check_target_name(name: &str) -> Result<(), TargetNameError> {
     let named = |c: char| {
-        c.is_alphanumeric()
-            || c == ' '
-            || c.is_ascii_punctuation()
-            // CJK Symbols and Punctuation, and the fullwidth forms.
-            || matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FFEF}')
+        matches!(
+            c,
+            ' '..='~'
+                // CJK punctuation, short of its combining tone marks.
+                | '\u{3000}'..='\u{3029}'
+                // Hiragana, then katakana from the spacing sound marks on: the
+                // two combining ones lie between.
+                | '\u{3041}'..='\u{3096}'
+                | '\u{309B}'..='\u{30FF}'
+                // Han.
+                | '\u{3400}'..='\u{4DBF}'
+                | '\u{4E00}'..='\u{9FFF}'
+                | '\u{20000}'..='\u{2FFFD}'
+                // Hangul, as whole syllables.
+                | '\u{AC00}'..='\u{D7A3}'
+                // Fullwidth ASCII.
+                | '\u{FF01}'..='\u{FF60}'
+        )
     };
     if let Some(refused) = name.chars().find(|c| !named(*c)) {
         return Err(TargetNameError::Character(refused));
@@ -4331,10 +4348,10 @@ mod tests {
         assert!(format!("{err:#}").contains("duplicate"), "{err:#}");
     }
 
-    /// A name is what is drawn a character to a place: any script's letters,
-    /// and no emoji or character that joins or modifies another.
+    /// A name is ASCII or Chinese, Japanese or Korean: nothing that joins or
+    /// modifies another character, or cannot be seen.
     #[test]
-    fn a_target_name_takes_letters_of_any_script_and_no_emoji() {
+    fn a_target_name_is_ascii_or_chinese_japanese_or_korean() {
         for name in [
             "office",
             "windows-ent-sandbox_2 (lab)",
@@ -4342,8 +4359,8 @@ mod tests {
             "办公室电脑",
             "辦公室（一樓）、測試",
             "ゲートウェイ",
+            "東京・開発",
             "게이트웨이 1",
-            "Büro",
         ] {
             assert_eq!(check_target_name(name), Ok(()), "{name}");
         }
@@ -4355,6 +4372,14 @@ mod tests {
             ("joined a\u{200d}b", '\u{200d}'),
             ("accent e\u{301}", '\u{301}'),
             ("tab\there", '\t'),
+            // What "a letter" would have let in.
+            ("Büro", 'ü'),
+            ("لا", 'ل'),
+            ("office\u{3164}", '\u{3164}'),
+            ("greek α\u{345}", 'α'),
+            ("a\u{345}", '\u{345}'),
+            ("tone 一\u{302a}", '\u{302a}'),
+            ("か\u{3099}", '\u{3099}'),
         ] {
             assert_eq!(
                 check_target_name(name),
