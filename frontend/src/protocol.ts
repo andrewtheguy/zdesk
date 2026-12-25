@@ -114,6 +114,10 @@ export type ClientMsg =
   // picture is paused by it, as Apple's viewer pauses while its window is hidden;
   // every other remote ignores it.
   | { type: "visibility"; hidden: boolean }
+  // Something for the gateway's log, which nothing acts on: why this page asks
+  // for a repaint, what its decoder failed with, how long ago it loaded. A
+  // phone's console is read by nobody, and the gateway's log is.
+  | { type: "note"; text: string }
   // The paint worker finished this batch after its ordered parse/decode/draw
   // pass. The sequence came from the batch header; the timings make the
   // browser backlog visible to the gateway instead of stopping at WebSocket

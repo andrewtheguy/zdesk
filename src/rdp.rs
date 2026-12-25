@@ -3115,7 +3115,8 @@ fn translate_input(
         ClientMsg::Connect { .. }
         | ClientMsg::Disconnect
         | ClientMsg::PaintAck { .. }
-        | ClientMsg::Ping { .. } => Vec::new(),
+        | ClientMsg::Ping { .. }
+        | ClientMsg::Note { .. } => Vec::new(),
         // Answered by the active loop before translation: the host has no
         // message for it and is asked for nothing.
         ClientMsg::SelectDisplay { .. } => Vec::new(),

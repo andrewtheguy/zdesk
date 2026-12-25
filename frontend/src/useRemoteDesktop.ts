@@ -1321,12 +1321,22 @@ export function useRemoteDesktop(
     // attachment starts them over.
     let paintSocket: WebSocket | null = null;
     const handlers: PainterHandlers = {
-      onVideoError: setVideoError,
+      // Said to the gateway too, for its log: on a phone it is the only record.
+      onVideoError: (reason) => {
+        setVideoError(reason);
+        if (reason !== null) {
+          sendRef.current({ type: "note", text: `video error: ${reason}` });
+        }
+      },
       // A repaint is what re-announces the stream's format and arms a keyframe on
       // it (`reset_render` in src/encode.rs). Logged rather than
       // shown — the recovery is a frame away and nothing asked the person for it.
       onVideoNeedsKeyframe: (reason) => {
         console.warn(`video: ${reason}; asking for a repaint`);
+        sendRef.current({
+          type: "note",
+          text: `asking for a repaint: ${reason}`,
+        });
         sendRef.current({ type: "refresh" });
       },
       onPainted: (sequence, generation, queuedMs, drawMs) => {
@@ -3016,6 +3026,19 @@ export function useRemoteDesktop(
     report();
     return () => document.removeEventListener("visibilitychange", report);
   }, [tabDisplay, mode, status]);
+
+  // How long this page has been loaded, said at every attach for the gateway's
+  // log: what tells a page that came back from one the browser loaded again,
+  // at the picker as in a session.
+  useEffect(() => {
+    if (tabDisplay !== null || status !== "connected") {
+      return;
+    }
+    sendRef.current({
+      type: "note",
+      text: `attached ${Math.round(performance.now() / 1000)} s after the page loaded`,
+    });
+  }, [tabDisplay, status]);
 
   // Report the height (CSS px) of chrome docked over the bottom of the canvas
   // — the on-screen keyboard. Re-clamps the touch view so the covered strip is

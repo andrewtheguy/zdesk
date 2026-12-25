@@ -158,6 +158,19 @@ async fn refuse(mut socket: WebSocket, code: u16, reason: String) {
 
 /// Wait for the browser's answering close on a socket whose outbound half has
 /// already sent one, for the reason [`CLOSE_GRACE`] gives.
+/// The most of a page's note that is logged ([`ClientMsg::Note`]).
+const NOTE_MAX: usize = 300;
+
+/// A page's note as the log takes it: on one line, and no longer than
+/// [`NOTE_MAX`] characters. The page is the logged-in browser's, and what it
+/// sends is still not the log's to be shaped by.
+fn noted(text: &str) -> String {
+    text.chars()
+        .take(NOTE_MAX)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 async fn await_close<S>(ws_rx: &mut S)
 where
     S: futures_util::Stream<Item = Result<Message, axum::Error>> + Unpin,
@@ -1968,6 +1981,18 @@ async fn session(
                 Ok(ClientMsg::Ping { n }) => {
                     pings.send_replace(Some(n));
                 }
+                // What the page says for this log, and no engine's to act on.
+                Ok(ClientMsg::Note { text }) => info!("ws: the page says: {}", noted(&text)),
+                // Logged on its way to the engine: a phone's page that is hidden
+                // loses its sockets and its decoder soon after, and this is what
+                // says the page went first.
+                Ok(input @ ClientMsg::Visibility { hidden }) => {
+                    info!(
+                        "ws: the page is {}",
+                        if hidden { "hidden" } else { "shown" }
+                    );
+                    sessions.forward_input(attach_id, input);
+                }
                 // Everything else is engine input, routed to the current engine
                 // (dropped in the picker state). Routing through the manager —
                 // rather than a captured engine sender — means it always reaches
@@ -2019,6 +2044,17 @@ mod tests {
     use super::*;
     use crate::config::{Protocol, TargetConfig};
     use crate::protocol::ServerMsg;
+
+    /// A page's note goes into the log on one line, and only so much of it.
+    #[test]
+    fn a_pages_note_is_logged_on_one_line_and_bounded() {
+        assert_eq!(
+            noted("asking for a repaint: a stall"),
+            "asking for a repaint: a stall"
+        );
+        assert_eq!(noted("one\ntwo\r\x1b[31m"), "one two  [31m");
+        assert_eq!(noted(&"名".repeat(NOTE_MAX + 50)).chars().count(), NOTE_MAX);
+    }
     use crate::session::SessionManager;
 
     /// The session socket states whether it takes the Mac's stream, whether it

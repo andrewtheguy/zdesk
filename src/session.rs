@@ -1185,9 +1185,9 @@ impl SessionManager {
                 .selected
                 .as_ref()
                 .and_then(|s| ConnectError::beyond(&s.target, s.choices, decoders));
-            if beyond.is_some() {
+            if let Some(beyond) = &beyond {
                 info!(
-                    "session: this browser cannot take what the session was started with; the session ends"
+                    "session: this browser cannot take what the session was started with ({beyond}); the session ends"
                 );
                 st.take_engine();
                 st.clear_selection();

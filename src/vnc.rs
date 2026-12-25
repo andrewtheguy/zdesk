@@ -9453,6 +9453,7 @@ fn translate_input(
         | ClientMsg::Disconnect
         | ClientMsg::PaintAck { .. }
         | ClientMsg::Ping { .. }
+        | ClientMsg::Note { .. }
         | ClientMsg::CameraFormat { .. }
         | ClientMsg::CameraUnavailable => Vec::new(),
         // The session layer's words about a second display's socket, which this

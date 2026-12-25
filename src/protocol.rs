@@ -338,6 +338,12 @@ pub enum ClientMsg {
     /// Apple's viewer does while its window is minimised, covered or hidden. Every
     /// other engine ignores it.
     Visibility { hidden: bool },
+    /// Something the page says for the gateway's log, and nothing acts on: why it
+    /// asks for a repaint, what its decoder failed with, how long ago it loaded.
+    /// Those are otherwise written only to the browser's console, which on a
+    /// phone nobody reads, and they are what tells a page that lost its decoder
+    /// from one that was reloaded or one that never drew.
+    Note { text: String },
     /// Pick a target from the post-login picker and start a session against it.
     /// Handled by the session layer (spawns the engine for `target`), never
     /// forwarded to an engine. `target` is a `[[targets]]` profile name.
@@ -2641,6 +2647,10 @@ mod tests {
         assert!(matches!(
             serde_json::from_str::<ClientMsg>(r#"{"type":"visibility","hidden":true}"#).unwrap(),
             ClientMsg::Visibility { hidden: true }
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ClientMsg>(r#"{"type":"note","text":"loaded 3 s ago"}"#).unwrap(),
+            ClientMsg::Note { text } if text == "loaded 3 s ago"
         ));
         assert!(matches!(
             serde_json::from_str::<ClientMsg>(r#"{"type":"clipboardRequest"}"#).unwrap(),
