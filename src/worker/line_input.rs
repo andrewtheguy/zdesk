@@ -80,6 +80,12 @@ impl LineInput {
     /// whole text where it fits with a column left for a cursor after it,
     /// otherwise the part around the cursor, `…` at each end that is cut. A
     /// `masked` line shows a dot for each character.
+    ///
+    /// Columns are counted a character at a time, which is how a terminal draws
+    /// Chinese, Japanese and Korean. An emoji made of several characters is
+    /// drawn narrower or wider than its characters add up to, and the cursor
+    /// after one is then off by that much; the names and values typed here have
+    /// no use for one.
     pub(super) fn window(&self, room: usize, masked: bool) -> (String, usize) {
         let cells: Vec<(char, usize)> = self
             .text
@@ -104,20 +110,24 @@ impl LineInput {
         // What is before the cursor, from the first character that leaves room
         // for the one under the cursor, a cut at either end taking a column
         // for its `…`.
-        let before = |start: usize| width(&cells[start..at]) + usize::from(start > 0);
         let under = cells.get(at).map_or(1, |(_, wide)| *wide) + usize::from(at + 1 < cells.len());
+        // Its width is kept as `start` moves, not summed again at each step: a
+        // line can be an inline logo, tens of thousands of characters long.
+        let mut ahead = width(&cells[..at]);
         let mut start = 0;
-        while start < at && before(start) + under > room {
+        while start < at && ahead + usize::from(start > 0) + under > room {
+            ahead -= cells[start].1;
             start += 1;
         }
+        let before = ahead + usize::from(start > 0);
         let mut shown = String::new();
         if start > 0 {
             shown.push('…');
         }
         shown.extend(cells[start..at].iter().map(|(character, _)| character));
-        let column = before(start).min(room - 1);
+        let column = before.min(room - 1);
         // Then what follows it, a cut end taking a column the same way.
-        let mut used = before(start);
+        let mut used = before;
         let mut end = at;
         while end < cells.len() {
             let (character, wide) = cells[end];
@@ -178,6 +188,31 @@ mod tests {
         assert_eq!(line.window(10, false), ("道a".to_owned(), 0));
     }
 
+    /// Wide text puts the cursor where the terminal draws what is before it.
+    #[test]
+    fn the_cursor_follows_chinese_japanese_and_korean() {
+        for text in [
+            "閘道設定檔，測試。",
+            "网关配置：办公室（一）",
+            "ゲートウェイ・カナ",
+            "게이트웨이 한글",
+            "ｆｕｌｌ　ｗｉｄｔｈ",
+        ] {
+            let mut line = LineInput::new(text);
+            for _ in 0..=text.chars().count() {
+                let (shown, column) = line.window(80, false);
+                let before = &line.text()[..line.cursor];
+                assert_eq!(shown, text);
+                assert_eq!(
+                    column,
+                    unicode_width::UnicodeWidthStr::width(before),
+                    "{before:?}"
+                );
+                press(&mut line, KeyCode::Left);
+            }
+        }
+    }
+
     #[test]
     fn a_chord_types_nothing_and_ctrl_u_empties_the_line() {
         let mut line = LineInput::new("office");
@@ -215,6 +250,9 @@ mod tests {
         assert_eq!(line.window(6, false), ("…cdef…".to_owned(), 4));
         press(&mut line, KeyCode::Home);
         assert_eq!(line.window(6, false), ("abcde…".to_owned(), 0));
+        // An inline logo's length, its end found in one pass over it.
+        let logo = LineInput::new("x".repeat(200_000) + "end");
+        assert_eq!(logo.window(6, false), ("…xend".to_owned(), 5));
         for room in 0..12 {
             for moves in 0..11 {
                 let mut line = LineInput::new("ab閘道cd網關ef");
