@@ -504,37 +504,21 @@ impl Streamed {
 /// The host's socket, for a session that may pass a pipeline at the caller's pace
 /// ([`Connect::paced`]): a second handle on it, for its receive buffer alone.
 ///
-/// The buffer is [`PASSED_RECEIVE_BUFFER`] only while the host has a graphics
-/// pipeline open. It bounds what the host can send in one round trip, and a host
-/// that draws with bitmap updates instead, or has closed the pipeline, has no
-/// frames to be held for and would only be slowed by it.
-pub(super) struct PassedSocket {
-    socket: socket2::Socket,
-    /// The buffer the socket had before it was made small, while it is.
-    usual: Option<usize>,
-}
+/// The buffer is [`PASSED_RECEIVE_BUFFER`] from the first graphics pipeline the
+/// host opens to the end of the session. It bounds what the host can send in one
+/// round trip, so the connection is made through the buffer the socket came with.
+/// A host that closes the pipeline has no other picture to send: it opens another,
+/// or the session ends ([`PIPELINE_WAIT`]).
+pub(super) struct PassedSocket(socket2::Socket);
 
 impl PassedSocket {
     pub(super) fn of(tcp: &tokio::net::TcpStream) -> std::io::Result<Self> {
-        Ok(Self {
-            socket: socket2::SockRef::from(tcp).try_clone()?,
-            usual: None,
-        })
+        Ok(Self(socket2::SockRef::from(tcp).try_clone()?))
     }
 
-    /// Make the buffer small while a pipeline is `open`, and what it was otherwise.
-    fn passing(&mut self, open: bool) -> std::io::Result<()> {
-        match (open, self.usual) {
-            (true, None) => {
-                self.usual = Some(self.socket.recv_buffer_size()?);
-                self.socket.set_recv_buffer_size(PASSED_RECEIVE_BUFFER)
-            }
-            (false, Some(usual)) => {
-                self.usual = None;
-                self.socket.set_recv_buffer_size(usual)
-            }
-            _ => Ok(()),
-        }
+    /// Make the buffer small, which nothing undoes.
+    fn narrow(self) -> std::io::Result<()> {
+        self.0.set_recv_buffer_size(PASSED_RECEIVE_BUFFER)
     }
 }
 
@@ -2163,9 +2147,11 @@ impl<'a> Active<'a> {
                 message => (answer(message, dynamics)?, Vec::new()),
             }
         };
-        if let Some(socket) = &mut self.socket {
+        if self.dynamics.graphics.is_some()
+            && let Some(socket) = self.socket.take()
+        {
             socket
-                .passing(self.dynamics.graphics.is_some())
+                .narrow()
                 .context("setting the socket's receive buffer")?;
         }
         if let Some(dynamic) = self.dynamic {
