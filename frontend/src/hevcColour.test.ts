@@ -38,11 +38,12 @@ const FAKED = ["VideoDecoder", "EncodedVideoChunk", "OffscreenCanvas"];
 
 /**
  * The answer for a browser whose `VideoDecoder` does what `behaviour` says, and
- * whose canvas moves each sample read by `noise` at most.
+ * whose canvas moves each sample read by `noise` at most, or draws nothing where it
+ * is `blank`.
  */
 async function answerFor(
   behaviour: Behaviour | null,
-  { noise = 0, canvas = true } = {},
+  { noise = 0, canvas = true, blank = false } = {},
 ): Promise<{
   keeps: boolean;
   halves: boolean;
@@ -92,6 +93,8 @@ async function answerFor(
           }
         };
   scope.EncodedVideoChunk = class {};
+  const sample = (drawn: FakeFrame | null, at: number) =>
+    at % 4 === 0 ? (drawn?.red(at / 4) ?? 0) + (at % 8 ? noise : -noise) : 255;
   scope.OffscreenCanvas = class {
     getContext() {
       let drawn: FakeFrame | null = null;
@@ -102,9 +105,7 @@ async function answerFor(
             },
             getImageData: (_x: number, _y: number, w: number) => ({
               data: Uint8ClampedArray.from({ length: w * 4 }, (_, at) =>
-                at % 4 === 0
-                  ? (drawn?.red(at / 4) ?? 0) + (at % 8 ? noise : -noise)
-                  : 255,
+                blank ? 0 : sample(drawn, at),
               ),
             }),
           }
@@ -154,6 +155,9 @@ test("a doubt is neither: no HEVC is asked for, and no colour is said to be lost
   }
   const blind = await answerFor("whole", { canvas: false });
   assert.deepEqual([blind.keeps, blind.halves], [false, false]);
+  // A canvas that took the frame and shows none of it.
+  const blank = await answerFor("whole", { blank: true });
+  assert.deepEqual([blank.keeps, blank.halves], [false, false]);
   assert.equal(blind.closed, 1);
 });
 

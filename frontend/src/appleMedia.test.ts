@@ -226,6 +226,24 @@ test("anything but a definite yes keeps the H.264", async () => {
   );
 });
 
+test("the picture is asked about once, by callers that do not wait for each other", async () => {
+  let asked = 0;
+  browser(
+    async () => {
+      asked++;
+      return { supported: true };
+    },
+    () => "sound",
+  );
+  // As at load, where askHevcColour asks beside main.tsx.
+  assert.deepEqual(
+    await Promise.all([chooseAppleMedia(), chooseAppleMedia()]),
+    [true, true],
+  );
+  await choose();
+  assert.equal(asked, 1);
+});
+
 test("the page does not mount behind a sound decoder that never answers", async () => {
   browser(yes, () => "silent", 50);
   assert.equal(await chooseAppleMedia(), true);

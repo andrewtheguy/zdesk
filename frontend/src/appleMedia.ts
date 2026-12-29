@@ -105,6 +105,7 @@ type Description = (config: Uint8Array) => Uint8Array;
 const FORMS: Description[] = [(config) => config, esDescriptor];
 
 let answer: boolean | null = null;
+let pictureProbe: Promise<boolean> | null = null;
 
 /**
  * The form the sound decoded in, null for neither, and undefined until the
@@ -178,6 +179,11 @@ async function decodesSound(description: Uint8Array): Promise<boolean> {
   return output && !failed;
 }
 
+async function probePicture(): Promise<boolean> {
+  answer = await decodesPicture();
+  return answer;
+}
+
 async function probeSound(): Promise<void> {
   let found: Description | null = null;
   for (const form of FORMS) {
@@ -196,13 +202,10 @@ async function probeSound(): Promise<void> {
  * takes each form's whole timeout, and only a Mac's sound needs the answer
  * (`appleSoundProbed`), so the page does not mount behind it.
  */
-export async function chooseAppleMedia(): Promise<boolean> {
-  if (answer !== null) {
-    return answer;
-  }
+export function chooseAppleMedia(): Promise<boolean> {
   soundProbe ??= probeSound();
-  answer = await decodesPicture();
-  return answer;
+  pictureProbe ??= probePicture();
+  return pictureProbe;
 }
 
 /**
@@ -265,6 +268,7 @@ export function appleEldConfig(format: {
 /** Test seam: forget the answer so the question can be asked again. */
 export function resetAppleMediaForTests(timeoutMs = 2000): void {
   answer = null;
+  pictureProbe = null;
   soundForm = undefined;
   soundProbe = null;
   attemptTimeoutMs = timeoutMs;

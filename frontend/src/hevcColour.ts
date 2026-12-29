@@ -77,7 +77,8 @@ let answer: Colour | null = null;
 
 /**
  * The average step in red between neighbouring columns of the picture's middle row,
- * or null where the canvas cannot be drawn on.
+ * or null where the canvas cannot be drawn on, or holds no picture: a decoded one is
+ * opaque, and what was not drawn is transparent.
  */
 function columnStep(frame: VideoFrame): number | null {
   const canvas = new OffscreenCanvas(STRIPES_WIDTH, STRIPES_HEIGHT);
@@ -87,6 +88,9 @@ function columnStep(frame: VideoFrame): number | null {
   }
   context.drawImage(frame, 0, 0);
   const row = context.getImageData(0, STRIPES_HEIGHT / 2, STRIPES_WIDTH, 1);
+  if (row.data[3] === 0) {
+    return null;
+  }
   let step = 0;
   for (let at = 4; at < row.data.length; at += 4) {
     step += Math.abs(row.data[at] - row.data[at - 4]);
