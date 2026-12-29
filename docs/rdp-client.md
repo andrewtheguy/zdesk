@@ -1080,10 +1080,9 @@ seventh of its frames to the wait for each read; at 128 KB the 8 Mbit/s caller
 was 640 ms behind. The receive buffer bounds what the host can send in one round
 trip, so a gateway far from its host is limited by it: 32 KB carries the 31 Mbit/s
 of that picture only while the round trip is under 8 ms. So the socket has that
-buffer only in a session with `Connect::paced`, while the host has a graphics
-pipeline open (`PassedSocket`): a host that has not opened the pipeline yet, or
-has closed it, has no frames to be held for, and keeps the buffer the socket came
-with.
+buffer only in a session with `Connect::paced`, from the first graphics pipeline
+the host opens to the end of the session (`PassedSocket`). A host that closes the
+pipeline has no other picture to send: it opens another, or the session ends.
 
 With `Connect::h264` set to `H264::ByRegion` or `H264::WholeDesktop`, a session
 started with the picker's *H.264 region* or *H.264 full screen*, the session
