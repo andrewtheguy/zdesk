@@ -228,6 +228,10 @@ export interface VideoStreamInfo {
   // Decoded by the page's WebAssembly decoder (softwareDecoder.ts) and not by
   // the browser's own: a Mac's HEVC where the browser's own does not take it.
   software?: boolean;
+  // HEVC at 4:4:4 that the browser's own decoder was seen to hand back at 4:2:0
+  // (hevcColour.ts), as Safari's may: a Mac's, since wlshare's is not asked for
+  // of such a browser.
+  colourHalved?: boolean;
   // How many strips each picture of the stream comes in, where more than one.
   strips?: number;
 }
@@ -236,7 +240,8 @@ export interface VideoStreamInfo {
  * The Video row: the exact configuration the decoder was built with, whose
  * stream it decodes, in how many strips where its pictures come in strips, and
  * which decoder that is, the browser's own or one of the
- * page's in WebAssembly, or what the row is waiting for before the stream's format has
+ * page's in WebAssembly, saying so where the browser's own halves the stream's
+ * colour, or what the row is waiting for before the stream's format has
  * arrived. While the desktop is held, past the ceiling of the stream that
  * carries it, there is no picture, whatever decoder was built before.
  */
@@ -264,7 +269,9 @@ export function videoLabel(
   }
   const decoder = stream.software
     ? t("info.video.softwareDecoder")
-    : t("info.video.nativeDecoder");
+    : stream.colourHalved
+      ? t("info.video.nativeDecoderHalved")
+      : t("info.video.nativeDecoder");
   return stream.strips !== undefined && stream.strips > 1
     ? t("info.video.streamStrips", {
         decode: stream.decode,
