@@ -100,15 +100,19 @@ one that fits. Absent a pin, today's behavior stands.
 
 ### An RDP host's socket after its pipeline closes
 
-While an H.264 session's pipeline is open, the host's socket is given a 32 KB
-receive buffer (`PASSED_RECEIVE_BUFFER`,
+While an H.264 session's pipeline is open, zDesk gives its own connection to the
+host a 32 KB receive buffer (`PASSED_RECEIVE_BUFFER`,
 [The pipeline, passed on](rdp-client.md#the-pipeline-passed-on)), and when the
-pipeline closes it is given the size read back before. On Linux that is two
-limits, and neither is put back:
+pipeline closes with the session still connected, it makes that connection's buffer
+large again, asking for the size it read before. The size is a setting of that one
+connection: it needs no root, changes nothing system-wide, and ends with the
+connection, even if zDesk crashes. On Linux the connection is under two limits,
+and neither returns to what it was while the connection lasts:
 
 - **The buffer.** Linux reports a buffer as twice what was asked for and sets
   twice what it is given, up to its limit, so the size read back is not the one
-  to give it, and the system's own sizing stays off once a buffer is set by hand.
+  to give it, and the system's own sizing of this connection stays off once its
+  buffer is set by hand.
 - **The window.** Setting the small buffer lowers the clamp on the window
   offered the host, and a larger buffer set later does not raise it again
   ([A Standard Mac's Adaptive picture at a fast link's rate](#a-standard-macs-adaptive-picture-at-a-fast-links-rate)).
