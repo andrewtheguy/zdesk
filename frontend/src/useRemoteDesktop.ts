@@ -31,6 +31,7 @@ import {
 } from "./gateway.ts";
 import { versionMismatch } from "./gatewayVersion.ts";
 import { HeldModifiers, modifierFlags } from "./heldModifiers.ts";
+import { halvesHevcColour, keepsHevcColour } from "./hevcColour.ts";
 import { t } from "./i18n/index.ts";
 import { layoutKey } from "./layoutKey.ts";
 import { tightMemory } from "./memoryBudget.ts";
@@ -41,7 +42,6 @@ import {
   appleSoundProbed,
   decodesAppleMedia,
   decodesAppleSound,
-  WEBKIT,
 } from "./appleMedia.ts";
 import { type LinkWatch, watchLink } from "./linkWatch.ts";
 import { macGestures } from "./macGestures.ts";
@@ -1829,7 +1829,7 @@ export function useRemoteDesktop(
           screen: hostDisplayMsg(),
           appleMedia: decodesAppleMedia(),
           pageHevc: runnableDecoders().hevc,
-          webkit: WEBKIT,
+          hevcColour: keepsHevcColour(),
           rdpGraphics: composesRdpGraphics(),
           rdpH264: decodesRdpH264(),
           rdpVideo: decodesRdpVideo(),
@@ -2497,6 +2497,9 @@ export function useRemoteDesktop(
               pageModuleFor(msg.decode, {
                 nativeHevc: decodesAppleMedia(),
               }) !== undefined,
+            // Range Extensions, which is the 4:4:4 a Mac and wlshare send.
+            colourHalved:
+              msg.decode.startsWith("hev1.4.") && halvesHevcColour(),
             strips: msg.strips,
           });
           break;

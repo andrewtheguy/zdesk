@@ -105,6 +105,7 @@ type Description = (config: Uint8Array) => Uint8Array;
 const FORMS: Description[] = [(config) => config, esDescriptor];
 
 let answer: boolean | null = null;
+let pictureProbe: Promise<boolean> | null = null;
 
 /**
  * The form the sound decoded in, null for neither, and undefined until the
@@ -178,6 +179,11 @@ async function decodesSound(description: Uint8Array): Promise<boolean> {
   return output && !failed;
 }
 
+async function probePicture(): Promise<boolean> {
+  answer = await decodesPicture();
+  return answer;
+}
+
 async function probeSound(): Promise<void> {
   let found: Description | null = null;
   for (const form of FORMS) {
@@ -196,13 +202,10 @@ async function probeSound(): Promise<void> {
  * takes each form's whole timeout, and only a Mac's sound needs the answer
  * (`appleSoundProbed`), so the page does not mount behind it.
  */
-export async function chooseAppleMedia(): Promise<boolean> {
-  if (answer !== null) {
-    return answer;
-  }
+export function chooseAppleMedia(): Promise<boolean> {
   soundProbe ??= probeSound();
-  answer = await decodesPicture();
-  return answer;
+  pictureProbe ??= probePicture();
+  return pictureProbe;
 }
 
 /**
@@ -224,17 +227,6 @@ export function appleSoundProbed(): Promise<void> | null {
 export function decodesAppleSound(): boolean | undefined {
   return soundForm === undefined ? undefined : soundForm !== null;
 }
-
-/**
- * Whether this page runs on WebKit: Safari on every Apple platform, and every
- * browser on iOS and iPadOS. Its `VideoDecoder` takes HEVC at 4:4:4 and hands
- * each picture back at 4:2:0, NV12, as Safari 27.2 does on a Mac and on an
- * iPhone, until a Safari with WebKit's 327385@main: the gateway asks wlshare
- * for no HEVC at 4:4:4 for one, whose three planes of H.264 keep the colour
- * (`docs/architecture.md`, wlshare's video at 4:4:4). `GestureEvent` is
- * WebKit's alone, as `AUDIO_NEEDS_GESTURE` in audioPlayer.ts reads it.
- */
-export const WEBKIT = "GestureEvent" in globalThis;
 
 /**
  * Whether this browser's own decoder takes the Mac's picture. Only valid after
@@ -276,6 +268,7 @@ export function appleEldConfig(format: {
 /** Test seam: forget the answer so the question can be asked again. */
 export function resetAppleMediaForTests(timeoutMs = 2000): void {
   answer = null;
+  pictureProbe = null;
   soundForm = undefined;
   soundProbe = null;
   attemptTimeoutMs = timeoutMs;

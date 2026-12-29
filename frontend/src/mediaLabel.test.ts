@@ -195,6 +195,19 @@ test("the video row waits for the format, then names it and its decoder", () => 
   );
 });
 
+test("the video row says where the browser halves a Mac's colour, and only of its own decoder", () => {
+  const mac = { decode: "hev1.4.10.L153.BE.8", strips: 4, colourHalved: true };
+  assert.equal(
+    videoLabel(mac, null),
+    "hev1.4.10.L153.BE.8 · passthrough from the remote in 4 strips · decoded by the browser's native decoder, which shows its 4:4:4 colour at 4:2:0",
+  );
+  // The page's decoder keeps the colour, whatever the browser's own would do.
+  assert.equal(
+    videoLabel({ ...mac, software: true }, null),
+    "hev1.4.10.L153.BE.8 · passthrough from the remote in 4 strips · decoded by this page's WebAssembly decoder",
+  );
+});
+
 test("wlshare's tiles with motion say what is drawn where once a region has moved, and which decoder takes the motion", () => {
   // The regions' H.264, announced from the stream's own parameter set.
   assert.equal(

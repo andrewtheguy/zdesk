@@ -121,7 +121,7 @@ seamlessly of the three, since what RFB lacks is added to it.
   which keeps the colour of text, coded as three planes of H.264 by the host's
   hardware H.264 encoder where it has one and libx264 otherwise, or as HEVC
   where wlshare's encoding agent runs on a Mac and the browser decodes HEVC
-  at 4:4:4, natively or in hevc-wasm, but for Safari, which halves its colour
+  at 4:4:4 with its colour whole, natively or in hevc-wasm
   — or, on Wi-Fi or better, its own
   lossless tiles with a video stream for each region that moves, H.264 from
   hardware or libx264, which settle to lossless; or, on a wired connection, its
@@ -166,7 +166,7 @@ The Mac's HEVC is 4:4:4, a colour sample for every pixel, which is what keeps
 coloured text crisp. Safari may show it at 4:2:0, a colour sample for every
 four pixels: Safari 27.2 does, on a Mac and on an iPhone, its decoder handing
 the page the picture that way, and a later one may not, WebKit having fixed it
-on 2026-11-20. Chrome and Edge on a desktop keep the colour whole where they
+on 2026-11-20. The Info card says so where the browser is seen to. Chrome and Edge on a desktop keep the colour whole where they
 decode this HEVC, and so does hevc-wasm. This is the HEVC's alone: the Mac's
 H.264 is 4:2:0 in every browser.
 

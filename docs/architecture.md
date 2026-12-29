@@ -481,20 +481,22 @@ effect of other work: a video encoder here is a decision of its own, weighed as
 drawn on its own and depends on no other, which is what lets a slow link be sent
 the newest pixels whenever a round goes.
 
-#### The browser's three answers
+#### The browser's four answers
 
-The browser is asked three questions that it states on the session socket, each
-once at page load, in five flags: whether it decodes a High Performance Mac's
+The browser is asked four questions that it states on the session socket, each
+once at page load, in six flags: whether it decodes a High Performance Mac's
 HEVC, which is two flags, `apple_media` for its own decoder and `page_hevc` for
 the page's software one, counted only where the gateway serves that decoder
-(`Decoders::stated`); whether it
+(`Decoders::stated`); whether its own decoder keeps the colour of HEVC at 4:4:4,
+`hevc_444`, which decides only how wlshare's video at 4:4:4 is asked for
+([wlshare's video at 4:4:4](#wlshares-video-at-444)); whether it
 composes an RDP host's graphics pipeline; and whether it decodes the H.264 such
 a pipeline may carry, which is two flags, `rdp_h264` for the regions the
 compositor paints and `rdp_video` for the whole desktop played as video. The last
 decides which of the picker's H.264 choices the browser has: one that says no has
 that choice greyed, H.264 region or H.264 full screen, and a `connect` from it
 that names it all the same is refused (`ConnectError::NoH264`).
-The other two say which passthrough the browser
+The HEVC's and the pipeline's say which passthrough the browser
 can take. The Mac's greys its HEVC at the picker, where a browser that says
 no can instead choose H.264 if it has `VideoDecoder`; without either path it
 cannot start the target. The pipeline's, which is no choice, disables Start for
@@ -513,7 +515,7 @@ picture, which every page decodes in WebAssembly. Both refuse a `connect` whose
 session would pass what the browser cannot take, and end the session of an
 owner that comes back answering no, which lands on the picker
 ([Session lifecycle](#session-lifecycle)). No other browser's answers meet a
-running session: a takeover ends it first. Of the three stated answers, only the
+running session: a takeover ends it first. Of the four stated answers, only the
 pipeline answer can leave a target unstartable on its own: an RDP target with
 the pipeline on, for a browser that cannot compose it and whose `VideoDecoder`
 does not take the host's H.264 for H.264 full screen. The page's own decoder
@@ -1213,16 +1215,21 @@ listing sends.
 
 A session started with *Video 4:4:4 (alpha)* lists `WLS4` (`0x574c5334`)
 beside `WLSV`, which names no codec, and beside them `WLH4` (`0x574c4834`)
-where the browser decodes HEVC at 4:4:4, in its own decoder or in the page's
-WebAssembly one this gateway serves, the same answer a Mac's HEVC is served
-on, and is not WebKit (`RenderPlan::wlshare_hevc`, from
-`Decoders::wlshare_hevc`). WebKit, Safari and every browser on iOS and
-iPadOS, says so on the session socket (`webkit=true`, `WEBKIT` in
-`frontend/src/appleMedia.ts`): its own decoder takes HEVC at 4:4:4 and hands
-each picture back at 4:2:0
-([Apple's media stream, passed through](#apples-media-stream-passed-through)), where
-the three planes keep the colour, so it is never asked for HEVC here, until a
-Safari with WebKit's fix is measured. wlshare
+where the browser decodes HEVC at 4:4:4 with its colour whole, in its own
+decoder or, where its own takes none, in the page's WebAssembly one this
+gateway serves (`RenderPlan::wlshare_hevc`, from `Decoders::wlshare_hevc`). A
+browser's own decoder may take HEVC at 4:4:4 and hand each picture back at
+4:2:0, as WebKit's does before its 327385@main
+([Apple's media stream, passed through](#apples-media-stream-passed-through)),
+where the three planes keep the colour, so the page looks
+(`frontend/src/hevcColour.ts`). At load it has the browser decode one picture
+it carries, stripes of colour one pixel wide and all of one brightness, draws it
+on a 2D canvas and compares neighbouring columns: they are far apart where the
+colour is whole, and the same where it is halved. The session socket states the
+answer as `hevc_444`, and a browser that gives none within two seconds, or whose
+decoder or canvas fails, states no and is sent the planes. No browser is named:
+measured on 2026-12-29 on macOS, Chrome 159 and Safari Technology Preview 259
+keep the colour, and Safari 27.0 and the WebKit of Safari 27.3.1 halve it. wlshare
 codes the picture as HEVC where it is listed and its encoding agent, on a Mac,
 codes HEVC (below), and as three planes of H.264 otherwise; each frame's codec
 byte says which, `1` for the planes and `2` for HEVC, and one the listing does
@@ -1438,7 +1445,8 @@ Two controls with similar names therefore remain separate:
   asked VideoToolbox for a 4:2:0 buffer whatever the stream's chroma, until
   [327385@main](https://commits.webkit.org/327385@main) of 2026-11-20
   ([bug 331764](https://bugs.webkit.org/show_bug.cgi?id=331764)), which asks
-  for the stream's own and which no Safari measured here has. Measured on
+  for the stream's own, and which Safari Technology Preview 259 has and Safari
+  27.3.1 has not. Measured on
   2026-11-28 on Safari 27.2 on an M2 Max, with ten pictures of a capture of the
   stream, coloured text at 2880×464 a strip, read back through a Display P3
   canvas against FFmpeg's of the same frame: 33.6 dB, where a 4:2:0 copy of
@@ -1447,13 +1455,16 @@ Two controls with similar names therefore remain separate:
   iPhone's Safari 27.2 a picture of one-pixel stripes of colour came back NV12
   and flat, as on the Mac
   ([wlshare's measurements](https://github.com/andrewtheguy/wlshare/blob/main/docs/video-performance.md#hevc-at-444-in-software)
-  have the page and the other paths). The page does not look at what a decoder
-  hands back, so nothing here tells one Safari from another: the picker's note
-  on the HEVC says in every browser that Safari may halve its colour, and that
-  Chrome and Edge on a desktop keep it where they decode this HEVC. The page's
-  software decoder below, whose pictures are 4:4:4, decodes only where the
-  browser's own refuses the stream, which Safari's does not. The Mac's H.264
-  is 4:2:0 wherever it is decoded.
+  have the page and the other paths). The page looks at load at
+  what the browser's decoder hands back of a picture at 4:4:4
+  ([wlshare's video at 4:4:4](#wlshares-video-at-444)), and where it is seen to
+  halve the colour, the Info card's Video row says that this HEVC is shown at
+  4:2:0 (`halvesHevcColour`). It says so and no more, since a Mac has no picture
+  that keeps the colour there: its H.264 is 4:2:0 wherever it is decoded, and the
+  page's software decoder below, whose pictures are 4:4:4, decodes only where
+  the browser's own refuses the stream, which Safari's does not. The picker's
+  note on the HEVC says in every browser that Safari may halve its colour, and
+  that Chrome and Edge on a desktop keep it where they decode this HEVC.
   Chrome on Windows decodes HEVC only in hardware, through D3D11. `FFmpegVideoDecoder`
   refuses HEVC, so there is no software fallback. It decodes this stream only where
   the GPU driver reports HEVC Range Extensions 8-bit 4:4:4 as a decoder profile. An
@@ -2238,7 +2249,8 @@ it has the decoder served (`software`), which is what lets the picker offer the
 passthrough to a browser whose own decoder refuses the HEVC.
 
 The Info card's Video row, and a display tab's menu, end with which decoder a
-stream has: the browser's native decoder, or this page's WebAssembly decoder.
+stream has: the browser's native decoder, saying so where that one shows the
+stream's 4:4:4 at 4:2:0, or this page's WebAssembly decoder.
 
 **How a decoder runs.** One wrapper, one decode worker and one pool thread
 serve the module (`frontend/src/softwareDecoder.ts`,
@@ -2457,8 +2469,10 @@ on the same browser twice to build a refusal on, and a refusal phrased as "this
 browser accepted none" turns any fault near the path into an accusation against
 the browser.
 
-What the browser states is three answers, in five flags, the HEVC answer and the
-H.264 answer being two each. One decides which of the picker's H.264 choices this
+What the browser states is four answers, in six flags, the HEVC answer and the
+H.264 answer being two each. One decides how wlshare's video at 4:4:4 is asked
+for, whether the browser's own decoder keeps the colour of HEVC at 4:4:4, and
+greys nothing. One decides which of the picker's H.264 choices this
 browser has: whether it decodes the H.264 a passed RDP pipeline may carry, by
 region or as the whole desktop, which greys that choice for a "no". The other two say which
 passthrough the browser can take: a High Performance Mac's HEVC, and an RDP
@@ -2488,11 +2502,12 @@ Authentication and desktop ownership are separate:
    and `GET /api/targets`' state the gateway's version in `X-Zdesk-Version`,
    and a page whose own differs, a tab left open across an upgrade, opens no
    session and lists no target: it says both versions and offers a reload.
-3. `/ws?session=<token>&apple_media=true|false&page_hevc=true|false&webkit=true|false&rdp_graphics=true|false&rdp_h264=true|false&rdp_video=true|false&tight_memory=true|false`
+3. `/ws?session=<token>&apple_media=true|false&page_hevc=true|false&hevc_444=true|false&rdp_graphics=true|false&rdp_h264=true|false&rdp_video=true|false&tight_memory=true|false`
    attaches to the slot and reports the target picker or the current connected
-   target. `apple_media`, `page_hevc`, `rdp_graphics`, `rdp_h264`,
-   `rdp_video` and `tight_memory` are required: whether this browser's own decoder takes a High
-   Performance Mac's HEVC, whether its page runs the software HEVC decoder,
+   target. `apple_media`, `page_hevc`, `hevc_444`, `rdp_graphics`,
+   `rdp_h264`, `rdp_video` and `tight_memory` are required: whether this browser's own decoder
+   takes a High Performance Mac's HEVC, whether its page runs the software HEVC decoder,
+   whether that decoder of the browser's own keeps the colour of HEVC at 4:4:4,
    whether it composes an RDP host's graphics pipeline, whether it decodes the
    H.264 such a pipeline may carry in regions, whether it decodes the host's
    H.264 of the whole desktop as video, and whether its page has less memory
@@ -2631,7 +2646,8 @@ and `GET /api/targets` carries it:
   passed, `apple-media` for a High Performance Mac's HEVC or `apple-h264` for its H.264
   (`Passthrough` in `src/config.rs`). The picker's Picture group shows them as
   radios in that order, HEVC passed through, recommended for the best quality,
-  its note saying that Safari may halve its colour,
+  its note saying that Safari may halve its colour, as the Info card says of a
+  browser seen to,
   and H.264 (beta) passed through, for compatibility, and
   takes the first that is not greyed until somebody chooses another (`pictureOptions`
   in `frontend/src/targetChoices.ts`). A `connect` that names neither is

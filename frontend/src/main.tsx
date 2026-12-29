@@ -5,6 +5,7 @@ import "./index.css";
 import { chooseAppleMedia } from "./appleMedia.ts";
 import { askFlac } from "./flacSound.ts";
 import { gatewayConfig } from "./gatewayConfig.ts";
+import { askHevcColour } from "./hevcColour.ts";
 import { setLanguage } from "./i18n/index.ts";
 import { startupPermitted } from "./preflight.ts";
 import { chooseRdpH264 } from "./rdpH264.ts";
@@ -28,7 +29,9 @@ setLanguage((await gatewayConfig()).language);
 // decoder for H.264, a High Performance Mac's and wlshare's, which the picker
 // greys by (videoCodecs.ts), and lossless sound (flacSound.ts); a High
 // Performance Mac's HEVC and the H.264 of an RDP host's pipeline, whose answers
-// every session socket this page opens carries (appleMedia.ts, rdpH264.ts).
+// every session socket this page opens carries (appleMedia.ts, rdpH264.ts), and
+// whether the browser keeps the colour of HEVC at 4:4:4, which it carries too
+// (hevcColour.ts).
 // Awaited here so that nothing downstream has to wait on it or carry a path for its
 // absence.
 if (startupPermitted(root)) {
@@ -37,6 +40,7 @@ if (startupPermitted(root)) {
     chooseRdpH264(),
     askVideoCodecs(),
     askFlac(),
+    askHevcColour(),
   ]);
   createRoot(root).render(
     <StrictMode>

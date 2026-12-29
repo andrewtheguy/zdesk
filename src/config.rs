@@ -286,8 +286,8 @@ pub struct RenderPlan {
     /// The picture at 4:4:4 is asked for as HEVC too (`WLH4`), which wlshare
     /// codes it as where its encoding agent, on a Mac, codes HEVC, and as H.264
     /// in three planes otherwise: the browser decodes HEVC at 4:4:4, in its own
-    /// decoder or the page's WebAssembly one this gateway serves, and is not
-    /// WebKit ([`Decoders::wlshare_hevc`]). Set only with [`Self::wlshare_codec`] at
+    /// decoder with its colour whole or in the page's WebAssembly one this
+    /// gateway serves ([`Decoders::wlshare_hevc`]). Set only with [`Self::wlshare_codec`] at
     /// [`WlshareCodec::Yuv444`], never for the tiles, whose moving regions are
     /// H.264.
     pub wlshare_hevc: bool,
@@ -831,10 +831,11 @@ pub struct Decoders {
     /// gateway serves ([`Self::stated`]).
     pub apple_media: bool,
     /// Whether it is asked for wlshare's picture at 4:4:4 as HEVC
-    /// ([`RenderPlan::wlshare_hevc`]): it decodes that HEVC as it decodes a
-    /// Mac's ([`Self::apple_media`]), and is not WebKit, whose own decoder
-    /// takes HEVC at 4:4:4 and hands each picture back at 4:2:0 until a Safari
-    /// with WebKit's 327385@main, where three planes of H.264 keep the colour.
+    /// ([`RenderPlan::wlshare_hevc`]): it decodes that HEVC where it
+    /// decodes a Mac's ([`Self::apple_media`]), and keeps its colour there. A
+    /// browser's own decoder may take HEVC at 4:4:4 and hand each picture back
+    /// at 4:2:0, as WebKit's does before its 327385@main, where three planes of
+    /// H.264 keep the colour; the page's decoder keeps it.
     pub wlshare_hevc: bool,
     /// Whether it composes an RDP host's graphics pipeline
     /// ([`Passthrough::RdpGraphics`]): the page's compositor needs shared memory,
@@ -865,14 +866,15 @@ impl Decoders {
     /// `page_hevc` whether its page runs the software HEVC decoder, which counts
     /// where this gateway serves that decoder (`serves_hevc`): a page whose own
     /// decoder refuses the HEVC then decodes it there, and the gateway is not told
-    /// which. `webkit` is whether the page runs on WebKit, which is asked for
-    /// no HEVC at 4:4:4 of wlshare's ([`Self::wlshare_hevc`]).
+    /// which. `hevc_444` is whether the browser's own decoder hands HEVC at 4:4:4
+    /// back with its colour whole, which wlshare's is asked for by
+    /// ([`Self::wlshare_hevc`]) where that decoder is the one that takes it.
     #[allow(clippy::too_many_arguments)]
     pub fn stated(
         native_hevc: bool,
         page_hevc: bool,
         serves_hevc: bool,
-        webkit: bool,
+        hevc_444: bool,
         rdp_graphics: bool,
         rdp_h264: bool,
         rdp_video: bool,
@@ -881,7 +883,7 @@ impl Decoders {
         let apple_media = native_hevc || (page_hevc && serves_hevc);
         Self {
             apple_media,
-            wlshare_hevc: apple_media && !webkit,
+            wlshare_hevc: apple_media && (hevc_444 || !native_hevc),
             rdp_graphics,
             rdp_h264,
             rdp_video,
@@ -3913,24 +3915,26 @@ mod tests {
         );
     }
 
-    /// wlshare's picture at 4:4:4 is asked for as HEVC of a browser that decodes
-    /// HEVC as it decodes a Mac's, in its own decoder or the page's, but never of
-    /// WebKit, whatever it says it decodes: its own decoder hands HEVC at 4:4:4
-    /// back at 4:2:0.
+    /// wlshare's picture at 4:4:4 is asked for as HEVC of a browser whose decoder
+    /// of it keeps the colour: its own where it says so, or the page's where its
+    /// own takes none. A browser whose own takes it and halves it is asked for
+    /// none, though the page could decode it, since its own is what would.
     #[test]
-    fn wlshare_hevc_is_asked_of_no_webkit() {
-        let hevc = |native, page, webkit| {
-            Decoders::stated(native, page, true, webkit, false, false, false, false).wlshare_hevc
+    fn wlshare_hevc_is_asked_of_a_browser_that_keeps_its_colour() {
+        let stated = |native, page, serves, keeps| {
+            Decoders::stated(native, page, serves, keeps, false, false, false, false)
         };
-        assert!(hevc(true, false, false), "the browser's own decoder");
-        assert!(hevc(false, true, false), "the page's decoder");
-        assert!(!hevc(false, false, false), "neither");
-        for (native, page) in [(true, false), (false, true), (true, true)] {
-            assert!(!hevc(native, page, true), "WebKit: {native} {page}");
+        let hevc = |native, page, serves, keeps| stated(native, page, serves, keeps).wlshare_hevc;
+        for page in [false, true] {
+            assert!(hevc(true, page, true, true), "its own, whole: {page}");
+            assert!(!hevc(true, page, true, false), "its own, halved: {page}");
         }
+        assert!(hevc(false, true, true, false), "the page's decoder");
+        assert!(!hevc(false, true, false, false), "not served");
+        assert!(!hevc(false, false, true, false), "neither");
         assert!(
-            Decoders::stated(true, false, true, true, false, false, false, false).apple_media,
-            "a Mac's HEVC is still WebKit's"
+            stated(true, false, true, false).apple_media,
+            "a Mac's HEVC is still passed to one that halves it"
         );
     }
 
