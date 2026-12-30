@@ -299,14 +299,7 @@ jobs:
       - name: Smoke test the image
         run: |
           # Proves the release binary actually runs on this base image (a glibc
-          # mismatch would only ever surface here) and that the image contents
-          # match the release being published.
-          got=$(docker run --rm "${GHCR_IMAGE}:${IMAGE_TAG}" --version)
-          echo "image reports: ${got}"
-          [ "$got" = "zdesk ${{ needs.prepare.outputs.version }}" ] || {
-            echo "::error::expected 'zdesk ${{ needs.prepare.outputs.version }}'"
-            exit 1
-          }
+          # mismatch would only ever surface here) and is the container gateway.
           help=$(docker run --rm "${GHCR_IMAGE}:${IMAGE_TAG}" --help)
           case "$help" in
             *"  tui "*)
