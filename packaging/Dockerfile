@@ -49,7 +49,7 @@ RUN ln -s "versions/${VERSION}" /opt/zdesk/current && mkdir -p /opt/zdesk/etc
 # but keeping the invariant here covers every manual or downstream image build.
 RUN set -eu; \
     binary=/opt/zdesk/current/bin/zdesk; \
-    "$binary" --version >/dev/null; \
+    "$binary" --help >/dev/null; \
     case "$("$binary" --help)" in \
       *"  tui "*) echo "container binary exposes tui" >&2; exit 1 ;; \
     esac; \
