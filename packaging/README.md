@@ -193,8 +193,8 @@ for a prerelease from another branch, which the group never serves.
 `scripts/publish-release.sh` makes the same release without GitHub Actions, for
 when it is down or has no runner: it builds every target on our own machines
 through the sibling devtools checkout, then publishes the image and the release,
-a prerelease from any branch but `main`. `--no-publish` only builds. What each
-target builds there is `ci/unix/release.sh`, and `ci/windows/ci.ps1 -Package`
+a prerelease from any branch but `main`. With `--build-only` it is a test build
+instead, which publishes and tags nothing. What each target builds there is `ci/unix/release.sh`, and `ci/windows/ci.ps1 -Package`
 for the MSI: change them together with the workflow.
 
 Container images take their layout from the Linux tarballs, then replace
