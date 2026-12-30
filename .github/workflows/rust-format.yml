@@ -5,6 +5,8 @@ name: Rust format
 # module pins.
 on:
   push:
+    # Branches only: a tag push ignores `paths`, so every release tag would run this.
+    branches: ["**"]
     paths:
       - "**.rs"
       - rustfmt.toml

@@ -12,6 +12,8 @@ name: Frontend bundle
 on:
   workflow_call:
   push:
+    # Branches only: a tag push ignores `paths`, so every release tag would run this.
+    branches: ["**"]
     paths:
       - frontend/**
       - crates/zdesk-rdp-graphics/**
