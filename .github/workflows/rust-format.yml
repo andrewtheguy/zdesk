@@ -2,18 +2,10 @@ name: Rust format
 
 # Every crate's code as rustfmt.toml has it: the workspace, and the two wasm
 # modules outside it, checked with stable's rustfmt whatever toolchain a
-# module pins.
+# module pins. Run by hand (Actions, or
+# `gh workflow run rust-format.yml --ref <branch>`), never on a push.
 on:
-  push:
-    paths:
-      - "**.rs"
-      - rustfmt.toml
-      - .github/workflows/rust-format.yml
-  pull_request:
-    paths:
-      - "**.rs"
-      - rustfmt.toml
-      - .github/workflows/rust-format.yml
+  workflow_dispatch:
 
 jobs:
   rustfmt:

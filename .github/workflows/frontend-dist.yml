@@ -6,16 +6,12 @@ name: Frontend bundle
 # directory pins, and the decoder of a Mac's Adaptive picture
 # (frontend/wasm/apple-adaptive), with stable.
 # The release workflow calls this for the bundle every platform build stages
-# through ZDESK_PREBUILT_FRONTEND, and a push that touches what the bundle is
-# built from builds it here on its own, so the module's toolchain and its build
-# are tried on a fresh runner before a release is.
+# through ZDESK_PREBUILT_FRONTEND. It can also be run by hand (Actions, or
+# `gh workflow run frontend-dist.yml --ref <branch>`), to try the modules'
+# toolchain and build on a fresh runner before a release does. Never on a push.
 on:
   workflow_call:
-  push:
-    paths:
-      - frontend/**
-      - crates/zdesk-rdp-graphics/**
-      - .github/workflows/frontend-dist.yml
+  workflow_dispatch:
 
 jobs:
   frontend:
