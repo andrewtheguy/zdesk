@@ -2,7 +2,8 @@
 # ci/windows/remote.ps1 (`remote.ps1 ci`): the frontend, clippy and the tests.
 #
 # `remote.ps1 ci -Package` adds what the Windows row of .github/workflows/release.yml does: the
-# release installer, then installing it. That is a full release build and an MSI round trip, which
+# release installer, then installing it, and leaves it in tmp\release, where
+# scripts/publish-release.sh collects it. That is a full release build and an MSI round trip, which
 # a change to the code alone does not need on every rerun; ask for it when packaging changes or
 # before a release. When this file and the workflow disagree, the workflow is right and this is
 # stale.
@@ -65,3 +66,5 @@ Invoke-Step 'the installer installs' {
     # sshd gives an administrator's session its full token, so msiexec runs unprompted here.
     & pwsh -NoProfile -File packaging\verify-windows-msi.ps1
 }
+New-Item -ItemType Directory -Force -Path tmp\release | Out-Null
+Copy-Item dist\zdesk-windows-x86_64.msi tmp\release\
