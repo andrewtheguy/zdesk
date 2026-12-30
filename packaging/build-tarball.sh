@@ -59,7 +59,7 @@ cargo build --release
 
 echo ">> assembling ${pkg}"
 mkdir -p "$root/bin" "$root/share/doc/zdesk"
-cp target/release/zdesk "$root/bin/zdesk"
+cp "${CARGO_TARGET_DIR:-target}/release/zdesk" "$root/bin/zdesk"
 cp zdesk.example.toml LICENSE "$root/share/doc/zdesk/"
 chmod +x "$root/bin/zdesk"
 printf '%s\n' "$version" > "$root/VERSION"
