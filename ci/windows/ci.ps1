@@ -1,12 +1,11 @@
 # The checks AGENTS.md asks for after a Rust change, run natively on the CI box by
 # ci/windows/remote.ps1 (`remote.ps1 ci`): the frontend, clippy and the tests.
 #
-# `remote.ps1 ci -Package` adds what the Windows row of .github/workflows/release.yml does: the
-# release installer, then installing it, and leaves it in tmp\release, where
-# scripts/publish-release.sh collects it. That is a full release build and an MSI round trip, which
-# a change to the code alone does not need on every rerun; ask for it when packaging changes or
-# before a release. When this file and the workflow disagree, the workflow is right and this is
-# stale.
+# `remote.ps1 ci -Package` does instead what the Windows row of .github/workflows/release.yml
+# does: the release installer, then installing it, left in tmp\release, where
+# scripts/publish-release.sh collects it. Like the workflow, it runs no clippy and no tests:
+# those are the plain run's. Ask for it when packaging changes. When this file and the workflow
+# disagree, the workflow is right and this is stale.
 #
 # PowerShell 7. Installs nothing; the machine is provisioned by ci/windows/provision.ps1.
 #Requires -Version 7
@@ -52,9 +51,9 @@ Invoke-Step 'frontend' {
     } finally { Pop-Location }
 }
 $env:ZDESK_PREBUILT_FRONTEND = 'frontend\dist'
-Invoke-Step 'clippy' { & cargo clippy --all-targets -- -D warnings }
-Invoke-Step 'cargo test' { & cargo test }
 if (-not $Package) {
+    Invoke-Step 'clippy' { & cargo clippy --all-targets -- -D warnings }
+    Invoke-Step 'cargo test' { & cargo test }
     Write-Host ''
     Write-Host '== release installer: not asked for (remote.ps1 ci -Package) =='
     exit 0
