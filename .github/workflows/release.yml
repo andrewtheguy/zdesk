@@ -81,7 +81,7 @@ jobs:
             ${{ steps.version.outputs.is_prerelease == 'true' && '--prerelease' || '' }}
 
   # The frontend bundle is platform-agnostic — built once, by the workflow that
-  # builds it on every push to the frontend as well, and handed to every matrix
+  # can also be run by hand for it alone, and handed to every matrix
   # runner rather than rebuilt on each. Each runner tells build.rs to stage the
   # downloaded frontend/dist in Cargo's private OUT_DIR, from which src/assets.rs
   # compiles it into the binary.

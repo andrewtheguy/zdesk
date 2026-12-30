@@ -34,7 +34,8 @@ belong in the linked documentation.
 
 - Strict no backward-compatibility or legacy paths.
 - Rust is kept as `cargo fmt` formats it under `rustfmt.toml`, the two wasm
-  modules outside the workspace through `--manifest-path`, and CI checks it.
+  modules outside the workspace through `--manifest-path`. No GitHub check runs
+  on its own: each is started by hand.
 - No squash merges.
 - After Rust changes, run `cargo clippy --all-targets -- -D warnings` and
   `cargo test --lib`, once each. Run `cargo test --tests` only when the change
