@@ -2438,6 +2438,9 @@ impl<'a> Active<'a> {
         // for early — see [`Self::send_clipboard`].
         if matches!(event, Some(Event::ClipboardReady)) {
             self.clip_ready = true;
+            // A channel opened again (the host's clipboard restarted) answers
+            // only what is written on it from here.
+            self.lists_unanswered.clear();
             if let Some((formats, generation)) = self.pending_formats.take() {
                 self.send_clipboard(Clipboard::Advertise(formats, generation))
                     .await?;
