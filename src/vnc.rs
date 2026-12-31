@@ -64,9 +64,9 @@ use crate::keymap;
 #[cfg(feature = "wlshare")]
 use crate::mic::MicSignal;
 use crate::protocol::{
-    ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
-    DisplayLabel, GesturePhase, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton,
-    ServerMsg, UNSCALED, WheelUnit, clipboard_fits,
+    ClientMsg, ClipboardOutcome, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail,
+    DisplayInfo, DisplayLabel, GesturePhase, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM,
+    MouseButton, ServerMsg, UNSCALED, WheelUnit, clipboard_fits,
 };
 use crate::shadow::{Rect, Shadow};
 use crate::vnc_apple::{self, CursorCache};
@@ -2630,6 +2630,13 @@ struct ClipboardState {
     /// flight. One reply cannot prove it includes that later change, so it earns
     /// exactly one follow-up fetch.
     apple_fetch_again: bool,
+    /// Panel sends to wlshare whose text no provide has carried yet: the next
+    /// provide carries the latest text, and so answers them all.
+    sends_unprovided: Vec<u32>,
+    /// Provides wlshare has not answered yet, oldest first, each with the panel
+    /// sends it carried ([`wlshare_proto::clipboard`]). wlshare answers every
+    /// provide in order, so each answer is the front one's.
+    provides_unanswered: std::collections::VecDeque<Vec<u32>>,
 }
 
 impl ClipboardState {
@@ -4665,7 +4672,17 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                         }
                         Ok(())
                     }
-                } else if let ClientMsg::Clipboard { text } = &input {
+                } else if let ClientMsg::Clipboard { text, id } = &input {
+                    // What says how the remote took it: wlshare, once it answers
+                    // the provide that carries this; every other server, nothing,
+                    // so the answer is that it went.
+                    let (id, sink) = (*id, &sink);
+                    let answer = move |outcome| async move {
+                        match id {
+                            Some(id) => sink.msg(ServerMsg::ClipboardSent { id, outcome }).await,
+                            None => Ok(()),
+                        }
+                    };
                     if !clipboard_fits(text) {
                         // Refused, as the RDP engine does: the remote
                         // keeps what it had rather than being handed a partial
@@ -4676,7 +4693,7 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                             "vnc: refusing {} bytes to the remote clipboard, over the {MAX_CLIPBOARD_BYTES} byte limit",
                             text.len()
                         );
-                        Ok(())
+                        answer(ClipboardOutcome::Refused).await
                     } else if apple {
                         let session_id = {
                             let mut state = clipboard.lock().unwrap();
@@ -4684,7 +4701,10 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                             state.apple_session_id
                         };
                         match vnc_apple_clipboard::send(session_id, text) {
-                            Ok(msg) => send(&uplink, &msg).await,
+                            Ok(msg) => match send(&uplink, &msg).await {
+                                Ok(()) => answer(ClipboardOutcome::Unconfirmed).await,
+                                Err(e) => Err(e),
+                            },
                             Err(e) => Err(e),
                         }
                     } else {
@@ -4695,11 +4715,15 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                         let extended = {
                             let mut state = clipboard.lock().unwrap();
                             state.local = Some(text.to_owned());
-                            state
+                            let extended = state
                                 .server
-                                .is_some_and(|caps| caps.handles(vnc_clipboard::ACTION_NOTIFY))
+                                .is_some_and(|caps| caps.handles(vnc_clipboard::ACTION_NOTIFY));
+                            if let Some(id) = id.filter(|_| extended && wlshare) {
+                                state.sends_unprovided.push(id);
+                            }
+                            extended
                         };
-                        if extended {
+                        let sent = if extended {
                             let notify = vnc_clipboard::notify(vnc_clipboard::FORMAT_TEXT);
                             send(&uplink, &cut_text_extended(&notify)).await
                         } else {
@@ -4709,6 +4733,12 @@ async fn active_loop<R: AsyncRead + Unpin + Send + 'static>(
                                 Some(msg) => send(&uplink, &msg).await,
                                 None => Ok(()),
                             }
+                        };
+                        match sent {
+                            // wlshare answers once its provide is taken.
+                            Ok(()) if extended && wlshare => Ok(()),
+                            Ok(()) => answer(ClipboardOutcome::Unconfirmed).await,
+                            Err(e) => Err(e),
                         }
                     }
                 } else if let ClientMsg::SelectDisplay { id } = input {
@@ -5969,7 +5999,9 @@ async fn read_loop<R: AsyncRead + Unpin>(
                 reader.read_exact(&mut bytes).await?;
 
                 if signed < 0 {
-                    if extended_cut_text(&bytes, uplink, clipboard, &sink).await? {
+                    if extended_cut_text(&bytes, uplink, clipboard, &sink, passthrough.is_some())
+                        .await?
+                    {
                         return Ok(()); // browser link gone
                     }
                     continue;
@@ -6013,6 +6045,38 @@ async fn read_loop<R: AsyncRead + Unpin>(
             // target and on the Apple dialects 0xE7 is as unknown as it was.
             #[cfg(feature = "wlshare")]
             wlshare_proto::beat::MSG_BEAT if passthrough.is_some() => {}
+            // wlshare's answer to the oldest provide it has not answered: whether
+            // its compositor took the text, which is the answer to every panel
+            // send that provide carried. Read only on a wlshare target.
+            #[cfg(feature = "wlshare")]
+            wlshare_proto::clipboard::MSG_CLIPBOARD_ANSWER if passthrough.is_some() => {
+                let msg = [
+                    wlshare_proto::clipboard::MSG_CLIPBOARD_ANSWER,
+                    reader.read_u8().await?,
+                ];
+                let (taken, _) =
+                    wlshare_proto::clipboard::parse(&msg).expect("an answer is two bytes");
+                let carried = clipboard.lock().unwrap().provides_unanswered.pop_front();
+                let Some(carried) = carried else {
+                    warn!("vnc: wlshare answered a clipboard provide this end did not send");
+                    continue;
+                };
+                debug!("vnc: wlshare's clipboard took the provide: {taken}");
+                let outcome = if taken {
+                    ClipboardOutcome::Taken
+                } else {
+                    ClipboardOutcome::Refused
+                };
+                for id in carried {
+                    if sink
+                        .msg(ServerMsg::ClipboardSent { id, outcome })
+                        .await
+                        .is_err()
+                    {
+                        return Ok(()); // browser link gone; the session layer handles it
+                    }
+                }
+            }
             // The wlshare OutputScale report: the framebuffer's density, from the one
             // server that can say. Only a session that asked reads it; on a plain
             // target and on the Apple dialects, 0xE0 is as unknown as it was.
@@ -6509,6 +6573,7 @@ async fn extended_cut_text(
     uplink: &SharedUplink,
     clipboard: &SharedClipboard,
     sink: &VideoSink,
+    wlshare: bool,
 ) -> anyhow::Result<bool> {
     let message = match vnc_clipboard::parse(body) {
         Ok(message) => message,
@@ -6620,6 +6685,11 @@ async fn extended_cut_text(
             {
                 debug!("vnc: handing {} bytes to the remote's paste", text.len());
                 let provide = vnc_clipboard::provide(&text)?;
+                if wlshare {
+                    let mut state = clipboard.lock().unwrap();
+                    let carried = std::mem::take(&mut state.sends_unprovided);
+                    state.provides_unanswered.push_back(carried);
+                }
                 send(uplink, &cut_text_extended(&provide)).await?;
             }
         }

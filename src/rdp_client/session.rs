@@ -307,6 +307,14 @@ pub enum Event {
     /// why. A Windows peer answers a second ask for the same format often enough
     /// that a bounded retry is worth having — see [`Input::request_clipboard`].
     ClipboardRefused,
+    /// The host answered one of this end's format lists: `ok` when it took this
+    /// end's clipboard on. `generation` is the one the list was advertised under
+    /// ([`Input::advertise_clipboard`]); a list replaced before it went is never
+    /// answered.
+    ClipboardListAnswered {
+        ok: bool,
+        generation: u64,
+    },
     /// A remote copy too large for this client to hold, dropped unread — see
     /// [`channel::MAX_PDU`]. `bytes` is the size it announced, which is all there is
     /// left to report, and the honest thing to report: a truncated paste cannot be
@@ -1338,7 +1346,10 @@ struct Active<'a> {
     clip_ready: bool,
     /// The most recent formats offered before that happened — the most recent only,
     /// for [`Self::pending_resize`]'s reason: each advertisement replaces the last.
-    pending_formats: Option<Vec<u32>>,
+    pending_formats: Option<(Vec<u32>, u64)>,
+    /// The generations of format lists written that the host has not answered
+    /// yet: it answers each, in order.
+    lists_unanswered: VecDeque<u64>,
     /// PDUs that arrived on a static virtual channel during the capability exchange,
     /// where a server opens the clipboard. Acted on in order once the share is live,
     /// because nothing on a channel can be asked for again — see
@@ -1680,6 +1691,7 @@ impl<'a> Active<'a> {
             streamed: Streamed::default(),
             clip_ready: false,
             pending_formats: None,
+            lists_unanswered: VecDeque::new(),
             deferred,
             framebuffer,
             events,
@@ -2426,10 +2438,27 @@ impl<'a> Active<'a> {
         // for early — see [`Self::send_clipboard`].
         if matches!(event, Some(Event::ClipboardReady)) {
             self.clip_ready = true;
-            if let Some(formats) = self.pending_formats.take() {
-                self.send_clipboard(Clipboard::Advertise(formats)).await?;
+            // A channel opened again (the host's clipboard restarted) answers
+            // only what is written on it from here.
+            self.lists_unanswered.clear();
+            if let Some((formats, generation)) = self.pending_formats.take() {
+                self.send_clipboard(Clipboard::Advertise(formats, generation))
+                    .await?;
             }
         }
+        // Which list the host answered: the oldest it has not.
+        let event = match event {
+            Some(Event::ClipboardListAnswered { ok, .. }) => {
+                match self.lists_unanswered.pop_front() {
+                    Some(generation) => Some(Event::ClipboardListAnswered { ok, generation }),
+                    None => {
+                        warn!("rdp: the host answered a clipboard list this end did not send");
+                        None
+                    }
+                }
+            }
+            other => other,
+        };
         if let Some(event) = event {
             self.send(event).await;
         }
@@ -2748,15 +2777,16 @@ impl<'a> Active<'a> {
             return Ok(());
         };
         if !self.clip_ready {
-            if let Clipboard::Advertise(formats) = what {
+            if let Clipboard::Advertise(formats, generation) = what {
                 debug!("rdp: holding clipboard formats {formats:?} until the channel opens");
-                self.pending_formats = Some(formats);
+                self.pending_formats = Some((formats, generation));
             }
             return Ok(());
         }
         let pdu = match what {
-            Clipboard::Advertise(formats) => {
+            Clipboard::Advertise(formats, generation) => {
                 debug!("rdp: advertising clipboard formats {formats:?}");
+                self.lists_unanswered.push_back(generation);
                 cliprdr::format_list(&formats)
             }
             Clipboard::Request(format) => cliprdr::data_request(format),
@@ -2884,14 +2914,18 @@ fn answer_clipboard(pdu: &[u8]) -> Result<(Option<Vec<u8>>, Option<Event>)> {
         cliprdr::Message::DataRequest { format } => (None, Some(Event::ClipboardWanted { format })),
         cliprdr::Message::Data(Some(bytes)) => (None, Some(Event::ClipboardData(bytes.to_vec()))),
         cliprdr::Message::Data(None) => (None, Some(Event::ClipboardRefused)),
-        // A list this end sent that the server would not take. Nothing to retry — the
-        // next copy sends another one — and worth a line, because it is the far end
-        // saying it has ignored a copy.
+        // The host's answer to a list this end sent, which is how the panel learns
+        // whether the host took a copy. Nothing to retry on a refusal — the next copy
+        // sends another list — and worth a line, because it is the far end saying it
+        // has ignored a copy. Which list it answers is the caller's to say.
         cliprdr::Message::ListResponse { ok } => {
             if !ok {
                 warn!("rdp: the host refused this end's clipboard advertisement");
             }
-            (None, None)
+            (
+                None,
+                Some(Event::ClipboardListAnswered { ok, generation: 0 }),
+            )
         }
         cliprdr::Message::Ignored(kind) => {
             debug!("rdp: ignoring a clipboard PDU of type {kind:#06x}");
@@ -3791,14 +3825,23 @@ mod tests {
     /// said back and nobody is told, and in particular the session does not end.
     #[test]
     fn the_clipboard_pdus_this_client_asked_for_none_of_are_answered_with_nothing() {
-        // A file contents request, and the response to a list this end sent.
-        for pdu in [
-            clipboard_pdu(0x0008, 0, &[0; 24]),
-            clipboard_pdu(0x0003, 0x0002, &[]),
-        ] {
-            let (reply, event) = answer_clipboard(&pdu).unwrap();
+        // A file contents request.
+        let (reply, event) = answer_clipboard(&clipboard_pdu(0x0008, 0, &[0; 24])).unwrap();
+        assert_eq!(reply, None);
+        assert!(event.is_none(), "{event:?}");
+    }
+
+    /// The host's answer to a list this end sent is said nothing back, and told to
+    /// the caller as taken or not.
+    #[test]
+    fn a_format_list_response_is_told_to_the_caller() {
+        for (flags, taken) in [(0x0001, true), (0x0002, false)] {
+            let (reply, event) = answer_clipboard(&clipboard_pdu(0x0003, flags, &[])).unwrap();
             assert_eq!(reply, None);
-            assert!(event.is_none(), "{event:?}");
+            assert!(
+                matches!(event, Some(Event::ClipboardListAnswered { ok, .. }) if ok == taken),
+                "{event:?}"
+            );
         }
     }
 

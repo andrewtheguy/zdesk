@@ -466,7 +466,7 @@ async fn record_microphone() {
     // Something records: the Recording tab, opened as the Camera app is.
     let input = session.input();
     tally.offer = Some(RECORDING_TAB);
-    input.advertise_clipboard(vec![CF_UNICODETEXT]);
+    input.advertise_clipboard(vec![CF_UNICODETEXT], 1);
     chord(input, &[(LWIN, true)], KEY_R, false);
     pump(
         &session,
@@ -589,6 +589,9 @@ struct Tally {
     remote_text: Vec<String>,
     refusals: u64,
     oversized: Vec<u64>,
+    /// The host's answers to this end's format lists, each with the generation of
+    /// the list it answered.
+    list_answers: Vec<(bool, u64)>,
     /// The text a paste on the remote is answered with, when not [`COPIED`].
     offer: Option<&'static str>,
 }
@@ -714,6 +717,9 @@ async fn pump(
                 tally.remote_text.push(text);
             }
             Event::ClipboardRefused => tally.refusals += 1,
+            Event::ClipboardListAnswered { ok, generation } => {
+                tally.list_answers.push((ok, generation))
+            }
             Event::ClipboardOversized { bytes } => tally.oversized.push(bytes),
             // Answered here, and now: the application pasting on the far end is
             // blocked until this arrives. Answered the way the engine answers —
@@ -954,7 +960,7 @@ async fn case() {
     // that the session survives the exchange, and that a paste that did arrive was
     // answered with the format it asked for.
     let before = tally.pastes.len();
-    input.advertise_clipboard(vec![CF_UNICODETEXT]);
+    input.advertise_clipboard(vec![CF_UNICODETEXT], 1);
     // And ask the remote for whatever it holds. Nothing over there has copied
     // anything, and this end has just taken the clipboard over, so what comes back is
     // nothing at all — a Windows host does not answer a request for a format nobody
@@ -1099,7 +1105,22 @@ async fn round_trip() {
     // 1. Take the remote clipboard over. Nothing is transferred: the host now knows
     //    this end holds text, and will ask for it if anything pastes.
     let input = session.input();
-    input.advertise_clipboard(vec![CF_UNICODETEXT]);
+    let answered = tally.list_answers.len();
+    input.advertise_clipboard(vec![CF_UNICODETEXT], 1);
+    pump(
+        &session,
+        &mut events,
+        &mut tally,
+        Instant::now() + Duration::from_secs(4),
+        |t| t.list_answers.len() > answered,
+    )
+    .await;
+    assert_eq!(
+        tally.list_answers[answered..],
+        [(true, 1)],
+        "the host did not answer the list advertising this end's text as taken: the \
+         panel's Send would not say it arrived"
+    );
 
     // 2. Open the Run dialog and paste into it. The dialog needs a moment to exist
     //    and take focus before the paste can land in it.
@@ -1277,7 +1298,7 @@ async fn stream_camera() {
     // 1. Open the Camera app.
     let input = session.input();
     tally.offer = Some(CAMERA_APP);
-    input.advertise_clipboard(vec![CF_UNICODETEXT]);
+    input.advertise_clipboard(vec![CF_UNICODETEXT], 1);
     chord(input, &[(LWIN, true)], KEY_R, false);
     pump(
         &session,

@@ -52,7 +52,7 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         sway pipewire-bin gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base \
-        gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+        gstreamer1.0-plugins-good gstreamer1.0-plugins-bad wl-clipboard \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m desk
 # Its Depends resolve from trixie and wlshare's own repository, set up above.

@@ -365,8 +365,14 @@ pub enum ClientMsg {
     /// engine.
     Disconnect,
     /// Put `text` on the remote's clipboard (the clipboard panel's "Send", or
-    /// the browser's automatic push when the tab regains focus).
-    Clipboard { text: String },
+    /// the browser's automatic push when the tab regains focus). The panel's
+    /// carries an `id`, which the engine answers once with
+    /// [`ServerMsg::ClipboardSent`]; a push carries none and is answered nothing.
+    Clipboard {
+        text: String,
+        #[serde(default)]
+        id: Option<u32>,
+    },
     /// Ask for the remote's current clipboard text (the panel's "Fetch"); the
     /// engine answers with [`ServerMsg::Clipboard`]. Still worth having
     /// alongside the automatic pushes: a browser attaching mid-session has
@@ -1524,6 +1530,20 @@ impl std::fmt::Display for DisplayDetail {
     }
 }
 
+/// What became of a clipboard the panel sent: see [`ServerMsg::ClipboardSent`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardOutcome {
+    /// The remote said its clipboard holds it: a Windows host accepting the
+    /// format list, wlshare's compositor taking the selection.
+    Taken,
+    /// The remote said it does not, or the gateway refused it.
+    Refused,
+    /// The remote's protocol answers no write, as RFB and Apple's pasteboard
+    /// do not: the text went, and nothing says what became of it.
+    Unconfirmed,
+}
+
 /// Why a desktop has no picture: see [`ServerMsg::Oversize`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -1876,6 +1896,10 @@ pub enum ServerMsg {
         /// other engine's clipboard is negotiated, and says `false`.
         unconfirmed: bool,
     },
+    /// The answer to the panel's [`ClientMsg::Clipboard`] that carried `id`:
+    /// each engine answers every one exactly once, when its remote says, or at
+    /// once where the remote says nothing.
+    ClipboardSent { id: u32, outcome: ClipboardOutcome },
     /// How to play what follows, sent before the first packet.
     ///
     /// `codec` is `opus`, the WebCodecs codec string, with the RFC 7845 `OpusHead`
@@ -2108,6 +2132,10 @@ enum ControlMsg<'a> {
         #[serde(rename = "oversizedBytes")]
         oversized_bytes: Option<u64>,
         unconfirmed: bool,
+    },
+    ClipboardSent {
+        id: u32,
+        outcome: ClipboardOutcome,
     },
     Displays {
         active: u32,
@@ -2435,6 +2463,10 @@ impl ServerMsg {
                     unconfirmed: *unconfirmed,
                 })
             }
+            ServerMsg::ClipboardSent { id, outcome } => control(&ControlMsg::ClipboardSent {
+                id: *id,
+                outcome: *outcome,
+            }),
         })
     }
 }
@@ -2648,7 +2680,14 @@ mod tests {
         ));
         match serde_json::from_str::<ClientMsg>(r#"{"type":"clipboard","text":"héllo"}"#).unwrap()
         {
-            ClientMsg::Clipboard { text } => assert_eq!(text, "héllo"),
+            ClientMsg::Clipboard { text, id: None } => assert_eq!(text, "héllo"),
+            other => panic!("unexpected: {other:?}"),
+        }
+        // The panel's Send carries an id for its answer.
+        match serde_json::from_str::<ClientMsg>(r#"{"type":"clipboard","text":"a","id":7}"#)
+            .unwrap()
+        {
+            ClientMsg::Clipboard { text, id: Some(7) } => assert_eq!(text, "a"),
             other => panic!("unexpected: {other:?}"),
         }
         assert!(matches!(
@@ -3116,6 +3155,18 @@ mod tests {
                 );
             }
             None => panic!("clipboard must be a text frame"),
+        }
+        for (outcome, word) in [
+            (ClipboardOutcome::Taken, "taken"),
+            (ClipboardOutcome::Refused, "refused"),
+            (ClipboardOutcome::Unconfirmed, "unconfirmed"),
+        ] {
+            assert_eq!(
+                (ServerMsg::ClipboardSent { id: 3, outcome }).text_frame(),
+                Some(format!(
+                    r#"{{"type":"clipboardSent","id":3,"outcome":"{word}"}}"#
+                ))
+            );
         }
         match (ServerMsg::Clipboard {
             text: String::new(),

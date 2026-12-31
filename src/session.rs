@@ -4385,11 +4385,12 @@ mod tests {
             second.id,
             ClientMsg::Clipboard {
                 text: "from the tab".into(),
+                id: None,
             },
         );
         assert!(matches!(
             input_rx.recv().await,
-            Some(ClientMsg::Clipboard { text }) if text == "from the tab"
+            Some(ClientMsg::Clipboard { text, .. }) if text == "from the tab"
         ));
 
         let copy = |text: &str, requested: bool| ServerMsg::Clipboard {

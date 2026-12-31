@@ -69,6 +69,7 @@ import { decodesAudio } from "./preflight.ts";
 import {
   binaryFrameKind,
   type ClientMsg,
+  type ClipboardOutcome,
   type ClipboardSnapshot,
   type ControlMsg,
   clickCount,
@@ -377,9 +378,10 @@ const MAX_RETRY_DELAY_MS = 15_000;
 // read DNS records yet.
 const ATTEMPTS_BEFORE_REPORTING = 4;
 
-// How long `requestClipboard` waits for the server's answer before giving up.
-// Generous rather than tight: the engines answer from an engine-side buffer, but
-// a slow link or a fetch made mid-reconnect can still leave a request unanswered.
+// How long `requestClipboard` and `sendClipboard` wait for the server's answer
+// before giving up. Generous rather than tight: the engines answer a fetch from an
+// engine-side buffer and a send within a round trip to the remote, but a slow link
+// or a request made mid-reconnect can still leave one unanswered.
 const CLIPBOARD_FETCH_TIMEOUT_MS = 5000;
 
 // One instance for the one desktop canvas a page has: `applyCanvasCss` is a
@@ -844,6 +846,12 @@ export function useRemoteDesktop(
   const clipboardWaitersRef = useRef<
     ((snapshot: ClipboardSnapshot | null) => void)[]
   >([]);
+  // Panel sends waiting on the engine's `clipboardSent`, by the id each went
+  // out with, and the id the next takes.
+  const clipboardSendsRef = useRef(
+    new Map<number, (outcome: ClipboardOutcome | null) => void>(),
+  );
+  const nextClipboardSendRef = useRef(1);
 
   // Either translation changing mid-session sweeps what is held: the codes that
   // went out under the old one are the codes the remote is holding, and the
@@ -874,13 +882,22 @@ export function useRemoteDesktop(
     viewOnlyRef.current = viewOnly;
   }, [viewOnly]);
 
-  // Settle everyone waiting on a fetch. `null` means "no answer came".
+  // Settle everyone waiting on a fetch. `null` means "no answer came". Sends
+  // waiting on an answer are settled with it: whatever ends a fetch's wait
+  // ends theirs, since the same engine owed both.
   const settleClipboardWaiters = useCallback(
     (snapshot: ClipboardSnapshot | null) => {
       const waiters = clipboardWaitersRef.current;
       clipboardWaitersRef.current = [];
       for (const settle of waiters) {
         settle(snapshot);
+      }
+      if (snapshot === null) {
+        const sends = [...clipboardSendsRef.current.values()];
+        clipboardSendsRef.current.clear();
+        for (const settle of sends) {
+          settle(null);
+        }
       }
     },
     [],
@@ -2566,6 +2583,9 @@ export function useRemoteDesktop(
         case "clipboard":
           handleClipboard(msg);
           break;
+        case "clipboardSent":
+          clipboardSendsRef.current.get(msg.id)?.(msg.outcome);
+          break;
         case "mosaic":
           handleMosaic(msg);
           break;
@@ -2914,16 +2934,35 @@ export function useRemoteDesktop(
       });
     }, []);
 
-  // Put `text` on the remote's clipboard. Fire and forget: neither VNC's
-  // ClientCutText nor Apple's pasteboard write is acknowledged, so there is
-  // nothing to await.
+  // Put `text` on the remote's clipboard and wait for the engine's word on it:
+  // `taken` or `refused` where the remote says (a Windows host, wlshare),
+  // `unconfirmed` where its protocol says nothing (RFB, a Mac's pasteboard), and
+  // `null` when no answer came — the socket was down or went, or the engine said
+  // nothing in time.
   const sendClipboard = useCallback(
-    (text: string) => {
+    (text: string): Promise<ClipboardOutcome | null> => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        return Promise.resolve(null);
+      }
       // The Clipboard panel's Send. Recorded because some VNC servers echo a cut
       // straight back as ServerCutText, and without this the round trip would
       // overwrite the local clipboard with what we just sent.
       clipboardSync.sent(text);
-      sendRef.current({ type: "clipboard", text });
+      const id = nextClipboardSendRef.current++;
+      sendRef.current({ type: "clipboard", text, id });
+      return new Promise((resolve) => {
+        const sends = clipboardSendsRef.current;
+        const timer = setTimeout(() => {
+          sends.delete(id);
+          resolve(null);
+        }, CLIPBOARD_FETCH_TIMEOUT_MS);
+        sends.set(id, (outcome) => {
+          clearTimeout(timer);
+          sends.delete(id);
+          resolve(outcome);
+        });
+      });
     },
     [clipboardSync],
   );

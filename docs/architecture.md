@@ -3713,6 +3713,24 @@ carries `unconfirmed` while such a server has announced no Extended Clipboard
 and sent no cut text, and the Clipboard panel says so. Every other engine's
 clipboard is negotiated and never reports it.
 
+The panel's Send carries an id, and every engine answers it once with
+`clipboardSent`, saying what the remote said of it, so the panel never says the
+text arrived where nothing says so:
+
+- **taken** or **refused** where the remote answers: an RDP host's Format List
+  Response to the list advertising the text, which it sends as success only once
+  its own clipboard holds the formats
+  ([The clipboard](rdp-client.md#the-clipboard-ms-rdpeclip)), and wlshare's
+  answer to the provide that carried it, success once its compositor holds the
+  text as the selection (`wlshare-proto`'s `clipboard`). A send that a newer one
+  replaced before the remote answered takes the newer one's answer;
+- **unconfirmed** at once where the protocol answers no write: a plain VNC
+  server's cut text or Extended Clipboard, and a Mac's pasteboard;
+- **refused** at once for text over the ceiling below.
+
+The panel waits for the answer as long as for a fetch's, and says no answer came
+when none does.
+
 Transfers are capped at 512 KiB and refused rather than truncated. Browser
 clipboard integration is best effort because Safari's permission rules, and an
 unfocused tab, may prevent automatic access.

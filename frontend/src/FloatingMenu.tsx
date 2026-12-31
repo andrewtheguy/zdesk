@@ -43,6 +43,7 @@ import {
 } from "./mediaLabel.ts";
 import { keepTabWithin } from "./modalFocus.ts";
 import type {
+  ClipboardOutcome,
   ClipboardSnapshot,
   DisplayInfo,
   HoldCause,
@@ -400,7 +401,7 @@ function DockedPanel({
   sendKeyCombo: (codes: string[]) => void;
   onFocusDesktop: () => void;
   remoteClipboard: RemoteClipboard | null;
-  onSendClipboard: (text: string) => void;
+  onSendClipboard: (text: string) => Promise<ClipboardOutcome | null>;
   onClipboardCopying: () => (text: string) => void;
   displays: DisplayInfo[];
   activeDisplayId: number | null;
@@ -989,7 +990,7 @@ export default function FloatingMenu({
   // answered.
   remoteClipboard: RemoteClipboard | null;
   onFetchClipboard: () => Promise<ClipboardSnapshot | null>;
-  onSendClipboard: (text: string) => void;
+  onSendClipboard: (text: string) => Promise<ClipboardOutcome | null>;
   // A Copy from the Clipboard panel is beginning (ClipboardPanel's onCopying).
   onClipboardCopying: () => (text: string) => void;
   // The remote's displays and the one it is sharing. Empty for every engine

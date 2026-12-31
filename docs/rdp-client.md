@@ -1561,6 +1561,19 @@ answers a second ask for, is retried on a bounded ladder
 (`CLIPBOARD_READ_RETRY_DELAYS`) rather than forwarded to the browser as empty
 text, which would wipe the panel over a transient refusal.
 
+Each list this end sends is answered with a Format List Response, success only
+once the host's own clipboard holds the formats it advertised and failure
+otherwise ([MS-RDPECLIP section
+3.1.5.2.2](https://github.com/andrewtheguy/ms-rdp-specs/blob/main/MS-RDPECLIP.pdf)).
+The engine numbers each list it advertises, and the client tells it of each
+answer which list's it is, the oldest still unanswered. Only the answer to the
+newest list advertised is the one the Clipboard panel's Send is told, since each
+list replaced the one before it; an answer that arrives after a newer list was
+asked for settles nothing. A host that left a list unanswered, which the
+specification forbids, would leave every later Send unanswered, and the panel saying
+no answer came; the lists still owed an answer are not bounded, one for each
+clipboard change.
+
 Monitor Ready is what opens the channel, and this end says nothing on it before
 answering that with its own capabilities: the two capability sets are what settle
 the shape of every format list after them. The browser can be told the session is

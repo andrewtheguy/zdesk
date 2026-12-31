@@ -42,8 +42,9 @@ pub(super) enum Command {
 /// and how it is encoded belong to whoever is bridging a real clipboard —
 /// [`crate::rdp_clipboard`] — not to the wire.
 pub(super) enum Clipboard {
-    /// Tell the remote what this end's clipboard now holds.
-    Advertise(Vec<u32>),
+    /// Tell the remote what this end's clipboard now holds, under the caller's
+    /// generation, which the host's answer to it carries back.
+    Advertise(Vec<u32>, u64),
     /// Ask the remote for the bytes of a format it advertised.
     Request(u32),
     /// Answer a paste the remote is waiting on.
@@ -205,8 +206,14 @@ impl Input {
     /// opened the channel, which is announced as
     /// [`Event::ClipboardReady`](super::Event::ClipboardReady). Anything sent before
     /// that is dropped, like every other input on a session that cannot carry it.
-    pub fn advertise_clipboard(&self, formats: Vec<u32>) {
-        self.push(Command::Clipboard(Clipboard::Advertise(formats)));
+    ///
+    /// The host answers it as
+    /// [`Event::ClipboardListAnswered`](super::Event::ClipboardListAnswered),
+    /// naming `generation`, a number of the caller's to tell its lists apart.
+    pub fn advertise_clipboard(&self, formats: Vec<u32>, generation: u64) {
+        self.push(Command::Clipboard(Clipboard::Advertise(
+            formats, generation,
+        )));
     }
 
     /// Ask the remote for the bytes of a format it advertised.
