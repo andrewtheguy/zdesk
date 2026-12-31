@@ -138,7 +138,7 @@ test("clipboard panel reads require explicit Copy while pushes still auto-sync",
   // A Mac's pasteboard confirms no write, which the panel says rather than
   // claiming it arrived; the read back below is what shows it did.
   await expect(
-    page.getByText("Sent. This remote does not confirm receipt"),
+    page.getByText("Sent without receipt confirmation"),
   ).toBeVisible();
   await expect.poll(readRemoteClipboard).toBe(webValue);
 

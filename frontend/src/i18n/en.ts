@@ -440,7 +440,7 @@ export const en = {
   "clipboard.sent": "Clipboard sent to remote",
   "clipboard.sentUnconfirmed": "Sent, but this server may ignore it",
   "clipboard.sending": "Sending…",
-  "clipboard.sentNoConfirm": "Sent. This remote does not confirm receipt",
+  "clipboard.sentNoConfirm": "Sent without receipt confirmation",
   "clipboard.sendRefused": "The remote did not take the clipboard",
   "clipboard.sendNoAnswer":
     "No answer from the remote; it may not have the clipboard",

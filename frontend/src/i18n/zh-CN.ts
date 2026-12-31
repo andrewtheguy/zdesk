@@ -419,7 +419,7 @@ export const zhCN: Messages = {
   "clipboard.sent": "剪贴板已发送到远程",
   "clipboard.sentUnconfirmed": "已发送，但此服务器可能会忽略",
   "clipboard.sending": "正在发送…",
-  "clipboard.sentNoConfirm": "已发送。远程不会确认是否收到",
+  "clipboard.sentNoConfirm": "已发送，无接收确认",
   "clipboard.sendRefused": "远程没有接受剪贴板",
   "clipboard.sendNoAnswer": "远程没有应答，可能没有收到剪贴板",
   "clipboard.copied": "剪贴板已复制",

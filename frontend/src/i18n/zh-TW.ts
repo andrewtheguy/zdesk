@@ -425,7 +425,7 @@ export const zhTW: Messages = {
   "clipboard.sent": "剪貼簿已傳送到遠端",
   "clipboard.sentUnconfirmed": "已傳送，但這部伺服器可能會忽略",
   "clipboard.sending": "正在傳送…",
-  "clipboard.sentNoConfirm": "已傳送。遠端不會確認是否收到",
+  "clipboard.sentNoConfirm": "已傳送，無接收確認",
   "clipboard.sendRefused": "遠端沒有接受剪貼簿",
   "clipboard.sendNoAnswer": "遠端沒有回應，可能沒有收到剪貼簿",
   "clipboard.copied": "剪貼簿已複製",
