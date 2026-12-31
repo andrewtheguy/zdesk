@@ -1569,7 +1569,10 @@ The engine numbers each list it advertises, and the client tells it of each
 answer which list's it is, the oldest still unanswered. Only the answer to the
 newest list advertised is the one the Clipboard panel's Send is told, since each
 list replaced the one before it; an answer that arrives after a newer list was
-asked for settles nothing.
+asked for settles nothing. A host that left a list unanswered, which the
+specification forbids, would leave every later Send unanswered, and the panel saying
+no answer came; the lists still owed an answer are not bounded, one for each
+clipboard change.
 
 Monitor Ready is what opens the channel, and this end says nothing on it before
 answering that with its own capabilities: the two capability sets are what settle
