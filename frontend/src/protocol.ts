@@ -92,8 +92,9 @@ export type ClientMsg =
   // current text and is answered with a `clipboard` control message. Both are
   // sent either by the floating menu's Clipboard panel or by the automatic
   // sync in useRemoteDesktop, which pushes the local OS clipboard on focus
-  // where the browser permits reading it. Nothing is retained here.
-  | { type: "clipboard"; text: string }
+  // where the browser permits reading it. Nothing is retained here. The panel's
+  // carries an `id`, answered once with `clipboardSent`; a push carries none.
+  | { type: "clipboard"; text: string; id?: number }
   | { type: "clipboardRequest" }
   // Select an opaque id from the latest `displays` message.
   | { type: "selectDisplay"; id: number }
@@ -138,6 +139,9 @@ export type ClientMsg =
   // The camera socket's other message: this browser's camera could not be
   // opened for the remote's opening, or stopped giving pictures during it.
   | { type: "cameraUnavailable" };
+
+// What became of a clipboard the panel sent: see `clipboardSent`.
+export type ClipboardOutcome = "taken" | "refused" | "unconfirmed";
 
 // Ceiling on one clipboard transfer, mirroring MAX_CLIPBOARD_BYTES in
 // src/protocol.rs. The backend refuses anything over it in either direction;
@@ -476,6 +480,9 @@ export type ControlMsg =
   // an unprompted push when the remote's clipboard changed. Requested replies
   // populate the panel without silently copying; pushes retain automatic sync.
   | ({ type: "clipboard"; requested: boolean } & ClipboardSnapshot)
+  // The answer to the panel's `clipboard` that carried `id`: the remote took
+  // it, refused it, or speaks a protocol that confirms no write.
+  | { type: "clipboardSent"; id: number; outcome: ClipboardOutcome }
   // Camera-socket traffic only, the remote's streaming decisions: an
   // application on the remote opened the camera, so encode and send from a
   // keyframe on (`cameraStart`, whose format is the confirmation of what this

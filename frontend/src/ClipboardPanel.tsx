@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDockedHeight, useIsDesktop } from "./dockedPanel.ts";
 import { language, t } from "./i18n/index.ts";
-import { MAX_CLIPBOARD_BYTES, type RemoteClipboard } from "./protocol.ts";
+import {
+  type ClipboardOutcome,
+  MAX_CLIPBOARD_BYTES,
+  type RemoteClipboard,
+} from "./protocol.ts";
 
 // Deliberately follows tmp/zdesk-old's clipboard state machine: the remote
 // value starts as a metadata card, revealing it turns that same slot into the
@@ -36,7 +40,8 @@ function computeCrc32Hex(bytes: Uint8Array): string {
 }
 
 interface ClipboardPanelProps {
-  onSend: (text: string) => void;
+  // Resolves with the engine's word on the send, or null when none came.
+  onSend: (text: string) => Promise<ClipboardOutcome | null>;
   // Called as a Copy begins; what it returns is told the text once this browser
   // accepts it.
   onCopying: () => (text: string) => void;
@@ -55,6 +60,9 @@ export function ClipboardPanel({
   const [clipboardInput, setClipboardInput] = useState("");
   const [isManualInputActive, setIsManualInputActive] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Sends still waiting on the engine's answer. Shown apart from the notice,
+  // which clears itself sooner than an answer may take.
+  const [sending, setSending] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const clipboardInputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -156,12 +164,27 @@ export function ClipboardPanel({
       setNotice(t("clipboard.enterFirst"));
       return;
     }
-    onSend(clipboardInput);
-    // Neither is an acknowledgement — no engine gets one — but only the second
-    // has a reason to doubt.
-    setNotice(
-      unconfirmed ? t("clipboard.sentUnconfirmed") : t("clipboard.sent"),
-    );
+    setNotice(null);
+    setSending((n) => n + 1);
+    void onSend(clipboardInput).then((outcome) => {
+      setSending((n) => n - 1);
+      // Said only where the remote said it: a Windows host or wlshare. A server
+      // whose protocol confirms nothing gets the weaker word, and the weakest
+      // where it has shown no clipboard at all.
+      if (outcome === "taken") {
+        setNotice(t("clipboard.sent"));
+      } else if (outcome === "refused") {
+        setNotice(t("clipboard.sendRefused"));
+      } else if (outcome === "unconfirmed") {
+        setNotice(
+          unconfirmed
+            ? t("clipboard.sentUnconfirmed")
+            : t("clipboard.sentNoConfirm"),
+        );
+      } else {
+        setNotice(t("clipboard.sendNoAnswer"));
+      }
+    });
   }, [clipboardInput, isRemoteMetadataMode, onSend, unconfirmed]);
 
   const handleCopy = useCallback(async () => {
@@ -308,7 +331,7 @@ export function ClipboardPanel({
           </span>
         )}
         <output className="cb-notice" aria-live="polite">
-          {notice ?? ""}
+          {notice ?? (sending > 0 ? t("clipboard.sending") : "")}
         </output>
       </div>
     </div>

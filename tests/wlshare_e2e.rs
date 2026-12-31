@@ -1003,6 +1003,67 @@ async fn a_plain_target_reads_wlshare_as_any_vnc_server() {
     );
 }
 
+/// The panel's Send to wlshare is answered as taken once wlshare's compositor
+/// holds the text, which an application reading the desktop's clipboard then
+/// reads: the answer is wlshare's, not the gateway's.
+#[tokio::test]
+#[ignore = "requires Docker or Podman"]
+async fn a_clipboard_sent_to_wlshare_is_answered_once_the_desktop_holds_it() {
+    common::init_logging();
+    let (container, vnc_port) = start_wlshare().await;
+
+    let addr = spawn_app(vnc_port).await;
+    let cookie = common::login(addr).await;
+    let token = common::claim_session(addr, &cookie).await;
+    let mut ws = common::connect_ws(addr, &token, &cookie).await;
+    let mut view = View::new();
+    ws.send(Message::text(format!(
+        r#"{{"type":"connect","target":"{TARGET}","display":{{"w":1280,"h":800,"scale":100}},"choices":{{"size":"target","passthrough":"wlshare-tiles-motion"}}}}"#
+    )))
+    .await
+    .unwrap();
+    view.until(&mut ws, "wlshare's tiles of the whole desktop", |v| v.tiles)
+        .await;
+
+    let sent = "zdesk e2e clipboard ✓";
+    ws.send(Message::text(format!(
+        r#"{{"type":"clipboard","text":"{sent}","id":7}}"#
+    )))
+    .await
+    .unwrap();
+    let outcome = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(msg) = ws.next().await {
+            match msg.expect("websocket receive") {
+                Message::Text(text) => {
+                    let msg: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    if msg["type"] == "clipboardSent" {
+                        assert_eq!(msg["id"], 7, "the answer names the send");
+                        return msg["outcome"].as_str().unwrap().to_owned();
+                    }
+                    view.control(&text);
+                }
+                Message::Binary(frame) => {
+                    view.units(&frame);
+                    ws.send(Message::text(common::paint_ack(&frame)))
+                        .await
+                        .expect("acknowledge a batch");
+                }
+                _ => {}
+            }
+        }
+        panic!("the session ended before the send was answered");
+    })
+    .await
+    .expect("the send was answered");
+    assert_eq!(outcome, "taken");
+    let pasted = exec(
+        &container,
+        "XDG_RUNTIME_DIR=/tmp/xdg WAYLAND_DISPLAY=wayland-1 wl-paste --no-newline".into(),
+    )
+    .await;
+    assert_eq!(pasted, sent, "the desktop's clipboard holds what was sent");
+}
+
 /// A session started with wlshare's tiles with motion is sent wlshare's own tiles,
 /// passed: the picture starts behind a `tilesStart`, its first update is the whole
 /// desktop as lossless WebP, and wlshare was asked for its tiles rather than its video.

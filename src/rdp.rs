@@ -36,9 +36,9 @@ use crate::encode::{Oversize, RdpPassed, VideoSink};
 use crate::engine::{self, clamp_u16};
 use crate::keymap;
 use crate::protocol::{
-    AvcView, ClientMsg, ClipboardSnapshot, CursorShape, CursorUnit, DisplayDetail, DisplayInfo,
-    DisplayLabel, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM, MouseButton, Painted,
-    ServerMsg, UNSCALED, WheelUnit,
+    AvcView, ClientMsg, ClipboardOutcome, ClipboardSnapshot, CursorShape, CursorUnit,
+    DisplayDetail, DisplayInfo, DisplayLabel, HostDisplay, MAX_CLIPBOARD_BYTES, MAX_CURSOR_DIM,
+    MouseButton, Painted, ServerMsg, UNSCALED, WheelUnit,
 };
 use crate::rdp_camera;
 use crate::rdp_client::proto::gfx::{BitmapCache, H264};
@@ -1589,6 +1589,10 @@ struct ClipboardState {
     /// A read asked for and not answered, and when to ask again.
     pending: Option<PendingClipboardRead>,
     retry_at: Option<Instant>,
+    /// Panel sends advertised and not answered yet. The host answers every list,
+    /// and its answer to the newest is the answer to all of them: each list
+    /// replaced the one before it.
+    sends: Vec<u32>,
 }
 
 impl ClipboardState {
@@ -1729,7 +1733,10 @@ impl ClipboardState {
     /// The browser copied: take the remote clipboard over by advertising the one
     /// format this gateway carries. Nothing is transferred — the remote asks for the
     /// bytes if and when someone pastes.
-    fn take(&mut self, input: &Input, text: &str) {
+    ///
+    /// A panel send's `id` is answered when the host answers the list, or here,
+    /// which is what the `Some` returned says, when there is none to send.
+    fn take(&mut self, input: &Input, text: &str, id: Option<u32>) -> Option<ClipboardOutcome> {
         // Ownership is changing hands, so a read of what the remote used to hold is
         // no longer worth anything.
         self.pending = None;
@@ -1741,17 +1748,39 @@ impl ClipboardState {
                     text.len()
                 );
                 self.local = Some(text);
+                self.sends.extend(id);
                 self.advertise(input);
+                None
             }
             // Refused, so the remote keeps whatever it had: advertising a partial
             // copy would hand out a paste that looks complete. The browser refuses
             // this and says why before it ever reaches the gateway.
-            None => warn!(
-                "rdp: refusing {} bytes to the remote clipboard, over the {MAX_CLIPBOARD_BYTES} \
-                 byte limit",
-                text.len()
-            ),
+            None => {
+                warn!(
+                    "rdp: refusing {} bytes to the remote clipboard, over the {MAX_CLIPBOARD_BYTES} \
+                     byte limit",
+                    text.len()
+                );
+                Some(ClipboardOutcome::Refused)
+            }
         }
+    }
+
+    /// The host answered a list. Only its answer to the newest is the panel's:
+    /// what it says of an older one, the newest has replaced.
+    async fn answered(&mut self, ok: bool, latest: bool, sink: &VideoSink) -> anyhow::Result<()> {
+        if !latest {
+            return Ok(());
+        }
+        let outcome = if ok {
+            ClipboardOutcome::Taken
+        } else {
+            ClipboardOutcome::Refused
+        };
+        for id in std::mem::take(&mut self.sends) {
+            sink.msg(ServerMsg::ClipboardSent { id, outcome }).await?;
+        }
+        Ok(())
     }
 
     /// Tell the remote what this end holds. `None` advertises nothing, which is the
@@ -2246,6 +2275,9 @@ async fn active_loop(
                         clipboard.remote_data(&data, sink).await?;
                     }
                     Event::ClipboardRefused => clipboard.refused(),
+                    Event::ClipboardListAnswered { ok, latest } => {
+                        clipboard.answered(ok, latest, sink).await?;
+                    }
                     Event::ClipboardOversized { bytes } => {
                         clipboard.oversized(bytes, sink).await?;
                     }
@@ -2567,8 +2599,10 @@ async fn active_loop(
                 // The clipboard pair, intercepted here for the same reason as the
                 // two above: they act on a virtual channel rather than translating to
                 // input.
-                if let ClientMsg::Clipboard { text } = &msg {
-                    clipboard.take(input, text);
+                if let ClientMsg::Clipboard { text, id } = &msg {
+                    if let (Some(outcome), Some(id)) = (clipboard.take(input, text, *id), *id) {
+                        sink.msg(ServerMsg::ClipboardSent { id, outcome }).await?;
+                    }
                     continue;
                 }
                 if matches!(msg, ClientMsg::ClipboardRequest) {

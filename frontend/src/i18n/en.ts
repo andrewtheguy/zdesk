@@ -439,6 +439,11 @@ export const en = {
   "clipboard.enterFirst": "Reveal or enter clipboard text first",
   "clipboard.sent": "Clipboard sent to remote",
   "clipboard.sentUnconfirmed": "Sent, but this server may ignore it",
+  "clipboard.sending": "Sending…",
+  "clipboard.sentNoConfirm": "Sent. This remote does not confirm receipt",
+  "clipboard.sendRefused": "The remote did not take the clipboard",
+  "clipboard.sendNoAnswer":
+    "No answer from the remote; it may not have the clipboard",
   "clipboard.copied": "Clipboard copied",
   "clipboard.copyRefused": "This browser refused the copy",
   "clipboard.tooLargeLabel": "Remote clipboard too large; switch to typing",

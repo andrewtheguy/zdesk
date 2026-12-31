@@ -135,7 +135,11 @@ test("clipboard panel reads require explicit Copy while pushes still auto-sync",
     page.getByText(`${Buffer.byteLength(webValue)} / 524288 bytes`),
   ).toBeVisible();
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText("Clipboard sent to remote")).toBeVisible();
+  // A Mac's pasteboard confirms no write, which the panel says rather than
+  // claiming it arrived; the read back below is what shows it did.
+  await expect(
+    page.getByText("Sent. This remote does not confirm receipt"),
+  ).toBeVisible();
   await expect.poll(readRemoteClipboard).toBe(webValue);
 
   // An empty panel is not a way to clear either clipboard: the remote takes

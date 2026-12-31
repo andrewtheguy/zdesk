@@ -589,6 +589,9 @@ struct Tally {
     remote_text: Vec<String>,
     refusals: u64,
     oversized: Vec<u64>,
+    /// The host's answers to this end's format lists, and whether each was to the
+    /// newest sent.
+    list_answers: Vec<(bool, bool)>,
     /// The text a paste on the remote is answered with, when not [`COPIED`].
     offer: Option<&'static str>,
 }
@@ -714,6 +717,7 @@ async fn pump(
                 tally.remote_text.push(text);
             }
             Event::ClipboardRefused => tally.refusals += 1,
+            Event::ClipboardListAnswered { ok, latest } => tally.list_answers.push((ok, latest)),
             Event::ClipboardOversized { bytes } => tally.oversized.push(bytes),
             // Answered here, and now: the application pasting on the far end is
             // blocked until this arrives. Answered the way the engine answers —
@@ -1099,7 +1103,22 @@ async fn round_trip() {
     // 1. Take the remote clipboard over. Nothing is transferred: the host now knows
     //    this end holds text, and will ask for it if anything pastes.
     let input = session.input();
+    let answered = tally.list_answers.len();
     input.advertise_clipboard(vec![CF_UNICODETEXT]);
+    pump(
+        &session,
+        &mut events,
+        &mut tally,
+        Instant::now() + Duration::from_secs(4),
+        |t| t.list_answers.len() > answered,
+    )
+    .await;
+    assert_eq!(
+        tally.list_answers[answered..],
+        [(true, true)],
+        "the host did not answer the list advertising this end's text as taken: the \
+         panel's Send would not say it arrived"
+    );
 
     // 2. Open the Run dialog and paste into it. The dialog needs a moment to exist
     //    and take focus before the paste can land in it.
