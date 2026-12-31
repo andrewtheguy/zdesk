@@ -1593,12 +1593,15 @@ struct ClipboardState {
     /// and its answer to the newest is the answer to all of them: each list
     /// replaced the one before it.
     sends: Vec<u32>,
+    /// The generation of the newest list advertised, which the host's answer
+    /// names: only an answer to it settles [`Self::sends`].
+    advertised: u64,
 }
 
 impl ClipboardState {
     /// The channel is open. Advertising even an empty clipboard is what tells the
     /// remote there is a client on this end at all.
-    fn ready(&self, input: &Input) {
+    fn ready(&mut self, input: &Input) {
         debug!("rdp: the remote opened its clipboard channel");
         self.advertise(input);
     }
@@ -1768,8 +1771,13 @@ impl ClipboardState {
 
     /// The host answered a list. Only its answer to the newest is the panel's:
     /// what it says of an older one, the newest has replaced.
-    async fn answered(&mut self, ok: bool, latest: bool, sink: &VideoSink) -> anyhow::Result<()> {
-        if !latest {
+    async fn answered(
+        &mut self,
+        ok: bool,
+        generation: u64,
+        sink: &VideoSink,
+    ) -> anyhow::Result<()> {
+        if generation != self.advertised {
             return Ok(());
         }
         let outcome = if ok {
@@ -1785,12 +1793,13 @@ impl ClipboardState {
 
     /// Tell the remote what this end holds. `None` advertises nothing, which is the
     /// honest answer before the browser has sent anything and is still worth sending.
-    fn advertise(&self, input: &Input) {
+    fn advertise(&mut self, input: &Input) {
         let formats = match self.local.is_some() {
             true => vec![CF_UNICODETEXT],
             false => Vec::new(),
         };
-        input.advertise_clipboard(formats);
+        self.advertised += 1;
+        input.advertise_clipboard(formats, self.advertised);
     }
 
     /// The answer to the panel's Fetch. Empty until the remote copies something,
@@ -2275,8 +2284,8 @@ async fn active_loop(
                         clipboard.remote_data(&data, sink).await?;
                     }
                     Event::ClipboardRefused => clipboard.refused(),
-                    Event::ClipboardListAnswered { ok, latest } => {
-                        clipboard.answered(ok, latest, sink).await?;
+                    Event::ClipboardListAnswered { ok, generation } => {
+                        clipboard.answered(ok, generation, sink).await?;
                     }
                     Event::ClipboardOversized { bytes } => {
                         clipboard.oversized(bytes, sink).await?;
@@ -3678,6 +3687,37 @@ mod tests {
         // the size of a read somebody is waiting on.
         clipboard.oversized(9_000_000, &sink).await.unwrap();
         assert_eq!(clipboard.snapshot().oversized_bytes, None);
+    }
+
+    /// A panel send is answered only by the host's answer to the newest list. One to
+    /// an older list, even one the host sent before the newer list went, settles
+    /// nothing: the newer send is answered when its own list is.
+    #[tokio::test]
+    async fn only_the_answer_to_the_newest_list_answers_the_panel() {
+        let (frame_tx, mut frames) = mpsc::channel(4);
+        let feedback = std::sync::Arc::new(crate::feedback::LinkFeedback::new());
+        let sink = VideoSink::new("test", frame_tx, feedback, crate::encode::Oversize::Refuse);
+        // Two sends, the second advertised before the first's answer was read.
+        let mut clipboard = ClipboardState {
+            sends: vec![1, 2],
+            advertised: 2,
+            ..Default::default()
+        };
+        // Settled by the older answer, the sends would read taken here, and the
+        // newer answer would find none left.
+        clipboard.answered(true, 1, &sink).await.unwrap();
+        clipboard.answered(false, 2, &sink).await.unwrap();
+        for id in [1, 2] {
+            let sent = tokio::time::timeout(Duration::from_secs(1), frames.recv()).await;
+            assert!(
+                matches!(
+                    sent,
+                    Ok(Some(ServerMsg::ClipboardSent { id: sent, outcome: ClipboardOutcome::Refused })) if sent == id
+                ),
+                "{sent:?}"
+            );
+        }
+        assert!(clipboard.sends.is_empty());
     }
 
     /// Before the remote has copied anything the panel's Fetch is still answered, and

@@ -308,11 +308,12 @@ pub enum Event {
     /// that a bounded retry is worth having — see [`Input::request_clipboard`].
     ClipboardRefused,
     /// The host answered one of this end's format lists: `ok` when it took this
-    /// end's clipboard on, `latest` when no list sent after it is still
-    /// unanswered, so that the answer is to what this end holds now.
+    /// end's clipboard on. `generation` is the one the list was advertised under
+    /// ([`Input::advertise_clipboard`]); a list replaced before it went is never
+    /// answered.
     ClipboardListAnswered {
         ok: bool,
-        latest: bool,
+        generation: u64,
     },
     /// A remote copy too large for this client to hold, dropped unread — see
     /// [`channel::MAX_PDU`]. `bytes` is the size it announced, which is all there is
@@ -1345,10 +1346,10 @@ struct Active<'a> {
     clip_ready: bool,
     /// The most recent formats offered before that happened — the most recent only,
     /// for [`Self::pending_resize`]'s reason: each advertisement replaces the last.
-    pending_formats: Option<Vec<u32>>,
-    /// Format lists written that the host has not answered yet: it answers each,
-    /// in order.
-    lists_unanswered: usize,
+    pending_formats: Option<(Vec<u32>, u64)>,
+    /// The generations of format lists written that the host has not answered
+    /// yet: it answers each, in order.
+    lists_unanswered: VecDeque<u64>,
     /// PDUs that arrived on a static virtual channel during the capability exchange,
     /// where a server opens the clipboard. Acted on in order once the share is live,
     /// because nothing on a channel can be asked for again — see
@@ -1690,7 +1691,7 @@ impl<'a> Active<'a> {
             streamed: Streamed::default(),
             clip_ready: false,
             pending_formats: None,
-            lists_unanswered: 0,
+            lists_unanswered: VecDeque::new(),
             deferred,
             framebuffer,
             events,
@@ -2437,17 +2438,21 @@ impl<'a> Active<'a> {
         // for early — see [`Self::send_clipboard`].
         if matches!(event, Some(Event::ClipboardReady)) {
             self.clip_ready = true;
-            if let Some(formats) = self.pending_formats.take() {
-                self.send_clipboard(Clipboard::Advertise(formats)).await?;
+            if let Some((formats, generation)) = self.pending_formats.take() {
+                self.send_clipboard(Clipboard::Advertise(formats, generation))
+                    .await?;
             }
         }
+        // Which list the host answered: the oldest it has not.
         let event = match event {
             Some(Event::ClipboardListAnswered { ok, .. }) => {
-                self.lists_unanswered = self.lists_unanswered.saturating_sub(1);
-                Some(Event::ClipboardListAnswered {
-                    ok,
-                    latest: self.lists_unanswered == 0,
-                })
+                match self.lists_unanswered.pop_front() {
+                    Some(generation) => Some(Event::ClipboardListAnswered { ok, generation }),
+                    None => {
+                        warn!("rdp: the host answered a clipboard list this end did not send");
+                        None
+                    }
+                }
             }
             other => other,
         };
@@ -2769,16 +2774,16 @@ impl<'a> Active<'a> {
             return Ok(());
         };
         if !self.clip_ready {
-            if let Clipboard::Advertise(formats) = what {
+            if let Clipboard::Advertise(formats, generation) = what {
                 debug!("rdp: holding clipboard formats {formats:?} until the channel opens");
-                self.pending_formats = Some(formats);
+                self.pending_formats = Some((formats, generation));
             }
             return Ok(());
         }
         let pdu = match what {
-            Clipboard::Advertise(formats) => {
+            Clipboard::Advertise(formats, generation) => {
                 debug!("rdp: advertising clipboard formats {formats:?}");
-                self.lists_unanswered += 1;
+                self.lists_unanswered.push_back(generation);
                 cliprdr::format_list(&formats)
             }
             Clipboard::Request(format) => cliprdr::data_request(format),
@@ -2916,7 +2921,7 @@ fn answer_clipboard(pdu: &[u8]) -> Result<(Option<Vec<u8>>, Option<Event>)> {
             }
             (
                 None,
-                Some(Event::ClipboardListAnswered { ok, latest: false }),
+                Some(Event::ClipboardListAnswered { ok, generation: 0 }),
             )
         }
         cliprdr::Message::Ignored(kind) => {
