@@ -162,6 +162,29 @@ test.describe("the size a session opens at", () => {
         for (const resize of said.resizes) {
           expect(resize).toEqual(pixels);
         }
+
+        if (client === CLIENTS[0]) {
+          // Simulate entry and exit when fullscreenchange is the only signal.
+          // Set the measured dimensions without triggering a window resize.
+          const fullscreen = { w: 1600, h: 1000 };
+          await page.evaluate(({ w, h }) => {
+            Object.defineProperties(document.documentElement, {
+              clientWidth: { configurable: true, value: w },
+              clientHeight: { configurable: true, value: h },
+            });
+            document.dispatchEvent(new Event("fullscreenchange"));
+          }, fullscreen);
+          await expect.poll(() => said.viewports).toEqual([asks, fullscreen]);
+
+          await page.evaluate(() => {
+            Reflect.deleteProperty(document.documentElement, "clientWidth");
+            Reflect.deleteProperty(document.documentElement, "clientHeight");
+            document.dispatchEvent(new Event("fullscreenchange"));
+          });
+          await expect
+            .poll(() => said.viewports)
+            .toEqual([asks, fullscreen, asks]);
+        }
       } finally {
         // Left whatever failed, so the next spec starts from the picker.
         try {

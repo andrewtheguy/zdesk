@@ -23,6 +23,7 @@ import {
   desktopPainterFor,
   type PainterHandlers,
 } from "./desktopPainter.ts";
+import { onFullscreenChange } from "./fullscreen.ts";
 import {
   gatewayDisplaySocketUrl,
   gatewayFetch,
@@ -2678,9 +2679,9 @@ export function useRemoteDesktop(
     // and the page asks before taking it.
     start(false);
 
-    // Window resizes re-report the viewport, debounced so a drag-resize sends
-    // one message, not hundreds. The CSS size is re-derived too: the
-    // snap-to-viewport depends on the viewport dimensions.
+    // Recheck the viewport after window resizes and fullscreen transitions.
+    // Debounce both signals so they share one measurement after layout settles.
+    // The CSS size is re-derived too: snap-to-viewport depends on these dimensions.
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const onViewportChange = () => {
       clearTimeout(resizeTimer);
@@ -2702,6 +2703,7 @@ export function useRemoteDesktop(
       }, 250);
     };
     window.addEventListener("resize", onViewportChange);
+    const stopWatchingFullscreen = onFullscreenChange(onViewportChange);
 
     // A devicePixelRatio change affects what a resizable remote is asked to
     // render, not the canvas's layout: the bitmap and CSS box describe the
@@ -2742,6 +2744,7 @@ export function useRemoteDesktop(
       settleClipboardWaiters(null);
       clearTimeout(retryTimer);
       window.removeEventListener("resize", onViewportChange);
+      stopWatchingFullscreen();
       dprQuery?.removeEventListener("change", onDprChange);
       clearTimeout(resizeTimer);
       ws?.close();
