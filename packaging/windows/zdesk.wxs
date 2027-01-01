@@ -26,7 +26,11 @@
   <Package Name="zDesk" Manufacturer="andrewtheguy" Version="$(var.Version)"
            UpgradeCode="ba40aaaf-cf03-4113-a1fc-6817e03b1439" Scope="perMachine">
     <SummaryInformation Description="Single-user browser remote desktop gateway" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of zdesk is already installed." />
+    <!-- A prerelease and its final release share one x.y.z (above). Same-version upgrades let
+         either replace the other in place: each build has its own ProductCode, so otherwise they
+         would install side by side as two products. A lower x.y.z is still refused. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of zdesk is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/andrewtheguy/zdesk" />

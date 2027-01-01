@@ -1,5 +1,6 @@
 # Install the MSI packaging/build-windows-msi.ps1 wrote, prove the installed gateway runs from
-# where the package put it, remove the package, and prove nothing of it is left. This is the
+# where the package put it, remove the package, and prove nothing of it is left; then prove that
+# a final release replaces an installed prerelease of the same x.y.z. This is the
 # smoke test the release workflow's Windows row and ci/windows/ci.ps1 run; it needs an
 # elevated PowerShell 7 (msiexec /qn installs per machine), on a machine whose Program Files
 # is theirs to install into.
@@ -58,6 +59,16 @@ $next = Read-MsiRows "SELECT ``Argument``, ``Ordering`` FROM ``ControlEvent`` WH
     Sort-Object { [int]$_.Ordering } | Select-Object -Last 1
 if ($next.Argument -ne 'InstallDirDlg') { throw "the welcome page's Next leads to '$($next.Argument)', not the folder page" }
 Write-Host "   the wizard has its $($dialogs.Count) pages, finish page included, and skips the licence page"
+$upgradeCode = (Read-MsiRows "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='UpgradeCode'" @('Value')).Value
+if (-not $upgradeCode) { throw 'the package has no UpgradeCode' }
+
+# Wrap every call in @(): a function's one-item output unrolls to the bare product code.
+function Get-Installed { $installer.RelatedProducts($upgradeCode) }
+# A zdesk in a custom folder, which the check of $root above misses, would be replaced by the
+# install below and removed with it.
+$preinstalled = @(Get-Installed)
+if ($preinstalled.Count -ne 0) { throw "zdesk is already installed ($($preinstalled -join ', ')) — remove it first" }
+
 Write-Host ">> installing $Msi"
 Invoke-Msiexec @('/i', $Msi) 'install'
 foreach ($file in 'bin\zdesk.exe', 'VERSION', 'share\doc\zdesk\zdesk.example.toml', 'share\doc\zdesk\LICENSE') {
@@ -83,3 +94,51 @@ if (Test-Path $root) { throw "$root survived the uninstall" }
 if (Test-OnMachinePath $binDir) { throw "the machine PATH still names $binDir" }
 if ((Test-Path $config) -ne $configBefore) { throw "the uninstall touched $config" }
 Write-Host '   removed cleanly; the config directory was never touched'
+
+# The MSI's version is x.y.z without the pre-release suffix, so a prerelease and its final release
+# share one. The counterpart to the package under test is built from its own administrative image
+# with only VERSION changed: a final release gets an x.y.z-rc.1 before it, a prerelease gets its
+# x.y.z after it.
+$work = Join-Path $env:TEMP "zdesk-msi-upgrade-$PID"
+try {
+    if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    Invoke-Msiexec @('/a', $Msi, "TARGETDIR=$work\admin") 'admin-image'
+    $stage = (Get-ChildItem -Recurse -File -Filter VERSION "$work\admin" | Select-Object -First 1).DirectoryName
+    if (-not $stage) { throw "the administrative image of $Msi has no VERSION" }
+    $label = (Get-Content (Join-Path $stage 'VERSION') -Raw).Trim()
+    $core = $label -replace '[-+].*$', ''
+    $other = Join-Path $work 'counterpart.msi'
+    if ($label -eq $core) {
+        $preLabel = "$core-rc.1"; $preMsi = $other; $finalLabel = $label; $finalMsi = $Msi; $otherLabel = $preLabel
+    } else {
+        $preLabel = $label; $preMsi = $Msi; $finalLabel = $core; $finalMsi = $other; $otherLabel = $finalLabel
+    }
+    [System.IO.File]::WriteAllText((Join-Path $stage 'VERSION'), "$otherLabel`n")
+    & wix build -arch x64 -ext WixToolset.UI.wixext -d "Version=$core" -d "Stage=$stage" -o $other packaging\windows\zdesk.wxs
+    if ($LASTEXITCODE -ne 0) { throw "wix build of the counterpart package failed (exit $LASTEXITCODE)" }
+
+    Write-Host ">> upgrading $preLabel to $finalLabel (both $core to Windows Installer)"
+    $products = @()
+    foreach ($step in @($preLabel, $preMsi), @($finalLabel, $finalMsi)) {
+        Invoke-Msiexec @('/i', $step[1]) "install-$($step[0])"
+        $installed = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
+        if ($installed -ne $step[0]) { throw "installing $($step[0]) left VERSION $installed" }
+        $now = @(Get-Installed)
+        if ($now.Count -ne 1) { throw "$($now.Count) products installed after $($step[0]), not 1" }
+        $products += $now[0]
+    }
+    if ($products[0] -eq $products[1]) { throw "$finalLabel did not replace the product of $preLabel" }
+    if (-not (Test-OnMachinePath $binDir)) { throw "the machine PATH lost $binDir in the upgrade" }
+    Write-Host "   $finalLabel replaced ${preLabel}: one product installed, bin still on the PATH"
+
+    Invoke-Msiexec @('/x', $finalMsi) 'uninstall-final'
+    if (Test-Path $root) { throw "$root survived removing the upgraded install" }
+    if (Test-OnMachinePath $binDir) { throw "the machine PATH still names $binDir after the upgraded install's removal" }
+    if ((Test-Path $config) -ne $configBefore) { throw "the upgrade touched $config" }
+    Write-Host '   the upgraded install removed cleanly'
+} finally {
+    # Leave no product behind if a check above threw mid-way: nothing was installed before it.
+    foreach ($product in @(Get-Installed)) { Start-Process msiexec -ArgumentList @('/x', $product, '/qn', '/norestart') -Wait | Out-Null }
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
