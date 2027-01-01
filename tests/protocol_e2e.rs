@@ -459,7 +459,7 @@ async fn serve_scrolling_vnc(
 // ── Apple Screen Sharing (RFB 003.889), scripted ────────────────────────────
 //
 // The Apple subtypes' RFB wire, played from the server side: Apple's version
-// banner, its DH authentication, the `0x81` ClientInit, the cleartext prelude,
+// banner, its SRP login, the `0x81` ClientInit, the cleartext prelude,
 // the rekey that switches on the record layer, and then a display layout — the
 // virtual display once one is configured, the physical screen otherwise — and a
 // framebuffer update *inside* that record layer. The fake names its media
@@ -481,17 +481,31 @@ async fn serve_scrolling_vnc(
 // that `src/vnc_record.rs`'s own byte-level tests do not already pin, and the
 // interesting failures in this test are in the handshake and the plumbing above it.
 
-/// The 1024-bit MODP group of RFC 2409, which is the size macOS offers.
-const DH_PRIME: &[u8] = &[
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xc9, 0x0f, 0xda, 0xa2, 0x21, 0x68, 0xc2, 0x34,
-    0xc4, 0xc6, 0x62, 0x8b, 0x80, 0xdc, 0x1c, 0xd1, 0x29, 0x02, 0x4e, 0x08, 0x8a, 0x67, 0xcc, 0x74,
-    0x02, 0x0b, 0xbe, 0xa6, 0x3b, 0x13, 0x9b, 0x22, 0x51, 0x4a, 0x08, 0x79, 0x8e, 0x34, 0x04, 0xdd,
-    0xef, 0x95, 0x19, 0xb3, 0xcd, 0x3a, 0x43, 0x1b, 0x30, 0x2b, 0x0a, 0x6d, 0xf2, 0x5f, 0x14, 0x37,
-    0x4f, 0xe1, 0x35, 0x6d, 0x6d, 0x51, 0xc2, 0x45, 0xe4, 0x85, 0xb5, 0x76, 0x62, 0x5e, 0x7e, 0xc6,
-    0xf4, 0x4c, 0x42, 0xe9, 0xa6, 0x37, 0xed, 0x6b, 0x0b, 0xff, 0x5c, 0xb6, 0xf4, 0x06, 0xb7, 0xed,
-    0xee, 0x38, 0x6b, 0xfb, 0x5a, 0x89, 0x9f, 0xa5, 0xae, 0x9f, 0x24, 0x11, 0x7c, 0x4b, 0x1f, 0xe6,
-    0x49, 0x28, 0x66, 0x51, 0xec, 0xe6, 0x53, 0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-];
+/// RFC 5054's 4096-bit group, generator 5, the one a Mac's SRP login runs in.
+const SRP_PRIME: &str = "\
+    FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74\
+    020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437\
+    4FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED\
+    EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF05\
+    98DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB\
+    9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B\
+    E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF695581718\
+    3995497CEA956AE515D2261898FA051015728E5A8AAAC42DAD33170D04507A33\
+    A85521ABDF1CBA64ECFB850458DBEF0A8AEA71575D060C7DB3970F85A6E1E4C7\
+    ABF5AE8CDB0933D71E8C94E04A25619DCEE3D2261AD2EE6BF12FFA06D98A0864\
+    D87602733EC86A64521F2B18177B200CBBE117577A615D6C770988C0BAD946E2\
+    08E24FA074E5AB3143DB5BFCE0FD108E4B82D120A92108011A723C12A787E6D7\
+    88719A10BDBA5B2699C327186AF4E23C1A946834B6150BDA2583E9CA2AD44CE8\
+    DBBBC2DB04DE8EF92E8EFC141FBECAA6287C59474E6BC05D99B2964FA090C3A2\
+    233BA186515BE7ED1F612970CEE2D7AFB81BDD762170481CD0069127D5B05AA9\
+    93B4EA988D8FDDC186FFB7DC90A6C08F4DF435C934063199FFFFFFFFFFFFFFFF";
+/// The fake Mac's RSA key, fixed because drawing one would take longer than the
+/// test.
+const MAC_RSA_KEY: &[u8] = include_bytes!("fixtures/mac-rsa-2048.der");
+/// Few PBKDF2 iterations, so a debug build's test stays quick; a Mac asks 125,000.
+const MAC_SRP_ITERATIONS: u32 = 16;
+const MAC_SRP_OPTIONS: &str =
+    "mda=SHA-512,replay_detection,conf+int=ChaCha20-Poly1305,kdf=SALTED-SHA512-PBKDF2";
 /// The account the target below carries and the fake Mac expects back.
 const MAC_USER: &str = "andrew";
 const MAC_PASSWORD: &str = "s3cr3t-should-not-leak";
@@ -608,65 +622,181 @@ async fn spawn_fake_mac_with(
     (port, rx, action_tx, task)
 }
 
-/// The server half of Apple's DH authentication: offer the group, then recover the
-/// shared secret from the client's public value and check the credentials came back
-/// as the account this Mac expects.
+/// The server half of Apple's SRP login in type 33's envelope, which a Mac that
+/// lists 36 beside 33 is logged in to: hand out the RSA key, take the first
+/// message under it, challenge from the account's verifier, check the client's
+/// proof by the server's own equations and prove the verifier back.
 ///
-/// Returns the wrap key — `MD5(shared)` — which is the record layer's first key.
+/// Returns the wrap key — the first 16 bytes of `SHA-256(K)` — which is the record
+/// layer's first key.
 async fn fake_mac_authenticate(stream: &mut TcpStream) -> std::io::Result<[u8; 16]> {
-    use md5::{Digest as _, Md5};
     use num_bigint::BigUint;
+    use rsa::pkcs8::{DecodePrivateKey as _, EncodePublicKey as _};
+    use rsa::{Pkcs1v15Encrypt, RsaPrivateKey};
+    use sha2::{Digest as _, Sha256, Sha512};
 
-    let modulus = BigUint::from_bytes_be(DH_PRIME);
-    // Fixed, so the test is deterministic. A real server would not reuse it.
-    let private = BigUint::from(0x1234_5678_9abc_def0u64);
-    let public = BigUint::from(2u8).modpow(&private, &modulus);
-
+    let h = |parts: &[&[u8]]| -> Vec<u8> {
+        let mut hash = Sha512::new();
+        for part in parts {
+            hash.update(part);
+        }
+        hash.finalize().to_vec()
+    };
+    let n = BigUint::parse_bytes(SRP_PRIME.as_bytes(), 16).unwrap();
+    let g = BigUint::from(5u8);
     let pad = |value: &BigUint| {
         let bytes = value.to_bytes_be();
-        let mut out = vec![0u8; DH_PRIME.len() - bytes.len()];
-        out.extend_from_slice(&bytes);
-        out
+        [vec![0u8; 512 - bytes.len()], bytes].concat()
+    };
+    let key = RsaPrivateKey::from_pkcs8_der(MAC_RSA_KEY).unwrap();
+    async fn message(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
+        let mut body = vec![0u8; stream.read_u32().await? as usize];
+        stream.read_exact(&mut body).await?;
+        Ok(body)
+    }
+    let framed = |body: &[u8]| [&(body.len() as u32).to_be_bytes()[..], body].concat();
+    // The Mac's answers to kind 2: its step, then the SRP buffer behind a u16.
+    let on_step = |buffer: &[u8]| {
+        [
+            &2u32.to_be_bytes()[..],
+            &(buffer.len() as u16).to_be_bytes(),
+            buffer,
+        ]
+        .concat()
+    };
+    // An SRP buffer opened: its own u32 length, then the fields.
+    let fields = |buffer: &[u8]| {
+        let len = u32::from_be_bytes(buffer[..4].try_into().unwrap()) as usize;
+        assert_eq!(len, buffer.len() - 4, "an SRP buffer repeats its length");
+        buffer[4..].to_vec()
+    };
+    let take = |at: &mut usize, bytes: &[u8], width: usize| -> Vec<u8> {
+        let len = match width {
+            1 => usize::from(bytes[*at]),
+            _ => usize::from(u16::from_be_bytes([bytes[*at], bytes[*at + 1]])),
+        };
+        *at += width;
+        let value = bytes[*at..*at + len].to_vec();
+        *at += len;
+        value
+    };
+    let envelope = |sealed: &[u8], size: usize| -> Vec<u8> {
+        assert_eq!(
+            sealed.len(),
+            size,
+            "an RSA1 envelope of kind 2 is padded to {size}"
+        );
+        assert_eq!(sealed[..8], *b"\x01\x00RSA1\x00\x02");
+        let len = usize::from(u16::from_be_bytes([sealed[8], sealed[9]]));
+        sealed[10..10 + len].to_vec()
     };
 
-    let mut challenge = Vec::new();
-    challenge.extend_from_slice(&2u16.to_be_bytes()); // generator
-    challenge.extend_from_slice(&(DH_PRIME.len() as u16).to_be_bytes());
-    challenge.extend_from_slice(DH_PRIME);
-    challenge.extend_from_slice(&pad(&public));
-    stream.write_all(&challenge).await?;
+    // Kind 0: the key, as `u16` version, `u32` length, DER and a zero byte.
+    assert_eq!(message(stream).await?, b"\x01\x00RSA1\x00\x00\x00\x00");
+    let der = key.to_public_key().to_public_key_der().unwrap();
+    let answer = [
+        &1u16.to_be_bytes()[..],
+        &(der.as_bytes().len() as u32).to_be_bytes(),
+        der.as_bytes(),
+        &[0],
+    ]
+    .concat();
+    stream.write_all(&framed(&answer)).await?;
 
-    let mut credentials = [0u8; 128];
-    stream.read_exact(&mut credentials).await?;
-    let mut peer = vec![0u8; DH_PRIME.len()];
-    stream.read_exact(&mut peer).await?;
+    // Kind 2: the first message, under that key.
+    let hello = key
+        .decrypt(Pkcs1v15Encrypt, &envelope(&message(stream).await?, 650))
+        .expect("the first SRP message is sealed to the Mac's key");
+    let hello = fields(&hello);
+    let mut at = 0;
+    let names = [
+        take(&mut at, &hello, 2),
+        take(&mut at, &hello, 2),
+        take(&mut at, &hello, 2),
+    ];
+    assert_eq!(
+        names,
+        [vec![], MAC_USER.as_bytes().to_vec(), vec![]],
+        "the gateway named the wrong account"
+    );
 
-    let shared = pad(&BigUint::from_bytes_be(&peer).modpow(&private, &modulus));
-    let key: [u8; 16] = Md5::digest(&shared).into();
-
-    // AES-128-ECB, the same each-block-independently form the client used.
-    {
-        use aes::Aes128;
-        use aes::cipher::{BlockCipherDecrypt as _, KeyInit as _};
-        let cipher = Aes128::new(&key.into());
-        let mut plain = credentials;
-        for block in plain.as_chunks_mut::<16>().0 {
-            cipher.decrypt_block(block.into());
+    // The verifier the Mac keeps for the account, and the challenge from it.
+    let salt = [0x21u8; 32];
+    let mut stretched = [0u8; 128];
+    pbkdf2::pbkdf2_hmac::<Sha512>(
+        MAC_PASSWORD.as_bytes(),
+        &salt,
+        MAC_SRP_ITERATIONS,
+        &mut stretched,
+    );
+    let x = BigUint::from_bytes_be(&h(&[&salt, &h(&[b":", &stretched])]));
+    let v = g.modpow(&x, &n);
+    // Fixed, so the test is deterministic. A real server would not reuse it.
+    let b = BigUint::from(0x1234_5678_9abc_def0u64);
+    let k = BigUint::from_bytes_be(&h(&[&pad(&n), &pad(&g)]));
+    let server_public = (k * &v + g.modpow(&b, &n)) % &n;
+    let mut challenge = vec![0u8];
+    for (width, value) in [
+        (2, n.to_bytes_be()),
+        (2, g.to_bytes_be()),
+        (1, salt.to_vec()),
+        (2, pad(&server_public)),
+    ] {
+        match width {
+            1 => challenge.push(value.len() as u8),
+            _ => challenge.extend_from_slice(&(value.len() as u16).to_be_bytes()),
         }
-        let field = |at: usize| {
-            let bytes = &plain[at..at + 64];
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(64);
-            String::from_utf8_lossy(&bytes[..end]).into_owned()
-        };
-        assert_eq!(field(0), MAC_USER, "the gateway named the wrong account");
-        assert_eq!(
-            field(64),
-            MAC_PASSWORD,
-            "the gateway sent the wrong password"
-        );
+        challenge.extend_from_slice(&value);
     }
+    challenge.extend_from_slice(&u64::from(MAC_SRP_ITERATIONS).to_be_bytes());
+    challenge.extend_from_slice(&(MAC_SRP_OPTIONS.len() as u16).to_be_bytes());
+    challenge.extend_from_slice(MAC_SRP_OPTIONS.as_bytes());
+    stream
+        .write_all(&framed(&on_step(&framed(&challenge))))
+        .await?;
+
+    // The proof, in clear in the same envelope.
+    let evidence = fields(&envelope(&message(stream).await?, 1076));
+    let mut at = 0;
+    let client_public = take(&mut at, &evidence, 2);
+    let m1 = take(&mut at, &evidence, 1);
+    assert_eq!(
+        take(&mut at, &evidence, 2),
+        MAC_SRP_OPTIONS.as_bytes(),
+        "the Mac's options go back"
+    );
+    let a = BigUint::from_bytes_be(&client_public);
+    let u = BigUint::from_bytes_be(&h(&[&pad(&a), &pad(&server_public)]));
+    let session = h(&[&pad(&(a * v.modpow(&u, &n)).modpow(&b, &n))]);
+    let mixed: Vec<u8> = h(&[&pad(&n)])
+        .iter()
+        .zip(h(&[&pad(&g)]))
+        .map(|(p, q)| p ^ q)
+        .collect();
+    let expected = h(&[
+        &mixed,
+        &h(&[b""]),
+        &salt,
+        &pad(&BigUint::from_bytes_be(&client_public)),
+        &pad(&server_public),
+        &session,
+    ]);
+    assert_eq!(
+        m1, expected,
+        "the gateway's SRP proof is not the password's"
+    );
+
+    let m2 = h(&[&client_public, &m1, &session]);
+    let mut confirmation = vec![m2.len() as u8];
+    confirmation.extend_from_slice(&m2);
+    confirmation.push(16);
+    confirmation.extend_from_slice(&[7u8; 16]);
+    confirmation.extend_from_slice(&[0, 0, 0, 0, 0, 0]); // s(""), u32 0
+    stream
+        .write_all(&framed(&on_step(&framed(&confirmation))))
+        .await?;
     stream.write_all(&0u32.to_be_bytes()).await?; // SecurityResult: ok
-    Ok(key)
+    Ok(Sha256::digest(&session)[..16].try_into().unwrap())
 }
 
 /// The `AppleDisplayLayout` payload for one screen — the configured virtual display,
@@ -998,7 +1128,10 @@ async fn serve_fake_mac(
     stream.write_all(&[4, 30, 33, 36, 35]).await?;
     let mut chosen = [0u8; 1];
     stream.read_exact(&mut chosen).await?;
-    assert_eq!(chosen[0], 30, "the gateway picked the wrong security type");
+    assert_eq!(
+        chosen[0], 33,
+        "the gateway did not pick the SRP login in type 33's envelope"
+    );
 
     let wrap_key = fake_mac_authenticate(&mut stream).await?;
 

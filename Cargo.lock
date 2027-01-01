@@ -4716,6 +4716,7 @@ dependencies = [
  "md-5",
  "num-bigint 0.4.8",
  "opus-prebuilt",
+ "pbkdf2",
  "png",
  "rand 0.10.2",
  "rayon",
