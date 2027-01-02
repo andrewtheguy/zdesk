@@ -4033,7 +4033,7 @@ or a reading of Apple's binaries rather than specification, holding for the Macs
 in [apple-vnc-889.md](apple-vnc-889.md) rather than for the protocol. The
 dynamic-resolution path behind a resizing session remains reverse engineered. It
 logs in with the macOS account's username and password, by SRP as Apple's viewer
-does (security type 33's envelope, or 36) and by Apple's Diffie-Hellman type 30
+does (in security type 33's envelope) and by Apple's Diffie-Hellman type 30
 where the Mac allows no SRP (`src/vnc_apple_srp.rs`): named, the connection shares
 that user's screen, where an anonymous one lands at a separate login-window
 session. It then differs

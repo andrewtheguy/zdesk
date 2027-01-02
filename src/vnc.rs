@@ -72,7 +72,7 @@ use crate::shadow::{Rect, Shadow};
 use crate::vnc_apple::{self, CursorCache};
 use crate::vnc_apple_clipboard;
 use crate::vnc_apple_media::{self, MediaStream, PassedUnit, PassedUnits};
-use crate::vnc_apple_srp::{self, Carrier};
+use crate::vnc_apple_srp;
 #[cfg(feature = "wlshare")]
 use crate::vnc_audio;
 #[cfg(feature = "wlshare")]
@@ -105,8 +105,8 @@ const SECURITY_NONE: u8 = 1;
 const SECURITY_VNC_AUTH: u8 = 2;
 /// Apple's Diffie-Hellman authentication, one of the Mac's logins that carry a
 /// *user name* — see [`ard_authenticate`] for why a Mac target needs one and
-/// what happens without it. Its SRP logins are the others, and come first
-/// ([`crate::vnc_apple_srp`]). RealVNC's RSA-AES types carry one to everything
+/// what happens without it. Its SRP login in type 33's envelope is the other,
+/// and comes first ([`crate::vnc_apple_srp`]). RealVNC's RSA-AES types carry one to everything
 /// else; see [`crate::vnc_rsa_aes`].
 const SECURITY_ARD: u8 = 30;
 /// Largest DH key length accepted from the server, in bytes: 1024, an 8192-bit
@@ -3195,17 +3195,11 @@ async fn authenticate<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     config: &TargetConfig,
     chosen: u8,
 ) -> anyhow::Result<Secured> {
-    // The SRP logins send the type with their first message, which the Mac reads
+    // The SRP login sends the type with its first message, which the Mac reads
     // as one.
-    let carrier = match chosen {
-        vnc_apple_srp::SECURITY_RSA => Some(Carrier::Rsa),
-        vnc_apple_srp::SECURITY_SRP => Some(Carrier::Clear),
-        _ => None,
-    };
-    if let Some(carrier) = carrier {
+    if chosen == vnc_apple_srp::SECURITY_RSA {
         return Ok(Secured::Apple(
-            vnc_apple_srp::authenticate(reader, sock, carrier, &config.username, &config.password)
-                .await?,
+            vnc_apple_srp::authenticate(reader, sock, &config.username, &config.password).await?,
         ));
     }
     sock.write_all(&[chosen]).await?;
@@ -9921,10 +9915,11 @@ fn auth_response(password: &str, challenge: &[u8; 16]) -> [u8; 16] {
 /// screen you get — see [`ard_authenticate`] — so a subtype the server cannot
 /// answer is an error rather than a silent fall back to the anonymous path.
 ///
-/// Of the Mac's logins, the order is Apple's viewer's: SRP in type 33's envelope
-/// where the Mac also lists 36, SRP over 36, and type 30's Diffie-Hellman only
-/// where the Mac allows no SRP. Each is chosen from the list, and a refusal is not
-/// retried by another: the Mac counts every failure towards its lockout.
+/// Of the Mac's logins, the first is Apple's viewer's: SRP in type 33's envelope
+/// where the Mac also lists 36, which says it allows SRP, and otherwise type 30's
+/// Diffie-Hellman. Type 36, the same SRP in clear, is not taken: every Mac seen
+/// lists it beside 33. A refusal is not retried by another login: the Mac counts
+/// every failure towards its lockout.
 ///
 /// A plain `vnc` target has two credentials for two kinds of server, and takes
 /// whichever the server can answer: `username` and `password` are an account
@@ -9947,16 +9942,14 @@ fn choose_security(
     // two are configured differently and the reader needs to know which one they
     // wrote.
     if let Some(subtype) = subtype.filter(|s| s.apple()) {
-        if types.contains(&vnc_apple_srp::SECURITY_SRP) {
-            return Ok(if types.contains(&vnc_apple_srp::SECURITY_RSA) {
-                vnc_apple_srp::SECURITY_RSA
-            } else {
-                vnc_apple_srp::SECURITY_SRP
-            });
+        if types.contains(&vnc_apple_srp::SECURITY_SRP)
+            && types.contains(&vnc_apple_srp::SECURITY_RSA)
+        {
+            return Ok(vnc_apple_srp::SECURITY_RSA);
         }
         anyhow::ensure!(
             types.contains(&SECURITY_ARD),
-            "the target is subtype {:?}, whose logins (types 33 and 36, or 30) this \
+            "the target is subtype {:?}, whose logins (type 33 beside 36, or 30) this \
              server does not offer (types {types:?}) — either it is not macOS Screen \
              Sharing, or the Mac's Remote Management settings limit it to another login \
              type",
@@ -10007,7 +10000,7 @@ fn choose_security(
 /// public key.
 ///
 /// It tells a Mac **who** is connecting, and that is the whole reason it is
-/// here; the SRP logins do too, and are taken wherever the Mac lists them (see
+/// here; the SRP login does too, and is taken wherever the Mac allows it (see
 /// [`choose_security`]). Authenticated with a password alone, a connection
 /// is `uid -2` — nobody — and macOS answers an anonymous viewer by creating a
 /// *new login-window session on a virtual display* rather than sharing the
@@ -10177,10 +10170,7 @@ fn is_macos_server(minor: u32, security_types: &[u8]) -> bool {
 
 /// Whether a security type is one of the Mac's logins that name its account.
 fn is_apple_login(security_type: u8) -> bool {
-    matches!(
-        security_type,
-        SECURITY_ARD | vnc_apple_srp::SECURITY_RSA | vnc_apple_srp::SECURITY_SRP
-    )
+    matches!(security_type, SECURITY_ARD | vnc_apple_srp::SECURITY_RSA)
 }
 
 /// Repack a cursor's BGRX pixels into RGBA, folding the RFB 1-bit mask into
@@ -10284,10 +10274,10 @@ mod tests {
             choose_security(&MACOS_TYPES, Some(Subtype::Ard), true, false).unwrap(),
             vnc_apple_srp::SECURITY_RSA
         );
-        // Apple's viewer's order: 33 carries the SRP only beside 36, and type 30
-        // is for a Mac that allows no SRP.
+        // 33 carries the SRP only beside 36; 36 alone is not taken, and type 30
+        // is for a Mac without both.
         for (types, chosen) in [
-            (&[30, 36, 35][..], vnc_apple_srp::SECURITY_SRP),
+            (&[30, 36, 35][..], SECURITY_ARD),
             (&[30, 33, 35][..], SECURITY_ARD),
             (&[30][..], SECURITY_ARD),
         ] {
@@ -10297,11 +10287,13 @@ mod tests {
                 "{types:?}"
             );
         }
-        let err = choose_security(&[33, 35], Some(Subtype::Ard), true, false).unwrap_err();
-        assert!(
-            format!("{err:#}").contains("types 33 and 36, or 30"),
-            "{err:#}"
-        );
+        for types in [&[33, 35][..], &[36, 35]] {
+            let err = choose_security(types, Some(Subtype::Ard), true, false).unwrap_err();
+            assert!(
+                format!("{err:#}").contains("type 33 beside 36, or 30"),
+                "{types:?}: {err:#}"
+            );
+        }
         // The very same server, answered anonymously, because that is what a
         // target without the subtype asked for — and it is what costs you the
         // Mac's own screen.

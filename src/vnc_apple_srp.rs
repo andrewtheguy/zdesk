@@ -1,13 +1,14 @@
-//! Apple's SRP logins to a Mac, RFB security types 33 and 36: the macOS account's
-//! password proved without being sent, as Apple's own viewer logs in.
+//! Apple's SRP login to a Mac, in RFB security type 33's envelope: the macOS
+//! account's password proved without being sent, as Apple's own viewer logs in.
 //!
-//! A Mac lists 36 unless its network directory nodes and a preference forbid SRP,
-//! and 33 always. Of 33, the SRP form is taken only from a Mac that also lists
-//! 36; both forms run the same four SRP messages, 33 with the first of them
-//! encrypted to the Mac's RSA key, which keeps the account name off the wire.
-//! That is the order Apple's viewer chooses in, and [`crate::vnc`] follows it,
-//! falling back to type 30's Diffie-Hellman login only where neither is listed.
-//! See docs/apple-vnc-889.md, "Other login types".
+//! A Mac lists 36, the same SRP in clear, unless its network directory nodes and
+//! a preference forbid SRP, and 33 always. Of 33, the SRP form is taken only from
+//! a Mac that also lists 36, with the first message encrypted to the Mac's RSA
+//! key, which keeps the account name off the wire. That is the login Apple's
+//! viewer chooses first; [`crate::vnc`] takes it wherever the Mac lists both and
+//! type 30's Diffie-Hellman login otherwise. Type 36 itself is never chosen,
+//! since every Mac seen lists it beside 33. See docs/apple-vnc-889.md, "Other
+//! login types".
 //!
 //! ## The SRP
 //!
@@ -45,16 +46,15 @@
 //! options go back as the Mac sent them; without `replay_detection` it refuses
 //! the login even after the proof checks out.
 //!
-//! Type 36 sends these as they are. Type 33 first asks for the Mac's RSA key
-//! (kind 0), then sends the first message under it with PKCS#1 v1.5 and the
-//! third in clear, each in an `RSA1` envelope of kind 2; the Mac answers each
-//! with its step, 2, and the message behind a `u16` length.
+//! Type 33 first asks for the Mac's RSA key (kind 0), then sends the first
+//! message under it with PKCS#1 v1.5 and the third in clear, each in an `RSA1`
+//! envelope of kind 2; the Mac answers each with its step, 2, and the message
+//! behind a `u16` length.
 //!
 //! ## A refusal
 //!
-//! A Mac that refuses the proof sends no fourth message. Over 36 the next word is
-//! SecurityResult 1 itself; over 33 an empty step-2 answer comes first. Either way
-//! the Mac has held it back by its failure delay, and it counts one wrong password
+//! A Mac that refuses the proof sends no fourth message: an empty step-2 answer,
+//! then SecurityResult 1. The Mac has held it back by its failure delay, and it counts one wrong password
 //! as two failed logins towards the lockout that follows eight.
 
 use anyhow::Context as _;
@@ -69,26 +69,8 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 /// Apple's RSA login, whose kind 2 carries the SRP.
 pub(crate) const SECURITY_RSA: u8 = 33;
-/// The SRP in clear.
+/// The SRP in clear, never chosen: listed, it says the Mac allows SRP.
 pub(crate) const SECURITY_SRP: u8 = 36;
-
-/// Which of the two types carries the SRP.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Carrier {
-    /// Type 33: the first message under the Mac's RSA key.
-    Rsa,
-    /// Type 36: every message in clear.
-    Clear,
-}
-
-impl Carrier {
-    pub(crate) fn security_type(self) -> u8 {
-        match self {
-            Carrier::Rsa => SECURITY_RSA,
-            Carrier::Clear => SECURITY_SRP,
-        }
-    }
-}
 
 /// RFC 5054's 4096-bit group, the one macOS 26 offers, with generator 5.
 const GROUP_4096: &str = "\
@@ -113,7 +95,8 @@ const GENERATOR: u8 = 5;
 /// The longest message read: the Mac's challenge is 1163 bytes, its RSA key 301.
 const MAX_MESSAGE: u32 = 0x8000;
 /// The most PBKDF2 iterations worked through for a Mac. macOS 26 asked 125,000
-/// for an account, and made up 19,417 for one it did not have.
+/// for one account and macOS 27 156,250 for another, and macOS 26 made up 19,417
+/// for one it did not have.
 const MAX_ITERATIONS: u64 = 1_000_000;
 /// The RSA key sizes a Mac's is taken at, in bits; macOS 26 sends 2048.
 const RSA_BITS: std::ops::RangeInclusive<usize> = 2048..=4096;
@@ -127,47 +110,38 @@ const KIND_SRP: [u8; 2] = [0, 2];
 /// The Mac's step on every kind-2 answer.
 const STEP_SRP: u32 = 2;
 
-/// The refusal both Apple logins end in: the result word alone, since a Mac sends
+/// The refusal the Apple logins end in: the result word alone, since a Mac sends
 /// its reason only to an RFB 3.8 viewer.
 pub(crate) fn refused(result: u32) -> anyhow::Error {
     anyhow::anyhow!("VNC authentication failed: the Mac refused the login (result {result})")
 }
 
-/// Log in as `username`, the security type's byte included: the Mac reads it with
-/// the first message. Returns the key the record layer's rekey is wrapped under,
+/// Log in as `username`, type 33's byte included: the Mac reads it with the first
+/// message. Returns the key the record layer's rekey is wrapped under,
 /// with the SecurityResult still to read.
 pub(crate) async fn authenticate<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     reader: &mut R,
     writer: &mut W,
-    carrier: Carrier,
     username: &str,
     password: &str,
 ) -> anyhow::Result<[u8; 16]> {
     let hello = hello(username)?;
-    let selector = [carrier.security_type()];
-    let challenge = match carrier {
-        Carrier::Clear => {
-            writer
-                .write_all(&[&selector[..], &framed(&hello)].concat())
-                .await?;
-            Challenge::parse(&read_message(reader).await?)?
-        }
-        Carrier::Rsa => {
-            let ask = framed(&[&ENVELOPE[..], &KIND_KEY].concat());
-            writer.write_all(&[&selector[..], &ask].concat()).await?;
-            let key = read_rsa_key(&read_message(reader).await?)?;
-            let sealed = key
-                .encrypt(&mut rand::rng(), Pkcs1v15Encrypt, &hello)
-                .context("encrypting the SRP login to the Mac's RSA key")?;
-            writer
-                .write_all(&framed(&envelope(&sealed, ENVELOPE_HELLO)?))
-                .await?;
-            let answer = read_message(reader).await?;
-            Challenge::parse(srp_answer(&answer).context("reading the Mac's SRP challenge")?)?
-        }
-    };
+    let ask = framed(&[&ENVELOPE[..], &KIND_KEY].concat());
+    writer
+        .write_all(&[&[SECURITY_RSA][..], &ask].concat())
+        .await?;
+    let key = read_rsa_key(&read_message(reader).await?)?;
+    let sealed = key
+        .encrypt(&mut rand::rng(), Pkcs1v15Encrypt, &hello)
+        .context("encrypting the SRP login to the Mac's RSA key")?;
+    writer
+        .write_all(&framed(&envelope(&sealed, ENVELOPE_HELLO)?))
+        .await?;
+    let answer = read_message(reader).await?;
+    let challenge =
+        Challenge::parse(srp_answer(&answer).context("reading the Mac's SRP challenge")?)?;
     debug!(
-        "vnc: Apple SRP login ({carrier:?}) as {username:?}, {} iterations",
+        "vnc: Apple SRP login as {username:?}, {} iterations",
         challenge.iterations
     );
 
@@ -182,29 +156,15 @@ pub(crate) async fn authenticate<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             .context("the SRP proof's task failed")??
     };
     let evidence = evidence(&proof, &challenge.options)?;
-    match carrier {
-        Carrier::Clear => {
-            writer.write_all(&framed(&evidence)).await?;
-            // No fourth message on a refusal: this word is the SecurityResult.
-            let len = reader.read_u32().await?;
-            if len <= 1 {
-                return Err(refused(len));
-            }
-            let confirmation = read_body(reader, len).await?;
-            proof.check(&confirmation)?;
-        }
-        Carrier::Rsa => {
-            writer
-                .write_all(&framed(&envelope(&evidence, ENVELOPE_PROOF)?))
-                .await?;
-            let answer = read_message(reader).await?;
-            let confirmation = srp_answer(&answer).context("reading the Mac's SRP answer")?;
-            if confirmation.is_empty() {
-                return Err(refused(reader.read_u32().await?));
-            }
-            proof.check(confirmation)?;
-        }
+    writer
+        .write_all(&framed(&envelope(&evidence, ENVELOPE_PROOF)?))
+        .await?;
+    let answer = read_message(reader).await?;
+    let confirmation = srp_answer(&answer).context("reading the Mac's SRP answer")?;
+    if confirmation.is_empty() {
+        return Err(refused(reader.read_u32().await?));
     }
+    proof.check(confirmation)?;
     Ok(proof.wrap_key())
 }
 
@@ -267,10 +227,6 @@ fn put_opaque(out: &mut Vec<u8>, value: &[u8]) -> anyhow::Result<()> {
 
 async fn read_message<R: AsyncRead + Unpin>(reader: &mut R) -> anyhow::Result<Vec<u8>> {
     let len = reader.read_u32().await?;
-    read_body(reader, len).await
-}
-
-async fn read_body<R: AsyncRead + Unpin>(reader: &mut R, len: u32) -> anyhow::Result<Vec<u8>> {
     anyhow::ensure!(
         len <= MAX_MESSAGE,
         "the Mac sent a {len}-byte login message, past the {MAX_MESSAGE} bytes one is read as"
@@ -522,7 +478,7 @@ mod tests {
     const PASSWORD: &str = "correct horse";
     const OPTIONS: &str =
         "mda=SHA-512,replay_detection,conf+int=ChaCha20-Poly1305,kdf=SALTED-SHA512-PBKDF2";
-    /// Few, so the tests stay quick; the Mac asks 125,000.
+    /// Few, so the tests stay quick; a Mac asks 125,000 or more.
     const ITERATIONS: u64 = 16;
     const SALT: [u8; 32] = [0x5a; 32];
 
@@ -553,41 +509,36 @@ mod tests {
     /// `S = (A·v^u)^b`. A client that reaches the same `S` by its own route has
     /// the arithmetic right. Returns the key the Mac would wrap its rekey under,
     /// or `None` for a refused login.
-    async fn serve(mut mac: DuplexStream, carrier: Carrier, how: Mac) -> Option<[u8; 16]> {
+    async fn serve(mut mac: DuplexStream, how: Mac) -> Option<[u8; 16]> {
         let n = group();
         let g = BigUint::from(GENERATOR);
         let key = RsaPrivateKey::from_pkcs8_der(MAC_KEY).unwrap();
 
         let mut chosen = [0u8];
         mac.read_exact(&mut chosen).await.unwrap();
-        assert_eq!(chosen[0], carrier.security_type());
-        let hello = match carrier {
-            Carrier::Clear => read_message(&mut mac).await.unwrap(),
-            Carrier::Rsa => {
-                let ask = read_message(&mut mac).await.unwrap();
-                assert_eq!(
-                    ask,
-                    [&ENVELOPE[..], &KIND_KEY].concat(),
-                    "kind 0 asks for the key"
-                );
-                let der = key.to_public_key().to_public_key_der().unwrap();
-                let der = der.as_bytes();
-                let answer = [
-                    &1u16.to_be_bytes()[..],
-                    &u32::try_from(der.len()).unwrap().to_be_bytes(),
-                    der,
-                    &[0],
-                ]
-                .concat();
-                mac.write_all(&framed(&answer)).await.unwrap();
-                let sealed = read_message(&mut mac).await.unwrap();
-                assert_eq!(sealed.len(), ENVELOPE_HELLO);
-                assert_eq!(sealed[..8], [&ENVELOPE[..], &KIND_SRP].concat());
-                let len = usize::from(u16::from_be_bytes([sealed[8], sealed[9]]));
-                assert!(sealed[10 + len..].iter().all(|&b| b == 0), "zero padding");
-                key.decrypt(Pkcs1v15Encrypt, &sealed[10..10 + len]).unwrap()
-            }
-        };
+        assert_eq!(chosen[0], SECURITY_RSA);
+        let ask = read_message(&mut mac).await.unwrap();
+        assert_eq!(
+            ask,
+            [&ENVELOPE[..], &KIND_KEY].concat(),
+            "kind 0 asks for the key"
+        );
+        let der = key.to_public_key().to_public_key_der().unwrap();
+        let der = der.as_bytes();
+        let answer = [
+            &1u16.to_be_bytes()[..],
+            &u32::try_from(der.len()).unwrap().to_be_bytes(),
+            der,
+            &[0],
+        ]
+        .concat();
+        mac.write_all(&framed(&answer)).await.unwrap();
+        let sealed = read_message(&mut mac).await.unwrap();
+        assert_eq!(sealed.len(), ENVELOPE_HELLO);
+        assert_eq!(sealed[..8], [&ENVELOPE[..], &KIND_SRP].concat());
+        let len = usize::from(u16::from_be_bytes([sealed[8], sealed[9]]));
+        assert!(sealed[10 + len..].iter().all(|&b| b == 0), "zero padding");
+        let hello = key.decrypt(Pkcs1v15Encrypt, &sealed[10..10 + len]).unwrap();
         let mut fields = unbuffer(&hello).unwrap();
         let names = [
             fields.string().unwrap(),
@@ -632,22 +583,13 @@ mod tests {
             ]
             .concat()
         };
-        match carrier {
-            Carrier::Clear => mac.write_all(&framed(&challenge)).await.unwrap(),
-            Carrier::Rsa => mac.write_all(&framed(&on_step(&challenge))).await.unwrap(),
-        }
+        mac.write_all(&framed(&on_step(&challenge))).await.unwrap();
 
-        let evidence = read_message(&mut mac).await.unwrap();
-        let evidence = match carrier {
-            Carrier::Clear => evidence,
-            Carrier::Rsa => {
-                assert_eq!(evidence.len(), ENVELOPE_PROOF);
-                assert_eq!(evidence[..8], [&ENVELOPE[..], &KIND_SRP].concat());
-                let len = usize::from(u16::from_be_bytes([evidence[8], evidence[9]]));
-                evidence[10..10 + len].to_vec()
-            }
-        };
-        let mut fields = unbuffer(&evidence).unwrap();
+        let envelope = read_message(&mut mac).await.unwrap();
+        assert_eq!(envelope.len(), ENVELOPE_PROOF);
+        assert_eq!(envelope[..8], [&ENVELOPE[..], &KIND_SRP].concat());
+        let len = usize::from(u16::from_be_bytes([envelope[8], envelope[9]]));
+        let mut fields = unbuffer(&envelope[10..10 + len]).unwrap();
         let client_public = fields.string().unwrap().to_vec();
         let m1 = fields.opaque().unwrap().to_vec();
         assert_eq!(
@@ -674,13 +616,8 @@ mod tests {
             &session,
         ]);
         if m1 != expected {
-            match carrier {
-                Carrier::Clear => mac.write_all(&1u32.to_be_bytes()).await.unwrap(),
-                Carrier::Rsa => {
-                    mac.write_all(&framed(&on_step(&[]))).await.unwrap();
-                    mac.write_all(&1u32.to_be_bytes()).await.unwrap();
-                }
-            }
+            mac.write_all(&framed(&on_step(&[]))).await.unwrap();
+            mac.write_all(&1u32.to_be_bytes()).await.unwrap();
             return None;
         }
         let m2 = match how {
@@ -693,56 +630,41 @@ mod tests {
         put_string(&mut confirmation, b"").unwrap();
         confirmation.extend_from_slice(&0u32.to_be_bytes());
         let confirmation = framed(&confirmation);
-        match carrier {
-            Carrier::Clear => mac.write_all(&framed(&confirmation)).await.unwrap(),
-            Carrier::Rsa => mac
-                .write_all(&framed(&on_step(&confirmation)))
-                .await
-                .unwrap(),
-        }
+        mac.write_all(&framed(&on_step(&confirmation)))
+            .await
+            .unwrap();
         Some(Sha256::digest(&session)[..16].try_into().unwrap())
     }
 
-    async fn log_in(
-        carrier: Carrier,
-        password: &str,
-        how: Mac,
-    ) -> (anyhow::Result<[u8; 16]>, Option<[u8; 16]>) {
+    async fn log_in(password: &str, how: Mac) -> (anyhow::Result<[u8; 16]>, Option<[u8; 16]>) {
         let (client, mac) = tokio::io::duplex(1 << 16);
-        let server = tokio::spawn(serve(mac, carrier, how));
+        let server = tokio::spawn(serve(mac, how));
         let (mut reader, mut writer) = tokio::io::split(client);
-        let result = authenticate(&mut reader, &mut writer, carrier, ACCOUNT, password).await;
+        let result = authenticate(&mut reader, &mut writer, ACCOUNT, password).await;
         (result, server.await.unwrap())
     }
 
-    /// Both forms log in, and the key each side wraps the rekey under is the same.
+    /// The login completes, and the key each side wraps the rekey under is the same.
     #[tokio::test]
-    async fn both_forms_reach_the_macs_session_key() {
-        for carrier in [Carrier::Clear, Carrier::Rsa] {
-            let (client, mac) = log_in(carrier, PASSWORD, Mac::Accept).await;
-            assert_eq!(client.unwrap(), mac.unwrap(), "{carrier:?}");
-        }
+    async fn the_login_reaches_the_macs_session_key() {
+        let (client, mac) = log_in(PASSWORD, Mac::Accept).await;
+        assert_eq!(client.unwrap(), mac.unwrap());
     }
 
-    /// A wrong password is the Mac's refusal, in the form each type sends it.
+    /// A wrong password is the Mac's refusal.
     #[tokio::test]
     async fn a_wrong_password_is_refused() {
-        for carrier in [Carrier::Clear, Carrier::Rsa] {
-            let (client, mac) = log_in(carrier, "wrong", Mac::Accept).await;
-            assert!(mac.is_none());
-            let err = format!("{:#}", client.unwrap_err());
-            assert!(
-                err.contains("refused the login (result 1)"),
-                "{carrier:?}: {err}"
-            );
-        }
+        let (client, mac) = log_in("wrong", Mac::Accept).await;
+        assert!(mac.is_none());
+        let err = format!("{:#}", client.unwrap_err());
+        assert!(err.contains("refused the login (result 1)"), "{err}");
     }
 
     /// A Mac that cannot prove it holds the password's verifier is not logged in
     /// to, whatever it says next.
     #[tokio::test]
     async fn a_mac_without_the_verifier_is_not_trusted() {
-        let (client, _) = log_in(Carrier::Clear, PASSWORD, Mac::ForgeProof).await;
+        let (client, _) = log_in(PASSWORD, Mac::ForgeProof).await;
         let err = format!("{:#}", client.unwrap_err());
         assert!(err.contains("proof does not match"), "{err}");
     }
