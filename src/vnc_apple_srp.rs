@@ -99,7 +99,7 @@ const MAX_MESSAGE: u32 = 0x8000;
 /// for one it did not have.
 const MAX_ITERATIONS: u64 = 1_000_000;
 /// The RSA key sizes a Mac's is taken at, in bits; macOS 26 sends 2048.
-const RSA_BITS: std::ops::RangeInclusive<usize> = 2048..=4096;
+const RSA_BITS: std::ops::RangeInclusive<u32> = 2048..=4096;
 /// `RSA1` envelopes of kind 2 are padded to these sizes, as they were sent to
 /// the Mac when it was measured: the first message's and the proof's.
 const ENVELOPE_HELLO: usize = 650;
@@ -244,7 +244,7 @@ fn read_rsa_key(answer: &[u8]) -> anyhow::Result<RsaPublicKey> {
     let len = fields.u32()?;
     let der = fields.take(usize::try_from(len)?)?;
     let key = RsaPublicKey::from_public_key_der(der).context("reading the Mac's RSA key")?;
-    let bits = key.size() * 8;
+    let bits = key.n().bits();
     anyhow::ensure!(
         RSA_BITS.contains(&bits),
         "the Mac sent a {bits}-bit RSA key, outside the {}..={} bits taken",
@@ -357,10 +357,12 @@ impl Challenge {
             (1..=MAX_ITERATIONS).contains(&iterations),
             "the Mac asked for {iterations} PBKDF2 iterations, outside the 1..={MAX_ITERATIONS} worked through"
         );
-        // B ≡ 0 would fix the session key whatever the password.
+        // B ≡ 0 would fix the session key whatever the password, and B is padded
+        // to N's width, so it has to be below N.
+        let b = BigUint::from_bytes_be(&server_public);
         anyhow::ensure!(
-            BigUint::from_bytes_be(&server_public) % group() != BigUint::ZERO,
-            "the Mac sent a degenerate SRP public key"
+            b != BigUint::ZERO && b < group(),
+            "the Mac sent an SRP public key outside 1..N"
         );
         Ok(Self {
             salt,
@@ -701,9 +703,16 @@ mod tests {
             (challenge_with(&n, GENERATOR, &[2], 0), "PBKDF2 iterations"),
             (
                 challenge_with(&n, GENERATOR, &[0], ITERATIONS),
-                "degenerate",
+                "outside 1..N",
             ),
-            (challenge_with(&n, GENERATOR, &n, ITERATIONS), "degenerate"),
+            (
+                challenge_with(&n, GENERATOR, &n, ITERATIONS),
+                "outside 1..N",
+            ),
+            (
+                challenge_with(&n, GENERATOR, &[&[1][..], &n].concat(), ITERATIONS),
+                "outside 1..N",
+            ),
         ];
         for (bytes, expected) in cases {
             let err = format!("{:#}", Challenge::parse(&bytes).unwrap_err());
