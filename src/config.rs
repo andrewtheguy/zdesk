@@ -130,9 +130,9 @@ impl Subtype {
         }
     }
 
-    /// Whether this subtype is a Mac's: Apple's RFB 003.889, authenticated the
-    /// Apple Remote Desktop way (RFB security type 30), which is what makes the
-    /// credentials a macOS account's. Neither a plain `vnc` target nor a
+    /// Whether this subtype is a Mac's: Apple's RFB 003.889, logged in to by one
+    /// of the Mac's own logins (SRP in RFB security type 33's envelope, or type 30's
+    /// Diffie-Hellman), which is what makes the credentials a macOS account's. Neither a plain `vnc` target nor a
     /// `wlshare` one is.
     pub fn apple(self) -> bool {
         match self {

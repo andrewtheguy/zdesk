@@ -47,14 +47,14 @@ official modes alone.
 | Two subtypes | Both speak RFB 003.889 with an encrypted record layer, as Apple's viewer answers every Mac. `subtype = "ard"` is Standard mode, sharing the Mac's physical displays at a fixed size. `ard-high-performance` is High Performance mode, sharing one virtual display the Mac creates at the size the client asks for, or two. |
 | Density | A virtual display is asked for at 1x or 2x only; a fractional ratio comes back as a 2x display of the points asked for. Standard mode is scaled by the Mac to the browser's density, and a mixed-density Combined Display view is composed at its points as Apple's viewer composes it: by the gateway for a 1x browser, by the browser for a 2x one. |
 | Picture and sound | `ard` inflates the Mac's Full quality and sends it as the gateway's tiles, or passes the Mac's own Adaptive picture where that was chosen, and carries no sound: Standard mode never touches the Mac's sound output. `ard-high-performance` takes both from the media stream, as Apple's viewer does — HEVC and AAC-ELD over SRTP. Its ZRLE rectangles are stepped over unread and never shown, so nothing of them is decoded: until the stream is up and across display changes the page says the screen is not available and sends the Mac no input. |
-| Not implemented | Apple's fixed resolution presets; authentication types other than 30. |
+| Not implemented | Apple's fixed resolution presets; logins other than SRP in type 33's envelope and type 30. |
 
 ## Remote Management access
 
 Rule out the Mac's Remote Management permissions before treating an
 authentication failure as a protocol fault. When the account lacks permission,
-the type-30 exchange completes before the Mac refuses, exactly as it does for a
-wrong password: an account taken off Screen Sharing's access list got the same
+the login completes before the Mac refuses, exactly as it does for a wrong
+password: over type 30, an account taken off Screen Sharing's access list got the same
 `result 1`, with no reason and the connection left open, and the Mac logged both
 the same way (virtual Mac, macOS 26.7.1, 2026-12-28). Both Apple subtypes then
 report `VNC authentication failed: the Mac refused the login (result 1)`, which
@@ -73,12 +73,9 @@ sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resourc
 ```
 
 **VNC viewers may control screen with password** is for RFB security type 2.
-zDesk authenticates with type 30 and the account's own password, so it does not
-need that setting.
-
-A Mac also offers other login types, and Apple's viewer tries some of them before
-type 30 (see [Other login types](#other-login-types)). Only type 30 has been
-exercised, so zDesk offers nothing else.
+zDesk logs in with the account's own password, so it does not need that setting:
+by SRP where the Mac lists it, as Apple's viewer does, and by type 30 where it
+does not (see [Other login types](#other-login-types)).
 
 ## The two modes in Apple's viewer
 
@@ -141,18 +138,19 @@ Both modes connect the same way until the record layer is up.
 
 1. **Version.** `RFB 003.889`, as Apple's viewer answers every Mac. It sends
    `003.003` to a server that is not a Mac.
-2. **Type 30.** A Diffie-Hellman exchange. The Mac sends a `u16` generator, a
-   `u16` key length, the prime and its public key; macOS 26 sends RFC 5054's
-   4096-bit prime with generator 5, so both keys are 512 bytes (virtual Mac,
-   macOS 26.7.1, 2026-12-28), not the 1024-bit group with generator 2 a published
-   description gives. Apple's viewer takes key
-   lengths from 64 to 1024 bytes and refuses any other; zDesk takes the same.
-   The viewer answers with
-   the 128-byte credential block (username at 0, password at 64), then its public
-   key. `MD5(shared secret)` is the AES-128 key that encrypts the block in **ECB**
-   mode, again not the published CBC. It is also the first key the record layer's
-   rekey is wrapped under. A refusal is the result word alone (see
-   [Other login types](#other-login-types)).
+2. **The login.** SRP, in type 33's envelope where the Mac lists 36 beside 33;
+   it ends with the first key the record layer's rekey is wrapped under (see
+   [Other login types](#other-login-types)). Any other Mac gets **type 30**, a Diffie-Hellman exchange. The Mac
+   sends a `u16` generator, a `u16` key length, the prime and its public key;
+   macOS 26 sends RFC 5054's 4096-bit prime with generator 5, so both keys are
+   512 bytes (virtual Mac, macOS 26.7.1, 2026-12-28), not the 1024-bit group with
+   generator 2 a published description gives. Apple's viewer takes key lengths
+   from 64 to 1024 bytes and refuses any other; zDesk takes the same. The viewer
+   answers with the 128-byte credential block (username at 0, password at 64),
+   then its public key. `MD5(shared secret)` is the AES-128 key that encrypts the
+   block in **ECB** mode, again not the published CBC. It is also the first key
+   the record layer's rekey is wrapped under. A refusal is the result word alone
+   (see [Other login types](#other-login-types)).
 3. **ClientInit** `0x81`: `0x80` asks for Apple's extended ServerInit, and `0x40`,
    never set, would ask for a session-select exchange zDesk does not implement.
 4. **ServerInit**, extended (see below). High Performance ends here, before sending
@@ -173,8 +171,9 @@ Both modes connect the same way until the record layer is up.
 
 ### Other login types
 
-zDesk speaks only type 30. This is what the Mac's code does with the others;
-only the list and type 30 were measured.
+zDesk speaks 33 (its SRP form) and 30. The list, type 30 and both SRP forms, 33's
+and 36, were measured; the rest is what the Mac's code
+does.
 
 **The list.** To an `RFB 003.889` viewer the Mac lists, in this order:
 - 30, always;
@@ -195,14 +194,19 @@ to expect gets 34 alone. The Mac refuses a type it did not list.
 **The result.** On success the Mac sends SecurityResult `u32` 0. A refusal is the
 `u32` alone: the Mac sends its reason string only to an RFB 3.8 viewer. The Mac
 then left the connection open for the 90 s a test waited (virtual Mac, macOS
-26.7.1, 2026-12-28); its code closes it when the viewer next writes.
+26.7.1, 2026-12-28); its code closes it when the viewer next writes. An SRP
+login it refuses ends without the fourth message (see [SRP](#srp)).
 
 **The delay.** The Mac holds every refusal back, the longer the more times the
 same viewer has failed: 1 s, and 1.5 s more for each earlier failure, less the
 time the check itself took, and longer while several viewers are failing at
 once. Three refusals in a row came about 1.2, 2.7 and 4.2 s after the
 credentials, whether the password was wrong or the account lacked access
-(virtual Mac, macOS 26.7.1, 2026-12-28).
+(virtual Mac, macOS 26.7.1, 2026-12-28). A wrong password over SRP counts as two
+failures, so the first came 3.5 s after the proof over 36 and 2.5 s over 33. A
+successful login clears the count. After eight failures the Mac locked the viewer
+out for about a minute, closing each new connection at once without its version
+greeting (virtual Mac, macOS 26.7.1, 2027-01-01).
 
 **Each type**:
 - **31 and 32** run type 30's exchange, but the Mac ignores the name and password
@@ -210,22 +214,26 @@ credentials, whether the password was wrong or the account lacked access
   Mac refuses keyboard and mouse input from a viewer let in by 31.
 - **33** starts with a `u32` length, then an envelope: a non-zero `u16` version,
   `RSA1`, a `u16` kind, and the kind's body.
-  - **Kind 0** asks for the Mac's RSA public key. The Mac answers with a `u32`
-    length, `00 01 00 00`, a `u16` n, n bytes of DER, and a zero byte. When it
-    cannot decrypt a later envelope, it answers with the key in the same form,
-    without the zero byte.
+  - **Kind 0** asks for the Mac's RSA public key, with a `u16` 0 for a body. The
+    Mac answers with a `u32` length, a `u16` version 1, a `u32` n, n bytes of
+    DER (a SubjectPublicKeyInfo, 2048 bits) and a zero byte. When it cannot
+    decrypt a later envelope, it answers with the key in the same form, without
+    the zero byte.
   - **Kind 1** is a plain login. Its body is type 30's 128-byte credential block,
     under AES-128-ECB with a key the viewer chose, then a little-endian `u16` 256
     and that key encrypted to the Mac's public key. The Mac answers `u32` 0, then
     the result. The viewer's key is the one the record layer's rekey is wrapped
     under.
   - **Kind 2** carries SRP, and the Mac takes it only when it also listed 36.
-    The body is a `u16` length and SRP's first message, encrypted to the Mac's
-    key; the second message goes in clear in the same envelope. The Mac answers
-    each with a `u32` length, `00 00 00 02`, a `u16` n and n bytes of SRP, and
-    then sends the result.
+    The body is a `u16` length and SRP's first message under the Mac's key with
+    PKCS#1 v1.5; the third message goes in clear in the same envelope. The Mac
+    answers each with a `u32` length, `00 00 00 02`, a `u16` n and n bytes of
+    SRP. Refusing the proof, it answers `00 00 00 02 00 00` and then sends the
+    result. zDesk zero-pads the two envelopes to 650 and 1076 bytes, which the
+    Mac took (virtual Mac, macOS 26.7.1, 2027-01-01).
 - **36** is the same SRP without RSA: after the selector, each message is a `u32`
-  length and SRP bytes in clear, both ways.
+  length and SRP bytes in clear, both ways. Refusing the proof, the Mac sends no
+  fourth message, and the next word is the result.
 - **34** is for a connection the Mac was told to expect, with a 16-byte key
   both sides hold beforehand. The Mac sends a 16-byte challenge under AES-ECB
   with that key, checks the viewer's 16-byte answer, sends 16 bytes back, and
@@ -235,32 +243,58 @@ credentials, whether the password was wrong or the account lacked access
   random 16-byte key and sends it as a `u32` length and the key, wrapped by the
   Kerberos context. That key is the one the rekey is wrapped under.
 
-**SRP.** Each SRP message is a `u32` length, then fields:
+The Mac reads the selector and the first message of 33 or 36 as one, and zDesk
+sends 33's in one write.
+
+#### SRP
+
+Each SRP message is a `u32` length that repeats the message's, then fields:
 - a `u8`;
 - big numbers with a `u16` length;
 - opaque values with a `u8` length;
 - strings with a `u16` length;
-- a `u64`.
+- a `u64` and a `u32`.
 
 The messages:
-1. The viewer sends an empty string, the user name, an empty string and an empty
-   opaque value.
+1. The viewer sends an empty string, the user name, an empty string and an
+   opaque value, empty or 16 bytes. With the name in the first string instead,
+   the Mac answered as for an account that does not exist.
 2. The Mac answers a zero byte, N, g, the salt, B, the PBKDF2 iteration count
    and an options string (`mda=SHA-512,replay_detection,conf+int=ChaCha20-Poly1305,kdf=SALTED-SHA512-PBKDF2`).
-   N and g are RFC 5054's 4096-bit group, and the hash is SHA-512. An account
-   that does not exist still gets an answer, with a random salt.
-3. The viewer sends A, its proof M1, the options string again, and an opaque
-   value.
-4. The Mac answers its proof M2, an opaque value, an empty string and a `u32` 0.
+   N and g are RFC 5054's 4096-bit group, the salt is 32 bytes, and an account
+   was asked 125,000 iterations (virtual Mac, macOS 26.7.1, 2027-01-01) and
+   another 156,250 (Mac mini, macOS 27.3.1, 2027-01-01). An account that does
+   not exist still gets an answer, with a random salt (19,417 iterations).
+3. The viewer sends A, its proof M1, the options string again, and a 16-byte
+   opaque value. Without `replay_detection` in the string, the Mac checked the
+   proof and then refused the login (`abort: SRP not using replay detection`).
+4. The Mac answers its proof M2, a 16-byte opaque value, an empty string and a
+   `u32` 0.
 
-The rekey is then wrapped under the first 16 bytes of the SHA-256 of the SRP
-session key. The ChaCha20-Poly1305 in the options string plays no part in the
-record layer.
+The SRP is SRP-6a with SHA-512 (H), every number padded to the length of N, and
+an empty identity in both x and M1:
+
+```text
+x  = H(salt || H(":" || PBKDF2-HMAC-SHA512(password, salt, iterations, 128 bytes)))
+k  = H(N || g)    u = H(A || B)    S = (B - k·g^x)^(a + u·x)    K = H(S)
+M1 = H(H(N) xor H(g) || H("") || salt || A || B || K)
+M2 = H(A || M1 || K)
+```
+
+A matching M2 shows the Mac holds the account's password verifier. The rekey is
+then wrapped under the first 16 bytes of the SHA-256 of K, and the session goes
+on as after type 30. The ChaCha20-Poly1305 in the options string plays no part
+in the record layer. Both forms logged in this way and their record layers came
+up (virtual Mac, macOS 26.7.1, and Mac mini, macOS 27.3.1, 2027-01-01), and
+zDesk's Standard and High Performance sessions did so over 33 (virtual Mac).
 
 **Apple's viewer**, logging in with a name and password, tries 33, then 36, then
 30, with Kerberos first or after them depending on its own preference. Asking
 for permission, it tries 32, then 31. Of 33 it sends the SRP form to a Mac that
-lists 36, and the plain login to one that does not.
+lists 36, and the plain login to one that does not. zDesk takes 33's SRP form
+where 36 is listed beside it and type 30 otherwise, without Kerberos, kind 1 or
+36, which both Macs listed beside 33; it does not try another login after a
+refusal.
 
 ### ServerInit's name field is not a name
 

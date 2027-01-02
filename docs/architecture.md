@@ -4032,9 +4032,11 @@ None of it is documented by Apple, so every claim in this section is measurement
 or a reading of Apple's binaries rather than specification, holding for the Macs
 in [apple-vnc-889.md](apple-vnc-889.md) rather than for the protocol. The
 dynamic-resolution path behind a resizing session remains reverse engineered. It
-authenticates with Apple's Diffie-Hellman security, type 30, with the macOS
-account's username and password: named, the connection shares that user's screen,
-where an anonymous one lands at a separate login-window session. It then differs
+logs in with the macOS account's username and password, by SRP as Apple's viewer
+does (in security type 33's envelope) and by Apple's Diffie-Hellman type 30
+where the Mac allows no SRP (`src/vnc_apple_srp.rs`): named, the connection shares
+that user's screen, where an anonymous one lands at a separate login-window
+session. It then differs
 from RFB 3.8 in three places and nowhere else: the version banner, the `0x81`
 ClientInit byte (the enhanced ServerInit, without the session-select exchange
 `0x40` asks for), and a cleartext `SetEncryption` prelude after which every byte in

@@ -49,6 +49,7 @@ pub mod vnc;
 pub mod vnc_apple;
 pub mod vnc_apple_clipboard;
 pub mod vnc_apple_media;
+pub mod vnc_apple_srp;
 pub mod vnc_audio;
 #[cfg(feature = "wlshare")]
 pub mod vnc_camera;
